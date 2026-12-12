@@ -1400,7 +1400,7 @@ export interface SimulatorDiff {
 }
 
 export const DEFAULT_MODELS: ModelSettings = {
-  narrator_model: "deepseek/deepseek-v4-pro",
+  narrator_model: "deepseek/deepseek-v4.1-flash-1017",
   simulator_model: "google/gemini-3.1-flash-lite",
   forge_model: "anthropic/claude-opus-5",
   fallback_model: "google/gemini-3.1-flash-lite",

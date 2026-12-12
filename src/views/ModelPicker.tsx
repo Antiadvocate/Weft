@@ -13,7 +13,15 @@ let CACHE_AT = 0;
  *  This list going stale is not cosmetic: a retired id offered here is a model slot that fails on
  *  the first call, and the player has no way to tell a dead id from a bad key. Prune anything
  *  OpenRouter has dropped when you touch this — `deepseek/deepseek-chat-v3-0324` sat here (and was
- *  the Forge's hardcoded default) for a while after it was delisted. */
+ *  the Forge's hardcoded default) for a while after it was delisted.
+ *
+ *  LAST CHECKED against OpenRouter's live catalogue on 2026-12-12, when ELEVEN of the twenty-one
+ *  ids below were already dead: gemini-2.5-pro, gemini-2.5-flash, gemini-2.0-flash-001,
+ *  deepseek-r1, grok-4, qwen3-235b-a22b, mistral-large-2411, and every image model except one —
+ *  both FLUX ids and gpt-image-1. Three hardcoded ids outside this file were dead too, every one of
+ *  them in a last-resort path where the failure is invisible: the narrator-refusal retry and the
+ *  refused-turn rewrite in turn.ts, and the Forge's third attempt in api.ts. All three now read
+ *  DEFAULT_MODELS.fallback_model, so there is one id to keep alive instead of four. */
 const FALLBACK: ORModel[] = [
   { id: "anthropic/claude-opus-5", name: "Claude Opus 5" },
   { id: "anthropic/claude-sonnet-5", name: "Claude Sonnet 5" },
@@ -22,22 +30,22 @@ const FALLBACK: ORModel[] = [
   { id: "anthropic/claude-haiku-4.5", name: "Claude Haiku 4.5" },
   { id: "openai/gpt-5", name: "GPT-5" },
   { id: "openai/gpt-5-mini", name: "GPT-5 Mini" },
-  { id: "google/gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite" },
-  { id: "google/gemini-2.5-pro", name: "Gemini 2.5 Pro" },
-  { id: "google/gemini-2.5-flash", name: "Gemini 2.5 Flash" },
+  { id: "deepseek/deepseek-v4.1-flash-1017", name: "DeepSeek V4.1 Flash 1017" },
   { id: "deepseek/deepseek-v4-pro", name: "DeepSeek V4 Pro" },
-  { id: "deepseek/deepseek-r1", name: "DeepSeek R1" },
+  { id: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash" },
+  { id: "google/gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite" },
+  { id: "google/gemini-3.8-flash", name: "Gemini 3.8 Flash" },
+  { id: "google/gemini-3.1-pro-preview", name: "Gemini 3.1 Pro Preview" },
   { id: "meta-llama/llama-4-maverick", name: "Llama 4 Maverick" },
-  { id: "x-ai/grok-4", name: "Grok 4" },
-  { id: "qwen/qwen3-235b-a22b", name: "Qwen3 235B" },
-  { id: "mistralai/mistral-large-2411", name: "Mistral Large" },
-  { id: "google/gemini-2.0-flash-001", name: "Gemini 2.0 Flash" },
+  { id: "x-ai/grok-4.7", name: "Grok 4.7" },
+  { id: "qwen/qwen4-max", name: "Qwen4 Max" },
+  { id: "mistralai/mistral-large-4-0", name: "Mistral Large 4" },
 ];
 const FALLBACK_IMAGE: ORModel[] = [
-  { id: "google/gemini-2.5-flash-image", name: "Gemini 2.5 Flash Image", image: true },
-  { id: "black-forest-labs/flux-1.1-pro", name: "FLUX 1.1 Pro", image: true },
-  { id: "black-forest-labs/flux-1-schnell", name: "FLUX.1 Schnell", image: true },
-  { id: "openai/gpt-image-1", name: "GPT Image 1", image: true },
+  { id: "google/gemini-2.5-flash-image", name: "Nano Banana (Gemini 2.5 Flash Image)", image: true },
+  { id: "google/gemini-3.1-flash-image", name: "Nano Banana 2 (Gemini 3.1 Flash Image)", image: true },
+  { id: "google/gemini-3-pro-image", name: "Nano Banana Pro (Gemini 3 Pro Image)", image: true },
+  { id: "openai/gpt-5.4-image-2", name: "GPT-5.4 Image 2", image: true },
 ];
 
 /** WHAT THE MACHINE UNDER THE DESK IS SERVING.

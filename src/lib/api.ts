@@ -1970,7 +1970,10 @@ export const api = {
     if (sample?.sampled) console.info(`[forge] source text sampled: ${sample.used} of ${sample.parts} parts from ${sample.total} characters`);
     const msgs = buildMessages(FORGE_SYSTEM, "SEED IDEA:", cleanSeed + toneBlock + beatsBlock + sourceBlock, model);
     let g: any = null, lastErr = "";
-    for (const m of [model, model, "google/gemini-2.0-flash-001"]) {
+    // Same reason as the refusal retry in turn.ts: the third attempt was the literal
+    // "google/gemini-2.0-flash-001", which is no longer listed, so a Forge that had already failed
+    // twice spent its last attempt on an id that cannot answer.
+    for (const m of [model, model, DEFAULT_MODELS.fallback_model]) {
       try {
         const out = await complete(msgs, m, m, true, 8000, online ? { online: true, searchQuery } : undefined);
         g = safeJson<any>(out.text, null);

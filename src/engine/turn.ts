@@ -10,6 +10,7 @@
  *   5. reflection (every R turns, importance-gated)            [occasional small call]
  */
 import type { ActionMode, SaveState, SimulatorDiff, TurnTelemetry, Belief, Stance, WorldBible, Injury, ProseCheck } from "./types";
+import { DEFAULT_MODELS } from "./types";
 import { contextHistory } from "./context";
 import { decidePressure, isDue, pressureDirective, beatDirective, beatSources, detectPowerTier, tierFromRecord, rememberPowerTier, selectBeat, dischargeFiredClocks, isBesieged, RETIRE_AT, type Beat } from "./pressure";
 import { readFate, enforceFate, fateDirective, gravityDirective, fatePressureFloor, outcomeOf } from "./fate";
@@ -3315,7 +3316,12 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     if (isRefusal(prose, state.world_bible)) {
       console.warn(`[turn] narrator refusal detected ("${prose.slice(0, 40)}…") — retrying on fallback model`);
       ev.onMeta?.({ shifts: [`narrator model declined this turn — retrying on fallback`] });
-      const fb = state.model_settings.fallback_model || "google/gemini-2.5-flash";
+      // A LITERAL MODEL ID IN A LAST-RESORT PATH STOPS WORKING SILENTLY. This read
+      // "google/gemini-2.5-flash", which OpenRouter has since dropped, so a save with no
+      // fallback_model of its own answered a narrator refusal by calling a model that does not
+      // exist — and the player cannot tell a dead id from a bad key. One place already holds a
+      // default that is kept alive; read it rather than writing a second one down here.
+      const fb = state.model_settings.fallback_model || DEFAULT_MODELS.fallback_model;
       try {
         // No job id on the retry, on purpose. The relay treats a job id as idempotent — a second
         // POST for an id it has seen returns the FIRST job's state, which here is the one that just
@@ -3672,7 +3678,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       // WIPE WHAT IS ON THE PAGE BEFORE THE REWRITE STREAMS IN, or the corrected turn lands under
       // the first one and the player reads the scene twice, the wrong version first.
       ev.onMeta({ restream: true });
-      const writer = refusedFirst ? (state.model_settings.fallback_model || "google/gemini-2.5-flash") : state.model_settings.narrator_model;
+      const writer = refusedFirst ? (state.model_settings.fallback_model || DEFAULT_MODELS.fallback_model) : state.model_settings.narrator_model;
       const again = completeStream(fixMsgs, writer, state.model_settings.fallback_model, 5000, false, undefined, signal);
       let rewritten = "";
       while (true) {
