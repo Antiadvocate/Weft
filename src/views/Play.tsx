@@ -1,3 +1,4 @@
+import { ACT_NOW, conversationPace } from "../engine/conversation";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { BookOpen, Eraser, ChevronDown, Feather, ChevronUp, Compass, CornerDownLeft, Crosshair, Globe, Hourglass, Image as ImageIcon, Leaf, Moon, MoreHorizontal, Play as PlayIcon, Plus, RotateCcw, Scale, Sparkles, Square, Utensils, Volume2, VolumeX, X , Ban } from "lucide-react";
@@ -120,6 +121,8 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
   const [flashTurn, setFlashTurn] = useState<number | null>(null);
 
   const history = save.history;
+  const [deferred,setDeferred]=useState<{id:string;turn:number}>();
+  const pace=conversationPace(save,deferred?.id===save.id ? deferred.turn : -1);
   const deltas = useMemo(() => turnDeltas(save), [save.telemetry, save.world.present]);
   const recall = useMemo(() => previouslyHere(save), [save.world.player_location, save.memory, save.world.present]);
   const soon = useMemo(() => dueSoon(save), [save.world.consequences, save.world.current_time]);
@@ -272,7 +275,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
 
   const flushPostTurn = (s: ClientSave) => { void flushBeautyRescore(s); void flushSketches(s); void flushPlaceDescriptions(s); void flushIllustration(s); };
 
-  const runAction = async (a: string) => {
+  const runAction = async (a: string, channel:ActionMode=mode) => {
     if (!a) return;
     setAction(""); setError(null); setRunning(true); runningRef.current = true; setProseDone(false); setLiveProse(""); setReads([]); setPhase("pressure");
     setLiveAction(a); // your words go up as a bubble immediately — they anchor the reading while the world works
@@ -281,7 +284,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
     const ctrl = new AbortController();
     cancelRef.current = ctrl;
     try {
-      await streamTurn(save.id, a, mode, {
+      await streamTurn(save.id, a, channel, {
         onPhase: (p) => { setPhase(p); if (p && p !== "reading" && p !== "pressure" && p !== "narrator" && p !== "eco") setProseDone(true); },
         onRead: setReads,
         onDelta: (t) => setLiveProse((p) => p + t),
@@ -307,7 +310,8 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
       // A stopped turn gives the words back exactly like a failed one — that is the whole point of
       // stopping: you wanted to change what you said. A queued follow-up comes back with them
       // rather than firing into the turn you just cancelled.
-      if (failed || cancelled) setAction(pend ? `${a}\n${pend}` : a);
+      if ((failed || cancelled) && a===ACT_NOW) setAction(pend ?? "");
+      else if (failed || cancelled) setAction(pend ? `${a}\n${pend}` : a);
       else if (pend) void runAction(pend);               // fire the queued action immediately
       if (cancelled) pushToasts(["stopped — nothing was recorded, your words are back"]);
     }
@@ -945,6 +949,10 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
                   </motion.div>
                 )}
               </AnimatePresence>
+              {h.narrator && <div className="text-[11px] break-words mt-2" style={{color:"var(--text-mid)"}}>
+                {h.narrator.selected!==h.narrator.requested ? "Backup narrator · " : "Narrator · "}{h.narrator.requested}
+                {h.narrator.reported && h.narrator.reported!==h.narrator.requested ? " · provider reported "+h.narrator.reported : ""}
+              </div>}
               {(h.shifts?.length || h.offscreen.length) ? (
                 <details className="shifts my-3 pl-3 border-l" style={{ borderColor: "var(--line)" }}>
                   <summary className="font-mono text-[10px] uppercase tracking-widest py-0.5 flex items-center gap-2" style={{ color: "var(--text-lo)" }}>
@@ -1158,6 +1166,13 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
         </div>
       )}
 
+      {pace.ready && !running && !skipping && !hasPending && !action.trim() && (
+        <div className="flex flex-wrap px-3 py-1 gap-1.5" aria-label="Conversation options">
+          <button type="button" className="chip" onClick={()=>void runAction(ACT_NOW,"do")}>Let them act</button>
+          <button type="button" className="chip" onClick={()=>{setMontageMode(false);setSkipOpen(true);}}>Skip ahead</button>
+          <button type="button" className="chip" onClick={()=>setDeferred({id:save.id,turn:history.at(-1)!.turn})}>Keep talking</button>
+        </div>
+      )}
       {/* composer — one row. The "+" summons mode / web / tightness when you want them. */}
       <div className="px-3 pb-2 pt-1">
         <AnimatePresence>

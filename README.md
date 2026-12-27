@@ -30,6 +30,14 @@ Nothing is a manual. The Play pass carries the only genuinely unguessable thing 
 
 Anyone who already knows the game ticks **"I'm used to this — skip the guides"** at the bottom of the Forge (or *Skip the guides* on the welcome card) and nothing opens on its own again; the **?** still works. The same switch, and a **Replay guides** button, live at the top of **Tuning**.
 
+## Moving a conversation forward
+
+After three exchanges with little change, or five exchanges in a row, Play shows three options by the composer. **Let them act** spends a normal turn waiting for the other people to do something. They can follow through on an offer you accepted, but waiting never accepts an offer for you. **Skip ahead** opens the existing time and montage controls. **Keep talking** hides the options for a few more exchanges. You can also just type.
+
+In **Cast**, edit an adult character to add private preferences and fetishes, one per line. They can affect what the character wants and does when the situation fits. Knowledge of those preferences stays with that character unless shared in the story.
+
+Choose the narrator in **Tuning**. The fallback model can take over narration only if you enable **Allow a backup narrator**. New turns show the model requested and any different model ID reported by the provider. The bookkeeper and other jobs keep their separate settings.
+
 ## The OpenRouter key
 
 Weft has no server to hold a secret, so it uses **your** key, entered once and stored in your browser's `localStorage` on that device only. It is sent directly to OpenRouter and to nowhere else. Get one (free and paid models available) at <https://openrouter.ai/keys>. You can change it anytime in **Tuning**.

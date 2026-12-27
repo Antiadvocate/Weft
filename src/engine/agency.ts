@@ -1,3 +1,4 @@
+import { privatePreferences } from "./conversation";
 // AGENCY — one call per person instead of one call for the world.
 //
 // WHAT THIS REPLACES, AND WHY IT IS A DIFFERENT THING FROM THE PASS ABOVE IT.
@@ -164,11 +165,13 @@ export function actorBrief(state: SaveState, id: string): string {
     .slice(-3).map((e) => e.what);
 
   const due = scheduleDigestLine(state, id);
+  const tastes=privatePreferences(c,query);
 
   return [
     `YOU ARE ${c.name}${c.pronouns ? `, ${c.pronouns}` : ""}, ${c.age}.`,
     c.background ? `Who you are: ${clipText(c.background, 260)}` : "",
     (c.core_traits ?? []).length ? `How you tend to be: ${(c.core_traits ?? []).join(", ")}.` : "",
+    tastes ? "Your private preferences include "+tastes+". Let them color a choice only when it fits your plans and the adults involved. They give no permission and nobody else knows them by default." : "",
     c.voice?.agenda ? `What you usually want from people: ${c.voice.agenda}` : "",
     "",
     `IT IS ${w.current_time}. The weather is ${w.weather}.`,

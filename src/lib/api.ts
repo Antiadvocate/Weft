@@ -1,3 +1,4 @@
+import { narratorFallback } from "../llm";
 /** The engine, in your browser. Mirrors the old server API exactly so the views
  *  are unchanged: every method returns the same shapes; streamTurn runs the turn
  *  loop locally with callbacks instead of Server-Sent Events. */
@@ -187,7 +188,7 @@ export const api = {
     const hint = (s.world.places[s.world.player_location]?.name ?? "") + ". " +
       Object.values(s.characters).filter((c) => c.character_id !== "char_player" && s.world.present.includes(c.character_id)).map((c) => c.name).join(", ");
     const msgs = buildMessages(OPENING_SYSTEM, stablePrefix(s), volatileDigest(s, "opening scene where the player arrives") + `\n\nWrite the opening scene now. Present: ${hint || "as the state dictates"}.`, s.model_settings.narrator_model);
-    const out = await complete(msgs, s.model_settings.narrator_model, s.model_settings.fallback_model, false, 1200);
+    const out = await complete(msgs, s.model_settings.narrator_model, narratorFallback(s.model_settings), false, 1200);
     const entry: TurnHistoryEntry = {
       // THE OPENING GOT THE WEAK CLEANER. `stripScaffolding` removes tagged blocks, markdown
       // headers, and a leading "Okay, here's…" line; every other turn in the engine runs
@@ -197,6 +198,7 @@ export const api = {
       // words of a model talking to itself about word counts.
       // ...and then the small model says where the scene itself starts and ends, which is the part
       // of the cleanup that is a judgment rather than a tag. See engine/prosecheck.ts storyOnly.
+      narrator:{selected:s.model_settings.narrator_model,requested:out.requested ?? out.model,reported:out.reported},
       turn: 0, kind: "opening", player_action: "", narrator_prose: await storyOnly(salvageProse(stripScaffolding(out.text)).prose, s.model_settings.simulator_model, s.model_settings.fallback_model),
       summary: "The opening.", offscreen: [], time_label: s.world.current_time, weather: s.world.weather,
     };
@@ -901,6 +903,7 @@ export const api = {
     // rumor that ever stated it. Editing the number alone left the second copy standing, and prose
     // outshouts a field: the profile said 20 and the whole cast went on saying fifteen. See engine/age.
     const notices: string[] = [];
+    if(patch.characters) s.context_anchor=undefined;
     for (const [cid, p] of Object.entries(patch.characters ?? {})) {
       if (!s.characters[cid]) continue;
       const wasAge = s.characters[cid].age;

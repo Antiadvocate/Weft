@@ -76,7 +76,7 @@ export default function Cast({ save, setSave, initialSel }: { save: ClientSave; 
   const [writingPast, setWritingPast] = useState(false);   // formative memories, see engine/formative.ts
   const [pastNote, setPastNote] = useState("");
   const [menu, setMenu] = useState(false);
-  const [draft, setDraft] = useState({ name: "", age: "", background: "", life_history: "", appearance_facts: "", appearance_now: "", current_goal: "", core_traits: "", height_ft: "", height_in: "", weight_lb: "", visual_signature: "", speech_pattern: "", voice_diction: "", voice_syntax: "", voice_rhythm: "", voice_tics: "", voice_never_says: "", voice_example_lines: "", voice_locked: false, station_place: "", station_rank: "" });
+  const [draft, setDraft] = useState({ name: "", age: "", background: "", life_history: "", appearance_facts: "", appearance_now: "", current_goal: "", preferences:"", core_traits: "", height_ft: "", height_in: "", weight_lb: "", visual_signature: "", speech_pattern: "", voice_diction: "", voice_syntax: "", voice_rhythm: "", voice_tics: "", voice_never_says: "", voice_example_lines: "", voice_locked: false, station_place: "", station_rank: "" });
   const [editNote, setEditNote] = useState("");
   const [newFact, setNewFact] = useState("");
   const [factsBusy, setFactsBusy] = useState(false);
@@ -128,7 +128,7 @@ export default function Cast({ save, setSave, initialSel }: { save: ClientSave; 
     if (!c) return;
     setDraft({
       name: c.name, age: String(c.age), background: c.background, life_history: c.life_history ?? "", appearance_facts: c.appearance_facts, appearance_now: c.appearance_now ?? "", visual_signature: c.visual_signature ?? "", height_ft: c.height_cm ? String(Math.floor(Math.round(c.height_cm / 2.54) / 12)) : "", height_in: c.height_cm ? String(Math.round(c.height_cm / 2.54) % 12) : "", weight_lb: c.weight_kg ? String(Math.round(c.weight_kg * 2.20462)) : "",
-      current_goal: c.current_goal ?? "", core_traits: c.core_traits.join("\n"),
+      current_goal: c.current_goal ?? "", preferences:(c.preferences ?? []).join("\n"), core_traits: c.core_traits.join("\n"),
       speech_pattern: c.speech_pattern ?? "",
       voice_diction: c.voice?.diction ?? "", voice_syntax: c.voice?.syntax ?? "", voice_rhythm: c.voice?.rhythm ?? "",
       voice_tics: (c.voice?.tics ?? []).join("\n"),
@@ -156,6 +156,7 @@ export default function Cast({ save, setSave, initialSel }: { save: ClientSave; 
         height_cm: (Number(draft.height_ft) || Number(draft.height_in)) ? Math.round(((Number(draft.height_ft) || 0) * 12 + (Number(draft.height_in) || 0)) * 2.54) : undefined,
         weight_kg: Number(draft.weight_lb) ? Math.round(Number(draft.weight_lb) / 2.20462) : undefined,
         current_goal: draft.current_goal,
+        preferences: Number(draft.age)>=18 ? splitLines(draft.preferences) : [],
         // ONE PER LINE. Splitting on commas shreds any trait containing one, and the traits worth
         // writing all contain one: "Cries at commercials with dogs in them, and at songs she loved
         // in high school, and never at the thing that's actually breaking her heart" came back as
@@ -639,6 +640,7 @@ export default function Cast({ save, setSave, initialSel }: { save: ClientSave; 
                       Where they sit in this world, like “a seamstress from the slums” at 12 or “the king” at 100. How far apart two people's ranks are shapes how they deal with each other, scaled by how much rank matters in this world (Tuning, under World).
                       {stationOf(save as unknown as SaveState, sel!)?.source === "guessed" ? " This one is the engine's guess from their card; the bookkeeper replaces it the next time they're in a scene, unless you set it here." : ""}
                     </div>
+                    {sel!=="char_player" && Number(draft.age)>=18 && <EditField label="Private preferences and fetishes (one per line)" v={draft.preferences} set={(v)=>setDraft(d=>({...d,preferences:v}))} rows={3} />}
                     <EditField label="Core traits (one per line)" v={draft.core_traits} set={(v) => setDraft((d) => ({ ...d, core_traits: v }))} rows={4} />
                     <div className="py-1.5 mt-2 border-t" style={{ borderColor: "var(--line)" }}>
                       <label className="flex items-start gap-2 cursor-pointer py-1.5">
@@ -681,6 +683,7 @@ export default function Cast({ save, setSave, initialSel }: { save: ClientSave; 
                   <Row k="body" v={`${nice(cond.fatigue)} · ${nice(cond.hunger)}`} />
                   {cond.conditions.length > 0 && <Row k="afflicted" v={cond.conditions.map(nice).join(", ")} />}
                   {cond.injuries.length > 0 && <Row k="injuries" v={cond.injuries.map((x) => nice(x.type)).join("; ")} />}
+                  {c.age>=18 && !!c.preferences?.length && <Row k="private preferences" v={c.preferences.join(" · ")} />}
                   {(c.texture ?? []).length > 0 && <Row k="texture" v={(c.texture ?? []).join(" · ")} />}
                   {c.drive && <Row k="wants" v={`${c.drive.goal} — ${c.drive.progress}%${c.drive.blocker ? ` (blocked: ${nice(c.drive.blocker)})` : ""}`} />}
                   {(c.drive_queue ?? []).length > 0 && <Row k="then" v={(c.drive_queue ?? []).map((d) => d.goal).join(" · ")} />}

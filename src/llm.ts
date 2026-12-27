@@ -7,7 +7,11 @@ import { currentPush, getRelay, startJob, streamJob, type RawUsage } from "./rel
 const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 export interface Usage { prompt_tokens: number; completion_tokens: number; cached_tokens?: number; cost?: number }
-export interface LLMResult { text: string; usage: Usage; model: string; annotations?: { url: string; title?: string }[]; truncated?: boolean }
+export function narratorFallback(settings: {narrator_fallback?:boolean; narrator_model:string; fallback_model:string}) {
+  return settings.narrator_fallback && settings.fallback_model!==settings.narrator_model ? settings.fallback_model : "";
+}
+
+export interface LLMResult { requested?:string; reported?:string; text: string; usage: Usage; model: string; annotations?: { url: string; title?: string }[]; truncated?: boolean }
 
 /** Per-save LLM preferences, set by the turn loop each call batch (module-level because the
  *  llm layer deliberately knows nothing about SaveState). */
@@ -348,7 +352,7 @@ async function onceLocal(messages: any[], tgt: Target, slug: string, json: JsonM
     // A local call costs nothing, and saying 0 is different from saying "unknown" — the ledger
     // should show a free turn as free rather than as a gap.
     usage: { prompt_tokens: data.usage?.prompt_tokens ?? 0, completion_tokens: data.usage?.completion_tokens ?? 0, cached_tokens: 0, cost: 0 },
-    model: slug,
+    model: slug, requested:slug, reported:data.model,
     truncated: data.choices?.[0]?.finish_reason === "length",
   };
 }
@@ -437,7 +441,7 @@ async function once(messages: any[], model: string, json: JsonMode, maxTokens: n
   return {
     text,
     usage: { prompt_tokens: data.usage?.prompt_tokens ?? 0, completion_tokens: data.usage?.completion_tokens ?? 0, cached_tokens: data.usage?.prompt_tokens_details?.cached_tokens ?? 0, cost: data.usage?.cost ?? undefined },
-    model: data.model ?? model,
+    model: data.model ?? model, requested:model, reported:data.model,
     truncated: data.choices?.[0]?.finish_reason === "length",
   };
 }
@@ -616,6 +620,7 @@ export async function* completeStream(messages: any[], model: string, fallback: 
     // Local GGUFs stream their deliberation inline; strip it on the way past so it never reaches
     // the story pane and never gets stored as the turn.
     const think = tgt.local ? thinkFilter() : null;
+    let reported:string|undefined;
     let buf = "", full = "", usage: Usage = { prompt_tokens: 0, completion_tokens: 0 };
     let truncated = false;
     const annotations: { url: string; title?: string }[] = [];
@@ -632,6 +637,7 @@ export async function* completeStream(messages: any[], model: string, fallback: 
         if (payload === "[DONE]") continue;
         try {
           const j = JSON.parse(payload);
+          if(typeof j.model==="string" && j.model.trim()) reported=j.model;
           const delta = j.choices?.[0]?.delta?.content;
           if (delta) {
             if (!started) { started = true; clearTimeout(ttft); }
@@ -656,7 +662,7 @@ export async function* completeStream(messages: any[], model: string, fallback: 
     if (stalled) throw new Stalled(ttftMs);
     if (!full.trim()) throw new Error("empty stream");
     if (tgt.local && !usage.cost) usage = { ...usage, cost: 0 };
-    return { text: full, usage, model: m, annotations: annotations.length ? annotations : undefined, truncated };
+    return { text: full, usage, model: m, reported, annotations: annotations.length ? annotations : undefined, truncated };
   };
   try { return yield* attempt(model); }
   catch (e: any) {
@@ -680,7 +686,9 @@ export async function* completeStream(messages: any[], model: string, fallback: 
       console.warn(`[llm] ${model} never started; re-routing for throughput`);
       return yield* attempt(model, true);
     }
-    logErr(model, e); return yield* attempt(fallback);
+    logErr(model, e);
+    if(!fallback || fallback===model) throw e;
+    return yield* attempt(fallback);
   }
 }
 

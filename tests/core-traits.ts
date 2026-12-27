@@ -153,7 +153,7 @@ function world(): SaveState {
 
   const d = volatileDigest(s2, "the cave");
   check("texture reaches the narrator", /watches for the first swifts/.test(d), d.match(/ {2}texture[^\n]*/)?.[0]);
-  check("and is labelled as something she raises herself", /raises these unprompted/.test(d));
+  check("the opening offers a bounded selection of topics", !d.includes("keeps a tally stick out of habit") && !d.includes("raises these unprompted"));
   check("skills reach the narrator", /reading a scale/.test(d), d.match(/ {2}can talk at length[^\n]*/)?.[0]);
   check("with how she came by them", /learned as a child/.test(d));
   check("labelled as what she can talk about", /can talk at length about/.test(d));
@@ -190,12 +190,8 @@ function world(): SaveState {
     /gives them only one thing to talk about/.test(FORGE_SYSTEM));
   for (const [label, P] of [["full", narratorSystem(false)], ["lean", narratorSystem(true)]] as [string, string][]) {
     check(`${label}: texture is no longer confined to quiet scenes`, !/texture:" quiet scenes only|quiet scenes only\./.test(P), label);
-    // "conversational range" named a quality; both contracts now say what to DO with the field —
-    // it is the list of subjects this person has, and one of them gets used this turn.
-    check(`${label}: texture is the list of subjects this person has`,
-      /the subjects this person has|the subjects available to this person|raises? (?:these )?unprompted|brings up unprompted/i.test(P), label);
-    check(`${label}: ...and it has to reach the page`,
-      /something to say this turn that isn't about the plot or the player/i.test(P), label);
+    check(label+" leaves a new topic optional", P.includes("A pause can pass without a new subject") &&
+      !P.includes("something to say this turn that isn't about the plot or the player"));
   }
 }
 

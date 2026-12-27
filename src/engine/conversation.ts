@@ -1,0 +1,138 @@
+import { collapseSpaces, paragraphs, words as splitWords, hasWords } from "./text";
+import type { ActionMode, SaveState, SimulatorDiff, TurnHistoryEntry } from "./types";
+import { outwardOnly } from "./interior";
+import { contextHistory } from "./context";
+
+type Person = SaveState["characters"][string];
+type Scene = Pick<SaveState,"history"|"world">;
+
+// Keep this on the turn. Undoing a turn, changing scenes or clearing the log
+// must take the conversation counter back with it.
+export interface Exchange {
+  place: string;
+  cast: string[];
+  changed: boolean;
+}
+
+export function exchange(mode:ActionMode, said:boolean, cast:string[], place:string, diff:SimulatorDiff):Exchange|undefined {
+  if (!cast.length || !(mode==="say" || (mode==="do" && said))) return;
+  // Ordinary memories, small mood changes and questions aren't outcomes.
+  const changed = [diff.canon_add,diff.consequences_new,diff.new_characters,diff.stances]
+    .some(rows=>Array.isArray(rows) && rows.length>0) ||
+    (Array.isArray(diff.clocks_advance) && diff.clocks_advance.some(c=>c?.segments>0)) ||
+    (Array.isArray(diff.drives_update) && diff.drives_update.some(d=>cast.includes(d?.char_id) && (d?.progress ?? 0)>0));
+  return {place,cast:[...cast],changed};
+}
+
+export function conversationPace(s: Scene, after = -1) {
+  const {present,player_location,context_from_turn}=s.world;
+  let turns=0,idle=0,unbroken=true;
+  for (let i=s.history.length-1;i>=0 && turns<5;i--) {
+    const h=s.history[i], e=h.exchange;
+    if (h.turn<=after || h.turn<(context_from_turn ?? 0) || !e || e.place!==player_location ||
+        e.cast.length!==present.length || !present.every(id=>e.cast.includes(id))) break;
+    turns++;
+    if(e.changed)unbroken=false;
+    if(unbroken)idle++;
+  }
+  return {turns,idle,ready:idle>=3 || turns>=5};
+}
+
+// Send a normal action. Story mode would make a direction binding world canon.
+export const ACT_NOW = "I wait to see what they do next.";
+
+export function conversationCue(s:Scene,mode:ActionMode,spoken:boolean,action="") {
+  if(mode==="do" && action===ACT_NOW) return "Let the people here take the next step on their own, acting on an existing goal. Show what they accomplish before the player needs to decide anything. Waiting leaves all unanswered offers open.";
+  if (mode!=="say" && !(mode==="do" && spoken)) return "";
+  const {turns,idle}=conversationPace(s);
+  if (idle<2 && turns<4) return "";
+  return "Give the answer room, then let someone act on an existing goal. Show what changes here and now. If they have an answer, follow through on it. If they still need the player, leave one concrete decision there. They can also finish their business and leave, without repeating an answered question or inventing a crisis.";
+}
+
+export const CONVERSATION_STYLE = "Give personal answers two short paragraphs, or three for detail, while greetings and simple facts can stay brief. Name an obvious feeling plainly and save emphasis for what matters. Use objects when needed and leave out symbolic reminders, repeated gestures and dramatic cutaways. People act on what they witnessed, learned or believe, sometimes wrongly. They can know what they intend without knowing why they want it. Let trust develop over several scenes and stop where the player decides.";
+
+// Preserve private entries in the save and on the page. Only the public part of
+// an old action belongs in an example of what the player said to this audience.
+export function heard(h:TurnHistoryEntry) {
+  if (h.action_mode==="think" || h.action_mode==="story") return "";
+  if(h.action_mode!=="say" && h.read?.thought?.trim() && !h.read.did?.trim() && !h.read.said?.length)return "";
+  return outwardOnly(h.player_action,h.action_mode==="say" ? undefined : h.read);
+}
+
+export function witnessed(h:TurnHistoryEntry, cast:string[]) {
+  return !h.present || cast.every(id=>h.present!.includes(id));
+}
+
+export function replayHistory(state:SaveState, rows=contextHistory(state)) {
+  const seen=new Set<string>();
+  const replies=new Set<string>();
+  const actions=new Set<string>();
+  const result:TurnHistoryEntry[]=[];
+  for(let i=rows.length-1;i>=0;i--){
+    const h=rows[i];
+    if (h.action_mode==="think" || h.faults?.refused || !witnessed(h,state.world?.present ?? [])) continue;
+    const player_action=heard(h);
+    const draft=h.narrator_prose_read || h.narrator_prose;
+    const whole=collapseSpaces(draft).toLowerCase();
+    if(whole.length>=45 && replies.has(whole)){
+      // A new player instruction can matter even when the narrator repeats itself.
+      if(player_action && !actions.has(player_action)) {
+        actions.add(player_action);
+        result.push({...h,player_action,narrator_prose:"",narrator_prose_read:undefined,summary:""});
+      }
+      continue;
+    }
+    replies.add(whole);
+    actions.add(player_action);
+    const prose=paragraphs(draft).filter(paragraph=>{
+      const key=collapseSpaces(paragraph.toLowerCase());
+      if (key.length<45) return true;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).join("\n\n");
+    if (!prose.trim() && h.narrator_prose?.trim()) continue;
+    // Summaries can paraphrase the hidden part of a mixed action.
+    const summary=player_action!==h.player_action ? prose.slice(0,220) : h.summary;
+    result.push({...h,player_action,summary,narrator_prose:prose,narrator_prose_read:undefined});
+  }
+  return result.reverse();
+}
+
+const tokens=(s:string)=>splitWords(s.toLowerCase()).filter(x=>x.length>=4 && !["tell","what","this","that","about","with","have","your","would","they","from","when","their","like"].includes(x));
+
+// Bring up an unprompted subject at an opening. After that the player or
+// the current goal should give the writer a reason to reach for it again.
+export function subjects(c:Person, query:string, recent:string) {
+  const words=new Set(tokens([query,c.drive?.goal,c.current_goal].filter(Boolean).join(" ")));
+  const broad=["hobbies","interests","skills","free time","for fun","about yourself","good at"].some(x=>hasWords(query.toLowerCase(),x));
+  const rank=(text:string)=>tokens(text).filter(w=>words.has(w)).length;
+  const pick=(texts:string[])=>texts.filter(t=>rank(t) || broad || !recent)
+    .sort((a,b)=>rank(b)-rank(a)).slice(0,broad ? 3 : !recent ? 2 : 1);
+  return {texture:pick(c.texture ?? []),skills:pick(Object.entries(c.skills ?? {}).map(([k,v])=>v ? k+" — "+v : k))};
+}
+
+// The profile stays on its owner's card. It is never promoted to a fact,
+// spoken line, automatic agreement or instruction to the player.
+export function privatePreferences(c:Person,query:string) {
+  if (!(c.age>=18)) return "";
+  const list=Array.isArray(c.preferences) ? c.preferences.filter(x=>typeof x==="string" && x.trim()) : [];
+  if (typeof c.taste==="string" && c.taste.trim()) list.push(c.taste.trim());
+  if(!list.length)return "";
+  const words=new Set(tokens(query));
+  const relevant=list.filter(x=>tokens(x).some(w=>words.has(w)));
+  const focus=relevant.length ? relevant : list;
+  return focus.slice(0,3).map(x=>x.slice(0,240)).join(", ");
+}
+
+export function preferenceNote(state:SaveState, query:string, forActor?:string) {
+  const ids=state.world.present ?? [];
+  if (!(state.characters.char_player?.age>=18) || ids.some(id=>!(state.characters[id]?.age>=18))) return "";
+  const lines=ids.filter(id=>id!=="char_player" && (!forActor || id===forActor)).map(id=>{
+    const c=state.characters[id];
+    const interests=privatePreferences(c,query);
+    return interests ? c.name+" privately enjoys "+interests+"." : "";
+  }).filter(Boolean);
+  if(!lines.length)return "";
+  return "Keep these preferences private to each person, letting them influence what they notice, initiate, hesitate over or turn down where that fits. Respect boundaries and trust, since a preference gives no permission and can remain unspoken or irrelevant this turn.\n"+lines.join("\n");
+}
