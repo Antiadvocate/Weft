@@ -1,0 +1,67 @@
+name: Publish iPhone beta
+on:
+  push:
+    tags: ['ios-v*-beta.*']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # The native host changes much less often than the bundled game. Allow
+      # the first verified Xcode build or a matching build from main. Never
+      # execute files from the artifact or publish an unverified PR build.
+      - name: Find an identical native host
+        id: native
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run list --workflow ios.yml --event push --status success --limit 25 \
+             --json headBranch,headSha,databaseId \
+             --jq '.[] | select(.headBranch=="main" or .databaseId==52138152864) | [.headSha,.databaseId] | @tsv' > "$RUNNER_TEMP/builds"
+          while read -r revision run; do
+            if ! git cat-file -e "$revision^{commit}" 2>/dev/null; then
+              git fetch origin "$revision" || continue
+            fi
+            if git diff --quiet "$revision" HEAD -- ios/*.swift ios/Info.plist ios/build.sh public/icon-512.png; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done < "$RUNNER_TEMP/builds"
+          echo "Run Weft for iOS on main first. No matching Xcode build found."
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.native.outputs.run }}
+          name: Weft-iOS
+          path: native
+      - name: Bundle and test the tagged engine
+        run: |
+          npm ci
+          node ios/bundle.mjs
+          node ios/test.mjs
+          cd build
+          unzip ../native/Weft.ipa 'Payload/Weft.app/Weft' 'Payload/Weft.app/Info.plist' 'Payload/Weft.app/AppIcon*.png'
+          test -x Payload/Weft.app/Weft
+          file Payload/Weft.app/Weft | grep arm64
+          zip -qr Weft.ipa Payload
+          unzip -t Weft.ipa
+      - name: Publish the tested package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/Weft.ipa --verify-tag --prerelease \
+            --title "Weft for iPhone · $GITHUB_REF_NAME" --notes-file ios/README.md
