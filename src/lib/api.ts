@@ -1025,6 +1025,7 @@ export const api = {
     if (existing) throw new Error(`"${existing.name}" already exists.`);
     const pid = uid("loc");
     s.world.places[pid] = { id: pid, name: clean, description_facts: description.trim(), contains: [], founding: true };
+    survey(s.world);
     await putSave(s);
     return clientView(s);
   },
@@ -1189,6 +1190,12 @@ export const api = {
     if (place_id === s.world.player_location) throw new Error("You're standing there.");
     const occupied = Object.values(s.characters).filter((c: any) => c.location === place_id).map((c: any) => c.name);
     if (occupied.length) throw new Error(`${occupied.join(", ")} ${occupied.length === 1 ? "is" : "are"} there — move them first.`);
+    for(const p of Object.values(s.world.places)){
+      if(p.site?.parent===place_id)throw new Error("Move the rooms inside this place first.");
+    }
+    for(const p of Object.values(s.world.places)){
+      if(p.site)p.site.links=p.site.links.filter(id=>id!==place_id);
+    }
     delete s.world.places[place_id];
     await putSave(s);
     return clientView(s);

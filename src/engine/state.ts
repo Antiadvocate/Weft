@@ -454,7 +454,7 @@ export function sanitize(state: SaveState): SaveState {
     for (const p of Object.values(places)) if (p.id !== "loc_offscene") byName.set(p.name.trim().toLowerCase(), p.id);
     const remap = new Map<string, string>();
     for (const p of Object.values(places)) {
-      if (p.id === "loc_offscene") continue;
+      if (p.id === "loc_offscene" || p.site?.parent || p.site && !p.site.estimated) continue;
       const parent = parentOf(p.name);
       if (!parent || parent.toLowerCase() === p.name.trim().toLowerCase()) continue;
       const pid = byName.get(parent.toLowerCase());

@@ -15,9 +15,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci && npm install --no-save tsx@4.21.0
+      - run: npm ci && npm install --no-save tsx@4.21.0 playwright@1.56.1
       - run: npm run lint:all
       - run: npm run build && node ios/bundle.mjs && node ios/test.mjs
+      - run: node tests/map-browser.mjs
       - name: Run engine fixtures
         if: always()
         run: |

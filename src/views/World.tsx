@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import type { ClientSave } from "../lib/api";
 import type { Thread } from "../engine/types";
 import { RelationshipWeb } from "./RelationshipWeb";
+import Relief from "./Relief";
 import StoryMap from "../lib/StoryMap";
 import { nice } from "../lib/format";
 import { api } from "../lib/api";
@@ -66,10 +67,10 @@ export default function World({ save, onSave }: { save: ClientSave; onSave?: (s:
       </Block>
 
       <Block title="The map" delay={0.035}>
-        <StoryMap save={save} />
-        <div className="text-[10.5px] italic pt-1" style={{ color: "var(--text-lo)" }}>
-          Places you've been and the routes between them.
-        </div>
+        <Relief save={save} onSave={onSave}/>
+        <details className="pt-2 text-xs"><summary>Travel history</summary>
+          <StoryMap save={save} />
+        </details>
       </Block>
 
       {/* ── WHERE THIS IS HEADED ────────────────────────────────────────────
