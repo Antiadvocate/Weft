@@ -1,3 +1,4 @@
+import { worldLaws } from "./resolution";
 /**
  * SKETCH COMPLETION — finishing the people the story starts.
  *
@@ -123,6 +124,7 @@ export async function completeSketch(state: SaveState, id: string, model: string
   const { action, prose } = sourceFor(state, id);
   const b = state.world_bible;
   const ctx = [
+    worldLaws(b),
     `NAME: ${c.name}`,
     c.pronouns ? `PRONOUNS ALREADY RECORDED: ${c.pronouns}` : "",
     c.speech_pattern && c.speech_pattern !== "plain" ? `VOICE ALREADY RECORDED (keep consistent): ${c.speech_pattern}` : "",
@@ -318,6 +320,7 @@ export async function characterFromBrief(
     .map((p) => `- ${p.name}${p.identity?.trim() ? ` — ${p.identity.trim()}` : ""}`);
 
   const ctx = [
+    worldLaws(b),
     `THE PLAYER'S DESCRIPTION OF THEM (everything it says is true and has to be kept):\n${text.slice(0, 1200)}`,
     `\nWORLD: ${b?.name ?? ""} — ${b?.era ?? ""}. ${b?.technology_level ?? ""}`,
     b?.cultures_and_languages ? `CULTURE AND NAMING: ${b.cultures_and_languages}` : "",

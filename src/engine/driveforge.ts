@@ -1,3 +1,4 @@
+import { worldLaws } from "./resolution";
 // DRIVEFORGE — wants that exist whether or not the player walked in.
 //
 // The simulator prompt already forbids player-orbiting goals in strong, specific language: "most
@@ -139,6 +140,7 @@ export function brief(state: any, id: string): string {
     }).join("\n");
   const b = state.world_bible ?? {};
   return [
+    worldLaws(b),
     `NAME: ${c.name}, age ${c.age}`,
     `WHERE THEY ARE: ${state.world.places[c.location]?.name ?? "unknown"}`,
     `BACKGROUND: ${c.background ?? ""}`,

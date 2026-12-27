@@ -1,3 +1,4 @@
+import { worldLaws } from "./resolution";
 // TRAITFORGE — re-expressing an existing person's core traits as dispositions.
 //
 // The forge now writes core traits as standing dispositions rather than adjectives, but every
@@ -78,6 +79,7 @@ export async function retraitCharacter(
 
   const b = state.world_bible ?? {};
   const brief = [
+    worldLaws(b),
     `NAME: ${c.name}`,
     `AGE: ${c.age}`,
     `SETTING: ${b.name ?? ""} — ${b.era ?? ""}`,

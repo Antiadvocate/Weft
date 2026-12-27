@@ -136,3 +136,20 @@ export function preferenceNote(state:SaveState, query:string, forActor?:string) 
   if(!lines.length)return "";
   return "Keep these preferences private to each person, letting them influence what they notice, initiate, hesitate over or turn down where that fits. Respect boundaries and trust, since a preference gives no permission and can remain unspoken or irrelevant this turn.\n"+lines.join("\n");
 }
+
+/** The narrator needs the transition even when someone new enters. Keep this
+ * separate from shared speech samples and per-character recall. No raw actions,
+ * thoughts, author directions, private summaries or earlier cleared history. */
+export function sceneTransition(s:SaveState):string {
+  const cast=s.world.present ?? [];
+  const rows=contextHistory(s).slice(-3).filter(h=>!witnessed(h,cast) &&
+    h.action_mode!=="think" && h.action_mode!=="story" && !h.faults?.refused &&
+    !h.read?.thought && h.narrator_prose?.trim());
+  if (!rows.length) return "";
+  return ["Recent scenes for the narrator alone. Each scene lists its witnesses. New arrivals can see the aftermath but know nothing else unless someone tells them.",
+    ...rows.map(h=>{
+      const names=(h.present ?? []).map(id=>s.characters[id]?.name).filter(Boolean);
+      return "Turn "+h.turn+", with "+(names.join(", ") || "the player alone")+"\n"+
+        (h.narrator_prose_read || h.narrator_prose).slice(-1200);
+    })].join("\n");
+}

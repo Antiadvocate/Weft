@@ -16,6 +16,7 @@ import { regrooveHabits } from "./habits";
 import { recordExpressions } from "./novelty";
 import { syncPresence } from "./turn";
 import { placeIntent } from "./places";
+import { skippedEvents } from "./resolution";
 import { buildMessages, complete, safeJson, type Usage } from "../llm";
 import { stablePrefix, CHAPTER_SYSTEM } from "./prompts";
 import { pushSnapshot, uid } from "./state";
@@ -358,7 +359,9 @@ export async function runMontage(
       return `${nm}: warmth is now ${e?.warmth ?? 0} (target ${t.warmth ?? "—"}), and this stretch can move it by at most ${a.warmth >= 0 ? "+" : ""}${Math.round(a.warmth)}; trust is now ${e?.trust ?? 0} (target ${t.trust ?? "—"}), and it can move by at most ${a.trust >= 0 ? "+" : ""}${Math.round(a.trust)}`;
     }).join("\n");
 
+    const events=skippedEvents(state,report.consequences_due);
     const ask = [
+      events.instruction,
       `MONTAGE DIRECTION: ${opts.direction}`,
       `THIS BEAT (${i + 1} of ${n}): ${b.goal} — ${b.span_days} day(s), now ${state.world.current_time}`,
       remaining.length ? `STILL UNLANDED: ${remaining.join("; ")}` : "",
@@ -382,6 +385,7 @@ export async function runMontage(
       beatIn = res.usage.prompt_tokens; beatOut = res.usage.completion_tokens; beatCost = res.usage.cost ?? 0;
       tokensIn += beatIn; tokensOut += beatOut;
       beat = safeJson(res.text, {});
+      if (beat?.vignette && !res.truncated) events.settle(beat.vignette,beat.event_outcomes);
     } catch { /* deterministic fallback below */ }
 
     const vignette = String(beat?.vignette ?? "").trim()

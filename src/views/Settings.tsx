@@ -975,7 +975,7 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
           Every picture lives inside the save as base64, and the save is written to IndexedDB on every call the engine makes. A handful of them is nothing; one per turn for two hundred turns is a save that takes seconds to write and eventually takes the tab with it. Past this many, older turns keep the record of having been illustrated and lose the bytes.
         </div>
         <div className="text-[11px] italic mt-1" style={{ color: "var(--text-lo)" }}>
-          Two calls per turn, or three on a turn where the reviser runs. Any slot can be set to a `local/…` id on its own. The useful split is a LOCAL NARRATOR (the long, creative call, and the expensive one) with a cloud bookkeeper. The reason is how long the model takes to read the prompt, not how capable it is. The bookkeeper's prompt is a different document, so running it locally as well means a SECOND full prompt to read every turn, and that's the wait you actually feel between turns. A model big enough to write well can usually do the bookkeeping too; it just doubles the slowest part of the turn. Keep the fallback in the cloud so a stalled local server doesn't end the turn.
+          Each turn calls the narrator and bookkeeper. Reading the action, background activity, a revision or a retry can add calls. Any slot can be set to a `local/…` id on its own. The useful split is a LOCAL NARRATOR (the long, creative call, and the expensive one) with a cloud bookkeeper. The reason is how long the model takes to read the prompt, not how capable it is. The bookkeeper's prompt is a different document, so running it locally as well means a SECOND full prompt to read every turn, and that's the wait you actually feel between turns. A model big enough to write well can usually do the bookkeeping too; it just doubles the slowest part of the turn. Keep the fallback in the cloud so a stalled local server doesn't end the turn.
           Models starting with `anthropic/` get prompt caching automatically.
           Add ":online" to any model id (e.g. anthropic/claude-opus-5:online) to give it live web search for checking facts. It works for the narrator, the bookkeeper and the world builder.
         </div>
@@ -985,8 +985,8 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
       <div className="card p-4">
         <div className="font-mono text-[10px] uppercase tracking-widest mb-1" style={{ color: "var(--text-lo)" }}>Context engine</div>
         <Toggle on={draft.context_mode === "chatlog"} onFlip={() => setDraft((d) => ({ ...d, context_mode: d.context_mode === "chatlog" ? "digest" : "chatlog" }))}
-          title="Chat-log context (cache-first)"
-          desc="The conversation becomes the context: a full state snapshot is anchored every few turns and each turn only appends. Providers with prefix caching (DeepSeek ~0.1x, Gemini ~0.25x) then bill nearly all input at the cached rate. Off = classic per-turn digest (maximum state fidelity)." />
+          title="Chat-log context for directed narration"
+          desc="The directed narrator can reuse an earlier world snapshot and append recent exchanges for prompt caching. Turn this off to rebuild the digest each turn. Plain narration always uses its own story history." />
         {draft.context_mode === "chatlog" && (
           <TextField label="Re-anchor cadence (turns between full state snapshots)" value={String(draft.iframe_cadence ?? 6)} onChange={(v) => setDraft((d) => ({ ...d, iframe_cadence: Math.max(2, Number(v) || 6) }))} mono />
         )}

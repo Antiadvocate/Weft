@@ -1,5 +1,6 @@
+import { attestedRoles, sceneContract, recordingContract, enforceWorld, resolveTravel, resolveEvents, living, exactActor } from "./resolution";
 import { narratorFallback } from "../llm";
-import { conversationCue, exchange, heard, preferenceNote, replayHistory } from "./conversation";
+import { sceneTransition, conversationCue, exchange, heard, preferenceNote, replayHistory } from "./conversation";
 /**
  * The turn loop. Per turn:
  *   0. pushSnapshot (rollback ring)
@@ -13,7 +14,7 @@ import { conversationCue, exchange, heard, preferenceNote, replayHistory } from 
  */
 import type { ActionMode, SaveState, SimulatorDiff, TurnTelemetry, Belief, Stance, WorldBible, Injury, ProseCheck } from "./types";
 import { contextHistory } from "./context";
-import { decidePressure, isDue, pressureDirective, beatDirective, beatSources, detectPowerTier, tierFromRecord, rememberPowerTier, selectBeat, dischargeFiredClocks, isBesieged, RETIRE_AT, type Beat } from "./pressure";
+import { decidePressure, pressureDirective, beatDirective, beatSources, detectPowerTier, tierFromRecord, rememberPowerTier, selectBeat, dischargeFiredClocks, isBesieged, RETIRE_AT, type Beat } from "./pressure";
 import { readFate, enforceFate, fateDirective, gravityDirective, fatePressureFloor, outcomeOf } from "./fate";
 import { asList, detectWorldPronoun, normalizeDiffArrays, repairNativePronouns, tidyPhrase, ownWant } from "./coerce";
 import { narratorSystem, simulatorSystem, REFLECTION_SYSTEM, CHAPTER_SYSTEM, simulatorSchemaHint, stablePrefix, volatileDigest, simulatorContext, deltaNote, ledgerSnapshot, ownLifeBlock, goneMap } from "./prompts";
@@ -1420,8 +1421,8 @@ export function replanDrives(state: SaveState): void {
   for (const t of state.telemetry) for (const pid of t.present) lastSeen.set(pid, t.turn);
   const nameToId = new Map<string, string>();
   for (const [id, c] of Object.entries(state.characters)) {
-    const first = c.name.split(/\s+/)[0]?.toLowerCase();
-    if (first && first.length >= 3) nameToId.set(first, id);
+    const name=c.name.trim().toLowerCase();
+    if(name.length>=3)nameToId.set(name,id);
   }
   const playerFirst = state.characters["char_player"]?.name.split(/\s+/)[0]?.toLowerCase() ?? "";
   for (const [id, c] of Object.entries(state.characters)) {
@@ -1436,8 +1437,11 @@ export function replanDrives(state: SaveState): void {
     if (d.progress >= 100) { rotate("complete"); continue; }
     // find a referenced person in the goal text
     let targetId: string | undefined;
-    for (const [first, tid] of nameToId) if (tid !== id && g.includes(first)) { targetId = tid; break; }
-    if (playerFirst && g.includes(playerFirst)) targetId = "char_player";
+    // Only a full name or a recorded identity can retire a goal. Sharing
+    // the first word of a job title does not make two people the same actor.
+    if (d.about && state.characters[d.about]) targetId=d.about;
+    else for (const [name, tid] of nameToId) if (tid!==id && hasWords(g,name)) {targetId=tid;break;}
+    if (!targetId && playerFirst && hasWords(g,playerFirst)) targetId = "char_player";
     if (/\bthe player\b/.test(g)) targetId = "char_player";
     if (!targetId) continue;
     const target = state.characters[targetId];
@@ -2076,6 +2080,7 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   // tightened context ceiling for this turn only.
   const eco = !!opts?.eco;
   const lean = !!state.model_settings.lean_mode || eco;
+  enforceWorld(state);
   await pushSnapshot(state);
 
   // 1 ── the undertow turns first: strategy, chaos, catastrophe (deterministic, 0 tokens)
@@ -3156,7 +3161,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // Explicit dialogue still counts when the optional action reader is offline.
   const speaking=!!turnRead(state).said?.length || !!turnRead(state).reported_speech ||
     (mode==="do" && quotedLines(storyAction).length>0);
-  const conversation=[preferenceNote(state,memQuery),conversationCue(state,mode,speaking,action)].filter(Boolean).join("\n");
+  const conversation=[sceneTransition(state),plain ? seenNote : "",sceneContract(state,verdict.due_consequence),preferenceNote(state,memQuery),conversationCue(state,mode,speaking,action)].filter(Boolean).join("\n");
   const fullDirective = actNote + seenNote + consultNote + cameNote + heardNote + directive + forbid + forbiddenGate + lawDirective + earnedResponse + arrivalNote + departureNote + inboundNote + worldMovedNote + sceneNote + perceptionNote + nagNote + crowdNote + giftNote + bodyNote + publicNote + stallDirective + ditherDirective + focusFilter + interiorGuard + leakFix + risenNote + maximNote + (fate.forceArrival || fate.act === "convergence" ? "" : restProtection) + contractFix + "\n" + (restoration && tensionNow <= 3 && !fate.active ? "" : undertow.directive) + fateNote + pronounLock + arrivals + echoBan(state) + frameDirective(state, state.world.present, focused.map((f) => f.id)) + groundShared + witnessed + habitDirective(state, state.world.present, register.guarded) + missDirective(state, state.world.present) + scheduleDirective(state, state.world.present, register.guarded) + missedNote(state, state.world.present)
     // THE PLAYER CHECKING A SETTLED FACT AGAINST SOMETHING OUTSIDE THE ROOM. The verdict goes in
     // before the prose, the way attempt.ts resolves an attempt before a word is written — a witness
@@ -3531,7 +3536,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // bookkeeper sends back for a rewrite is read a second time, from the rewrite.
   const simMsgsFor = (bookProse: string) => buildMessages(
     simulatorSystem(lean || lightSim) + "\n\n" + simulatorSchemaHint(),
-    simulatorContext(state),
+    simulatorContext(state) + "\n" + recordingContract(state,verdict.due_consequence),
     `${(state.retcons ?? []).filter((r) => r.kind !== "correction").length ? `=== STRUCK FROM THE STORY (never happened; if the prose references any of these, IGNORE that part entirely — record nothing from it) ===\n${(state.retcons ?? []).filter((r) => r.kind !== "correction").map((r) => `- ${r.text}`).join("\n")}\n\n` : ""}${(state.retcons ?? []).filter((r) => r.kind === "correction").length ? `=== THE PLAYER'S CORRECTIONS (supreme truth — each of these IS true and has always been true; record the world consistently with them, and when prose contradicts one, the CORRECTION is authoritative for what to record) ===\n${(state.retcons ?? []).filter((r) => r.kind === "correction").map((r) => `- ${r.text}`).join("\n")}\n\n` : ""}=== LOCATIONS (the places this world knows; use one exactly where it fits, or "elsewhere") ===\n${Object.values(state.world.places).filter((p) => p.id !== OFFSCENE).map((p) => `- ${p.name}${!(p.description_facts ?? "").trim() ? "  ← NO DESCRIPTION ON RECORD" : p.stale_note ? "  ← DESCRIPTION IS OUT OF DATE" : ""}`).join("\n")}\n- elsewhere (not in a tracked place)\n${Object.values(state.world.places).some((p) => p.id !== OFFSCENE && (!(p.description_facts ?? "").trim() || p.stale_note)) ? `\nPLACES MARKED ABOVE NEED A places_update FROM YOU when this turn\u2019s prose gives you the material for one \u2014 a place with no description on record is invisible to the narrator, and an out-of-date one makes it describe something that is no longer there. Write description_facts as the PHYSICAL FACTS a person walking in would see: what is built there, what it is made of, what is in it, who is usually about. Never narrative, never an event, never a note about the player. Only for places this turn actually showed you; leave the rest alone.` : ""}\n\n=== PLAYER ACTION ===\n${bookkeeperAction}${intentForBookkeeper(intents)}${(() => {
       // A SECOND LOOK AT THE PROMISE LEDGER, aimed at this turn. The open list is already in the
       // context; this points at the ones whose words overlap what actually just happened, because a
@@ -3549,7 +3554,15 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // (just scene_summary + elapsed_minutes). That is the quiet form of the dead-black-hole bug:
   // simOk=true, watchdog counts it dead, but nothing was ever done to recover the turn. We use
   // this both to trigger a recovery pass here and for the watchdog below.
+  function countSim(u:import("../llm").Usage) {
+    simUsage.prompt_tokens+=u.prompt_tokens ?? 0;
+    simUsage.completion_tokens+=u.completion_tokens ?? 0;
+    simUsage.cached_tokens=(simUsage.cached_tokens ?? 0)+(u.cached_tokens ?? 0);
+    if (u.cost!==undefined) simUsage.cost=(simUsage.cost ?? 0)+u.cost;
+  }
   const vitalityOf = (d: Partial<SimulatorDiff>): number =>
+    (d.character_exits?.length ?? 0) + (d.event_outcomes?.length ?? 0) + (d.scene_roles?.length ?? 0) +
+    (d.consequences_new?.length ?? 0) + (d.unexplained?.what ? 1 : 0) +
     (d.memories?.length ?? 0) + (d.facts?.length ?? 0) + ((d as any).facts_learned?.length ?? 0) +
     (d.offscreen?.length ?? 0) + (d.new_characters?.length ?? 0) + (d.canon_add?.length ?? 0) +
     (d.psyche?.filter((x) => (x.relaxation_delta ?? 0) !== 0 || x.mood || x.states_add?.length || x.states_remove?.length).length ?? 0) +
@@ -3576,27 +3589,32 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     //
     // The instinct is to raise it. That is backwards. The cost is GENERATION: three thousand output
     // tokens is a minute or two of decoding no matter how much room is left over, and a bigger
-    // budget only lets a verbose diff get longer. Truncation itself is nearly free — safeJson closes
-    // unterminated structures, so a diff cut off three-quarters through still yields its memories,
-    // edges and facts (tests/sim-budget.ts). The lever on turn time is asking for LESS, not
-    // allowing more.
-    const res = await complete(simMsgs, simModel, state.model_settings.fallback_model, { schema: SIMULATOR_JSON_SCHEMA, name: "weft_diff" }, 3000, simOpts);
-    simUsage = res.usage;
+    // budget only lets a verbose diff get longer. Retry with a compact record instead.
+    let res = await complete(simMsgs, simModel, state.model_settings.fallback_model, { schema: SIMULATOR_JSON_SCHEMA, name: "weft_diff" }, 3000, simOpts);
+    countSim(res.usage);
+    if (res.truncated) {
+      // A parseable prefix may omit the only exit, movement or new witness.
+      // Read the scene afresh, with a smaller contract. Never merge two drafts.
+      truncatedDiff=true;
+      const concise = [
+        {role:"system", content:"Record the scene as compact JSON. Include scene_summary and elapsed_minutes. Use only the necessary fields from the supplied format, never empty values or full biographies. Keep each entry under twenty words. Record locations, new actors, exits, danger and scheduled events before mood or relationship changes. Omit routine dialogue. Stay under 1200 tokens."},
+        {role:"user",content:[simulatorSchemaHint(),recordingContract(state,verdict.due_consequence),
+          simulatorContext(state),bookkeeperAction,"Final scene",bookProse].join("\n")}
+      ];
+      res=await complete(concise,simModel,state.model_settings.fallback_model,true,3000,{...simOpts,omitReasoning:true});
+      countSim(res.usage);
+      const recovered=safeJson<Partial<SimulatorDiff>|null>(res.text,null);
+      if(res.truncated || !recovered?.scene_summary || !Number.isFinite(recovered.elapsed_minutes)) {
+        throw new Error("Incomplete second reading");
+      }
+      truncatedDiff=false;
+    }
     const parsed = safeJson<Partial<SimulatorDiff> | null>(res.text, null);
-    if (parsed && Object.keys(parsed).length) {
+    if (parsed && typeof parsed.scene_summary==="string" && Number.isFinite(parsed.elapsed_minutes)) {
       // A single record where a list was asked for is a list of one — see normalizeDiffArrays. This
       // used to kill the turn outright with ".filter is not a function".
       diff = { ...emptyDiff(), ...normalizeDiffArrays(parsed as Record<string, unknown>) };
       simOk = true;
-      // A DIFF THAT RAN OUT OF ROOM STILL APPLIES, AND USED TO DO SO IN SILENCE. safeJson closes
-      // the unterminated structures, so the turn records everything that arrived before the cut and
-      // nothing about the cut is visible anywhere — not in the log, not on the turn, not to the
-      // player wondering why a beat went unremembered. These are also the slowest turns in the game
-      // by a factor of two and a half, so they are worth being able to find.
-      if (res.truncated) {
-        truncatedDiff = true;
-        console.warn(`[sim] diff hit the ${3000}-token cap and was salvaged — some of this turn went unrecorded`);
-      }
     }
     else if (res.text.trim()) {
       // RESCUE: a malformed diff used to be swallowed silently — the turn applied NOTHING and
@@ -3606,16 +3624,17 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         [{ role: "system", content: "The text below was supposed to be one strict JSON object, but it couldn't be parsed. Write it out again as valid JSON only, with the same content, no commentary and no markdown fences." },
          { role: "user", content: res.text.slice(0, 6000) }],
         state.model_settings.simulator_model, state.model_settings.fallback_model, true, 3000, { signal });
-      simUsage.prompt_tokens += fix.usage.prompt_tokens; simUsage.completion_tokens += fix.usage.completion_tokens;
+      countSim(fix.usage);
+      if(fix.truncated) { truncatedDiff=true; throw new Error("Incomplete repair"); }
       const reparsed = safeJson<Partial<SimulatorDiff> | null>(fix.text, null);
-      if (reparsed && Object.keys(reparsed).length) { diff = { ...emptyDiff(), ...normalizeDiffArrays(reparsed as Record<string, unknown>) }; simOk = true; }
+      if (reparsed && typeof reparsed.scene_summary==="string" && Number.isFinite(reparsed.elapsed_minutes)) { diff = { ...emptyDiff(), ...normalizeDiffArrays(reparsed as Record<string, unknown>) }; simOk = true; }
     }
     // VITALITY-DEAD RECOVERY: the diff parsed, but a substantial scene produced zero world
     // change. Constrained decoding + disabled reasoning starves small/reasoning-tier models into
     // emitting only the two mandatory keys. Re-run ONCE in plain json_object with reasoning ON
     // and an explicit instruction to record what changed — the single most effective cure for
     // the "everything is a black hole" report. Skipped for genuinely quiet turns (short prose).
-    if (simOk && proseWords >= 120 && vitalityOf(diff) === 0 && mode !== "think") {
+    if (simOk && proseWords >= 120 && vitalityOf(diff) === 0 && !needsRewrite(shapeCheck(state,diff.prose_check,bookProse)) && mode !== "think") {
       try {
         const retry = await complete(
           [ simMsgs[0],
@@ -3623,9 +3642,9 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
             { role: "user", content: "Your last diff recorded no changes, but the scene above clearly has some. Read the NARRATOR PROSE again and write a complete diff as one valid JSON object. Include every memory a character who was present would form, every change in warmth, trust or attraction the prose implies, changes in mood and relaxation, facts people learned, and where everyone is. Don't send back only scene_summary and elapsed_minutes. Write JSON only, with no fences." } ],
           state.model_settings.simulator_model, state.model_settings.fallback_model, true, 3000,
           { ...simOpts, omitReasoning: false });
-        simUsage.prompt_tokens += retry.usage.prompt_tokens; simUsage.completion_tokens += retry.usage.completion_tokens;
+        countSim(retry.usage);
         const rediff = safeJson<Partial<SimulatorDiff> | null>(retry.text, null);
-        if (rediff && vitalityOf(rediff) > 0) diff = { ...emptyDiff(), ...rediff };
+        if (!retry.truncated && rediff && typeof rediff.scene_summary==="string" && Number.isFinite(rediff.elapsed_minutes) && vitalityOf(rediff) > 0) diff = { ...emptyDiff(), ...normalizeDiffArrays(rediff as Record<string,unknown>) };
       } catch (e: any) {
         if (isCancel(e)) throw new Cancelled();
         console.warn(`[turn] vitality-recovery pass failed (kept thin diff): ${e.message}`);
@@ -3636,12 +3655,13 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // turn would go on to commit a heuristics-only diff — exactly the turn the player just said
     // they did not want.
     if (isCancel(e)) throw new Cancelled();
-    console.warn(`[turn] simulator failed entirely: ${e.message} — applying heuristics only`);
+    console.warn(`[turn] incomplete simulator record: ${e.message}`);
   }
   return { diff, simOk, truncatedDiff };
   };
   let { diff, simOk, truncatedDiff } = await bookkeep(prose);
-  if (!simOk) console.warn("[turn] simulator diff unusable — this turn's bookkeeping is thin");
+  if (truncatedDiff) throw new Error("Bookkeeping could not recover a complete record. The world was left unchanged. Retry recording the scene.");
+  if (!simOk) throw new Error("Bookkeeping failed. The world was left unchanged. Retry recording the scene.");
 
   // ══ THE PROSE, AS THE BOOKKEEPER READ IT ══════════════════════════════════════════════════════
   //
@@ -3677,6 +3697,9 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       if (!refusedFirst && last && typeof last.content === "string") {
         fixMsgs[fixMsgs.length - 1] = { ...last, content: last.content + retryNote(check.impossible.map((v) => ({ kind: "impossible", line: v.sentence, why: v.why }))) };
       }
+      if (!refusedFirst && Array.isArray(last?.content)) {
+        fixMsgs[fixMsgs.length-1]={...last,content:[...last.content,{type:"text",text:retryNote(check.impossible.map(v=>({kind:"impossible",line:v.sentence,why:v.why})))}]};
+      }
       // WIPE WHAT IS ON THE PAGE BEFORE THE REWRITE STREAMS IN, or the corrected turn lands under
       // the first one and the player reads the scene twice, the wrong version first.
       ev.onMeta({ restream: true });
@@ -3701,7 +3724,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         if (second.simOk && weight(check2) < weight(check)) {
           prose = cleanAgain;
           narrator=replacement;
-          if (parsedAgain.footer) footer = parsedAgain.footer;
+          footer = parsedAgain.footer;
           ({ diff, simOk, truncatedDiff } = second);
           check = check2;
           dialogue = shapeDialogue(state, second.diff.dialogue, prose);
@@ -3718,7 +3741,15 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     }
     if (check.impossible.length) {
       const { prose: cutProse, cut } = cutSentences(prose, check.impossible.map((v) => v.sentence));
-      if (cut.length) { prose = cutProse; console.warn(`[prose] excised ${cut.length} impossible sentence(s)`); }
+      if (!cut.length || !cutProse.trim()) throw new Error("The scene contradicted the world. No changes were saved.");
+      // Never apply a claim from an excised sentence or the discarded footer.
+      const cleaned = await bookkeep(cutProse);
+      if(!cleaned.simOk || cleaned.truncatedDiff || needsRewrite(shapeCheck(state,cleaned.diff.prose_check,cutProse)))
+        throw new Error("The corrected scene still contradicted the world. No changes were saved.");
+      prose=cutProse;
+      footer=null;
+      diff=cleaned.diff;
+      dialogue=shapeDialogue(state,diff.dialogue,prose);
       ev.onMeta({ shifts: [cut.length
         ? `${cut.length} sentence${cut.length > 1 ? "s" : ""} could not happen and ${cut.length > 1 ? "were" : "was"} cut — ${check.impossible[0].why}`
         : `the turn contradicts the record and could not be repaired — ${check.impossible[0].why}`] });
@@ -3729,6 +3760,8 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     }
   }
 
+  if(opts?.proseOverride && needsRewrite(check))
+    throw new Error("The recorded draft contradicts the world or was refused. No changes were saved.");
   // THE CUTS. What the bookkeeper flagged as never having happened comes out of the turn here, and
   // the record already left it out. A replayed or resumed turn is cut the same way, because the
   // record it gets is the same: only the rewrite above needs a narrator, and so only it is skipped.
@@ -3840,6 +3873,26 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   try { diff = backfillDiff(diff, extractHeuristics(state, action, prose)); }
   catch (e: any) { console.warn(`[turn] heuristic extraction failed (skipped): ${e.message}`); }
 
+  // Bind named roles before exits, witness checks and dialogue attribution.
+  // The footer can fill in other people but cannot give one person's speech
+  // or plans to a different member of the cast with a similar title.
+  for (const role of attestedRoles(diff,prose)) {
+    if (nameIsRetired(state,role.name)) continue;
+    let id=exactActor(state,role.name);
+    if (!id) {
+      id=registerCharacter(state,{name:role.name,central:false,provisional:true,
+        location:state.world.player_location,background:"INCOMPLETE RECORD — "+role.quote});
+      state.world.present.push(id);
+      arrivalShifts.push(role.name+" entered the story.");
+    }
+    if(!state.world.present.includes(id) || !living(state,id) || id==="char_player")continue;
+    if(role.goal)(diff.drives_update ??= []).push({char_id:id,goal:role.goal,priority:2,progress:0});
+  }
+  for (const row of [...(diff.character_exits ?? []),...(diff.drives_update ?? []),...(diff.locations ?? [])]) {
+    if(row)row.char_id=exactActor(state,row.char_id) ?? row.char_id;
+  }
+  for (const d of diff.dialogue ?? []) if(d)d.who=exactActor(state,d.who) ?? d.who;
+
   // ── THE NARRATOR'S FOOTER WINS ── it wrote the scene; it knows where the scene is and who walked
   // in or out. The simulator only reads prose and guesses, so when the two disagree the footer is
   // right. When the narrator gives a footer we rebuild the movement diff from it entirely, which
@@ -3848,13 +3901,17 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   if (footer) {
     const findChar = (nm: string) => {
       const want = nm.toLowerCase().replace(/^the\s+/, "");
+      const exact=exactActor(state,nm);
+      if(exact && exact!=="char_player")return exact;
+      if(want.includes(" "))return undefined;
       const first = want.split(/\s+/)[0];
-      return Object.entries(state.characters).find(([id, c]) => {
+      const matches = Object.entries(state.characters).filter(([id, c]) => {
         if (id === "char_player") return false;
         const n = c.name.toLowerCase();
         if (n === want || n.split(/\s+/)[0] === first) return true;
         return (c.aliases ?? []).some((a) => a.toLowerCase() === want);   // "Headmaster", "the old man"
-      })?.[0];
+      });
+      return matches.length===1 ? matches[0][0] : undefined;
     };
     // ── DID THE PLAYER WALK OUT OF THE SCENE THEY WERE IN? ──────────────────────────────────
     // `findChar` deliberately never returns the player, so a footer reading "left: Rabi" resolves to
@@ -3894,8 +3951,10 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // belongs to someone who already exists — which is the specific case regex can never get
     // right, because "Headmaster" and "Professor Dumbledore" look nothing alike.
     for (const a of footer.aliases) {
-      const id = findChar(a.of) ?? findChar(a.alias);
-      if (!id) continue;
+      const id = findChar(a.of);
+      if (!id || !state.world.present.includes(id) || !hasWords(prose,a.alias)) continue;
+      const owner=exactActor(state,a.alias);
+      if(owner && owner!==id) continue;
       const c = state.characters[id];
       const have = new Set((c.aliases ?? []).map((x) => x.toLowerCase()));
       if (!have.has(a.alias.toLowerCase()) && a.alias.toLowerCase() !== c.name.toLowerCase()) {
@@ -3903,7 +3962,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       }
     }
     for (const c of footer.created) {
-      if (findChar(c.name)) continue;
+      if (findChar(c.name) || nameIsRetired(state,c.name)) continue;
       if (/^(i'?d|he'?ll|she'?ll|that'?s|don'?t|it'?s)$/i.test(c.name)) continue;
       const id = registerCharacter(state, {
         name: c.name, central: false, provisional: true,
@@ -4097,6 +4156,8 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     if (vetoed) console.warn(`[turn] movement clamp: dropped ${vetoed} move(s) the prose never described`);
   }
 
+  resolveTravel(state,diff,prose,arrivalShifts);
+
   // ── EARSHOT CLAMP ── the simulator reads the prose and cannot tell who was in the room, so it
   // hands memories to people who weren't there: someone in the kitchen "remembers" a line the
   // player said alone in the yard, then acts on it. Presence at the START of the turn is the list
@@ -4122,9 +4183,10 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       }
     } catch { /* witness expansion is best-effort; the base set still holds */ }
     const newIds = new Set((diff.new_characters ?? []).map((c) => c.name.toLowerCase()));
-    const known = (id: string) => !!state.characters[id];
-    const isNew = (id: string) => !known(id) || newIds.has((state.characters[id]?.name ?? "").toLowerCase());
-    const absent = (id: string) => known(id) && !witnesses.has(id) && !isNew(id);
+    const absent = (ref:string) => {
+      const id=exactActor(state,ref);
+      return id ? !witnesses.has(id) : !newIds.has(String(ref).toLowerCase());
+    };
     let blocked = 0;
     diff.memories = (diff.memories ?? []).filter((m) => { const bad = absent(m.char_id); if (bad) blocked++; return !bad; });
     diff.facts_learned = (diff.facts_learned ?? []).filter((f) => { const bad = absent(f.char_id); if (bad) blocked++; return !bad; });
@@ -4177,6 +4239,8 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   const presentBeforeDiff = [...(state.world.present ?? [])];
   const aliveBeforeDiff = new Set(Object.entries(state.characters).filter(([, c]) => c && c.status !== "dead").map(([id]) => id));
   let shifts = applyDiff(state, diff, action, prose, !!footer);
+  // Resolve roles introduced by the footer or recorder on this very turn.
+  dialogue = shapeDialogue(state,diff.dialogue,prose);
   // SOMEBODY ELSE HAS THEM. An arrest the player wrote, or the prose showed, holds whoever is gone
   // from the scene, so they aren't put back in the world on the next pass. See exit.ts recordCustody.
   for (const n of recordCustody(state, prose, mode === "think" ? "" : action, turn)) shifts.push(`${n} is in custody and isn't free to walk back in.`);
@@ -4550,8 +4614,14 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     const ps = state.condition[id].psyche;
     ps.mood_valence = Math.round(ps.relaxation);
   }
-  // fired consequences retire
-  for (const c of state.world.consequences) if (isDue(c, turn, state.world.current_time) && verdict.due_consequence?.id === c.id) c.status = "fired";
+  resolveEvents(state,diff,prose,verdict.due_consequence);
+  // An unanswered event must not starve other deadlines.
+  const missed=verdict.due_consequence;
+  if (missed?.status==="pending") {
+    const queue=state.world.consequences;
+    const pos=queue.indexOf(missed);
+    if(pos>=0)queue.push(...queue.splice(pos,1));
+  }
 
   // PHASE auto-advance: when the event a build-phase was converging on actually fires,
   // the phase becomes the next one (e.g. "prepare for war" → "fighting the war"), flipping the
@@ -5184,6 +5254,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   const TEL_WINDOW = 300;
   if (state.telemetry.length > TEL_WINDOW) state.telemetry = state.telemetry.slice(-TEL_WINDOW);
   if (state.pressure_trace.length > TEL_WINDOW) state.pressure_trace = state.pressure_trace.slice(-TEL_WINDOW);
+  enforceWorld(state);
   state.world.current_turn++;
   ev.onMeta({ telemetry: tel, offscreen: rankOffscreen(offscreenLog).slice(0, 6), shifts: shifts.slice(0, 8), weather: state.world.weather, time: state.world.current_time });
 }
@@ -5483,6 +5554,7 @@ export function applyDiff(state: SaveState, diff: SimulatorDiff, action: string,
   // Who was in the scene when this turn began — captured before anything mutates locations, and
   // used by the departure evidence guard in the LOCATION block below.
   const presentAtStart = new Set(state.world.present);
+  if(state.action_read?.turn===turn)resolveTravel(state,diff,prose,shifts);
 
   // MASTER TENSION DIAL — origination clamp. At tension 0 the engine introduces NOTHING new on its
   // own: no new consequences, no brand-new threads, no new faction clocks. The world still RESPONDS
@@ -6190,10 +6262,10 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
   }
 
   for (const ex of diff.character_exits ?? []) {
-    const cid = resolveId(state, ex.char_id);
+    const cid = exactActor(state,ex?.char_id);
     if (!cid || cid === "char_player") continue;
     const c = state.characters[cid];
-    if (!c) continue;
+    if (!c || c.status==="dead" || !normalizeStatus(ex.kind)) continue;
     // ── "Dead" IS NOT "dead", AND ONE CAPITAL LETTER UNDID EVERY DEATH GUARD IN THIS ENGINE ──────
     //
     // `kind` comes from a model. The schema asks for "dead" or "departed"; the model returned
@@ -6692,6 +6764,9 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
     const id = resolveId(state, al?.id ?? "");
     const a = (al?.alias ?? "").trim();
     if (!id || !state.characters[id] || a.length < 3 || a.length > 40) continue;
+    if ((!presentAtStart.has(id) && !state.world.present.includes(id)) || !hasWords(prose,a)) continue;
+    const owner=exactActor(state,a);
+    if(owner && owner!==id)continue;
     const lower = a.toLowerCase();
     const taken = Object.entries(state.characters).some(([oid, oc]) =>
       (oid !== id && oc.name.toLowerCase() === lower) || (oid !== id && oc.aliases?.some((x) => x.toLowerCase() === lower)));
@@ -6769,7 +6844,8 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
   // group drives_update by character; highest priority becomes active, rest become the queue (max 2)
   const drivesByChar = new Map<string, typeof diff.drives_update>();
   for (const du of diff.drives_update ?? []) {
-    const id = resolveId(state, du.char_id); if (!id || id === "char_player" || !du.goal) continue;
+    const id = exactActor(state,du?.char_id);
+    if (!id || id === "char_player" || !living(state,id) || !du.goal) continue;
     // Turned away by the player, or held somewhere: a want aimed at the player isn't kept. See rejection.ts.
     if (keepsAway(state, id) && namesPlayer(state, du.goal)) {
       console.warn(`[rejection] dropped a want aimed at the player for ${nameOf(id)}: "${String(du.goal).slice(0, 60)}"`);
@@ -6831,7 +6907,7 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
 
   // the narrator can promote characters into the long game
   for (const tk of diff.track ?? []) {
-    const id = resolveId(state, tk); if (!id || id === "char_player") continue;
+    const id = exactActor(state,tk); if (!id || id === "char_player" || !living(state,id)) continue;
     if (!state.characters[id].tracked) {
       state.characters[id].tracked = true;
       shifts.push(`${nameOf(id)} is now tracked as a recurring character.`);
@@ -6839,7 +6915,11 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
   }
 
   for (const t of diff.traits ?? []) {
-    const id = resolveId(state, t.char_id); if (!id || id === "char_player" || !t.label) continue;
+    const id = resolveId(state, t.char_id); if (!id || id === "char_player" || !living(state,id) || !t.label) continue;
+    // An acute shock can change mood and memory immediately. An enduring
+    // disposition needs support beyond this one reaction.
+    if ((diff.unexplained?.what || turnRead(state).harms?.length) &&
+        !state.traits[id]?.some(old=>old.label===t.label)) continue;
     if (!misattributionAllowed(state, id, prose, action)) continue;   // a trait grown from a scene they were not in
     // age plausibility: temperament/disposition can form at any age (guarded, cruel, brave), but
     // ACQUIRED EXPERTISE needs years a child hasn't lived. Block mastery-type traits on the young.
@@ -7097,7 +7177,7 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
     const deltaMin = (c.fire_in_days ? c.fire_in_days * 1440 : 0) + (c.fire_in_hours ? c.fire_in_hours * 60 : 0);
     const fire_time = deltaMin > 0 ? advance(state.world.current_time, deltaMin) : undefined;
     state.world.consequences.push({
-      id: uid("cq"), description: c.description,
+      id: uid("cq"), description: c.description, requires_actor:exactActor(state,c.requires_actor),
       fire_turn: turn + Math.max(1, c.fire_in_turns ?? 1),   // a floor only
       fire_time,
       severity: c.severity ?? "notable", source_char: c.source_char ? resolveId(state, c.source_char) ?? undefined : undefined,
@@ -7177,5 +7257,6 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
     }
   }
 
+  enforceWorld(state);
   return shifts;
 }
