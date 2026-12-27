@@ -6,6 +6,12 @@ Install the experimental Weft.ipa using iLoader and your own Apple signing accou
 2. Open the iPhone app. Set your model key and choose Library → Import a chronicle. Check the selected models in Tuning.
 3. Submit a turn in Play. Allow notifications when prompted. Once the turn starts, switch to another app. Leave Weft in the app switcher. The alert contains no story text.
 
+## Retry a scene
+
+If bookkeeping fails after narration, tap **Retry recording** beneath the error in Play. This reuses the scene and gives the bookkeeper more room to finish. Model calls for recording may still cost money. If it fails again, the button stays available. **Discard scene** asks for confirmation before removing the pending draft.
+
+Pending scenes are local to this installation for up to 24 hours. Reopen the same campaign before making edits or rolling back. An exported chronicle contains only saved turns. When upgrading from beta 2, install over the existing app with the same signing identity and app identifier. Reopening Play attempts recovery of an interrupted turn and offers the button if bookkeeping fails again.
+
 ## Continuity update
 
 Open an existing campaign or import a chronicle. Weft checks for supported false death records and duplicate roles. Look in Tuning → Data for the repair history and the option to copy the local pre-repair checkpoint. New scenes carry recent physical changes into narration and bookkeeping. Recovery discards rejected drafts, and stale background work cannot overwrite a newly committed turn.

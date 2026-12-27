@@ -82,7 +82,7 @@ Object.assign(globalThis, {
       weftRequest(id, url, headers, body);
     });
   },
-  async startTurn({ id, key, endpoint, action, mode, options, resume, preflight }) {
+  async startTurn({ id, key, endpoint, action, mode, options, resume, decision, preflight }) {
     const journal = "weft:journal:" + id;
     globalThis.localStorage = {
       getItem(k) {
@@ -100,12 +100,12 @@ Object.assign(globalThis, {
       onDelta: t => weftEmit("delta", t),
       onInstruction: preflight ? found => weftFinish({kind:"instruction",found}) : undefined,
       onDone: () => weftFinish({kind:"completed"}),
-      onError: message => weftFinish({kind:"error", message}),
+      onError: (message,retry) => weftFinish({kind:"error", message, ...(retry ? {retry} : {})}),
       onCancel: () => weftFinish({kind:"cancel"}),
     };
     try {
       if (resume) {
-        const {save, ...result} = await resumePending(id, events);
+        const {save, ...result} = await resumePending(id, events, decision);
         weftFinish(result);
       } else {
         await streamTurn(id, action, mode, events, {...options, signal:controller.signal});
