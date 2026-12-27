@@ -1,3 +1,4 @@
+import { words } from "./text";
 import { worldLaws } from "./resolution";
 // src/engine/voiceforge.ts
 //
@@ -65,6 +66,8 @@ How someone talks means the words they use, how they build sentences, the rhythm
 The four descriptions have to describe four different things: "diction" is which words this person has, "syntax" is how they build a sentence, "rhythm" is how their talking moves along in time, and "agenda" is what's underneath it. Writing the same observation four times is the most common way this step goes wrong, and it goes wrong worst for the most vivid character. One card came back with syntax "imperative-heavy", rhythm "the last noun of every order stretched", tic "adds a smiling qualifier after an order", and agenda "to get them to agree to a time and place". That's one idea written four times, and the narrator ran into it four times a turn, so for eleven turns everything that person said was an instruction. If the kind of thing they say is already covered in syntax, the other three should be about something else.
 
 And the card you're given is the whole card, so a voice built only from the most vivid trait describes a different person from the one on the page. The same character was also described as "charming and non antagonizing", and nothing in the voice was charming. A trait that describes how they sound is one input among all the others, never the whole brief.
+
+Vary the length of the three examples, including a casual answer of a few words and a single complete sentence. Save a longer run of talk for a subject this person cares about, and let even a talkative person have reasons to stop. Keep the agenda private and tie habits to particular circumstances.
 
 The example_lines matter most, because the narrator copies these to write everything this person ever says, so a sample about life in general teaches them to talk about life in general. There are five requirements, and you can check each one on the finished line:
 - It comes from this person's own life: the work they do, the people they know, the place they live, what they were doing an hour ago. A line can't be built around a price, a count or a list of stock unless money or stock really is this person's subject. In one four-person cast, nine of the thirteen samples mentioned a number or an amount of money, and a bartender, a print-shop manager, an eighteen-year-old and a stranger to the story all sounded like the same person doing arithmetic. Use other concrete details instead, like somebody's sister, a smell, a road, a dog, a grudge, last Tuesday, or the thing their mother always says. If a line reaches outside this person's own life, rewrite it until it doesn't.
@@ -154,7 +157,9 @@ export function pickFromTail(cands: Candidate[]): VoiceCard | null {
   const varied = pool.filter((c) => !monotone(c.voice));
   const plain = varied.filter((c) => screenCard({ voice: c.voice }).length === 0);
   const use = plain.length ? plain : varied.length ? varied : pool;
-  return use[Math.floor(Math.random() * use.length)].voice;
+  const balanced=use.filter(({voice})=>voice.example_lines.some(l=>words(l).length>0 && words(l).length<=18));
+  const choices=balanced.length ? balanced : use;
+  return choices[Math.floor(Math.random() * choices.length)].voice;
 }
 
 /** What the screen would strike off this card — exported so a caller can report it rather than

@@ -1,3 +1,4 @@
+import { forWriter } from "./dialogue";
 import type { ActionRead } from "./actionread";
 import { collapseSpaces, paragraphs, words as splitWords, hasWords } from "./text";
 import type { ActionMode, SaveState, SimulatorDiff, TurnHistoryEntry } from "./types";
@@ -50,7 +51,7 @@ export function conversationCue(s:Scene,mode:ActionMode,spoken:boolean,action=""
   return "Give the answer room, then let someone act on an existing goal. Show what changes here and now. If they have an answer, follow through on it. If they still need the player, leave one concrete decision there. They can also finish their business and leave, without repeating an answered question or inventing a crisis.";
 }
 
-export const CONVERSATION_STYLE = "Give personal answers two short paragraphs, or three for detail, while greetings and simple facts can stay brief. Name an obvious feeling plainly and save emphasis for what matters. Use objects when needed and leave out symbolic reminders, repeated gestures and dramatic cutaways. People act on what they witnessed, learned or believe, sometimes wrongly. They can know what they intend without knowing why they want it. Let trust develop over several scenes and stop where the player decides.";
+export const CONVERSATION_STYLE = "A personal scene can take two short paragraphs or more, with room for a real answer, a reaction and something happening. Let people talk at length when they have something to tell. In ordinary conversation give a speaker one immediate purpose, let them finish it, then let them get on with what they were doing. Keep motives and next steps private unless telling someone serves a purpose. When someone leaves, let them leave. Let a choice reveal what mattered to them, without explaining the choice afterward. Advice needs a reason, and once is usually enough. Leave the player's motives, choices and next move to the player. Name an obvious feeling plainly and save emphasis for what matters. Use objects when needed and leave out symbolic reminders, repeated gestures and dramatic cutaways. People act on what they witnessed, learned or believe, sometimes wrongly. They can know what they intend without knowing why they want it. Let trust develop over several scenes and stop where the player decides.";
 
 // Preserve private entries in the save and on the page. Only the public part of
 // an old action belongs in an example of what the player said to this audience.
@@ -63,6 +64,10 @@ export function heard(h:TurnHistoryEntry) {
 export function witnessed(h:TurnHistoryEntry, cast:string[]) {
   return cast.every(id=>(!h.present || h.present.includes(id)) &&
     (!h.full_witnesses || h.full_witnesses.includes(id)));
+}
+
+export function writerHistory(state:SaveState, rows=contextHistory(state)) {
+  return replayHistory(state,rows).map(h=>({...h,narrator_prose:forWriter(h)}));
 }
 
 export function replayHistory(state:SaveState, rows=contextHistory(state)) {
@@ -152,7 +157,7 @@ export function sceneTransition(s:SaveState):string {
     ...rows.map(h=>{
       const names=(h.full_witnesses ?? h.present ?? []).map(id=>s.characters[id]?.name).filter(Boolean);
       return "Turn "+h.turn+", with "+(names.join(", ") || "the player alone")+"\n"+
-        (h.narrator_prose_read || h.narrator_prose).slice(-1200);
+        forWriter({...h,summary:""}).slice(-1200);
     })].join("\n");
 }
 

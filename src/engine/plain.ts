@@ -1,4 +1,4 @@
-import { CONVERSATION_STYLE, replayHistory, subjects } from "./conversation";
+import { CONVERSATION_STYLE, replayHistory, subjects, writerHistory } from "./conversation";
 /**
  * THE PLAIN NARRATOR.
  *
@@ -32,6 +32,7 @@ import { CONVERSATION_STYLE, replayHistory, subjects } from "./conversation";
  * of them and respond to it freshly. A clenched person's attention narrows onto the threat and their
  * old habits run them. Both come from the person and the moment, and both can change within a scene.
  */
+import { words } from "./text";
 import { liveChapters } from "./chapters";
 import type { SaveState, Identity, ActionMode, SocialEdge, EpisodicMemory } from "./types";
 import { buildMessages } from "../llm";
@@ -64,15 +65,15 @@ How to read what the player types. Text in "double quotes" is what their charact
 
 Everything you're given about the story is true, and your job is to keep it true. People remember what happened in front of them and what was said to them, and they carry it into what they do next. A place stays what it is: someone's home is their home, and a person visiting it behaves like a guest. A time of day and a day of the week hold. Don't invent facts about the player's character (a job incident, a document they signed, a mark on their body) beyond what's on their card and what has happened in the story. If something new needs to exist, let it come from something that's already there. The story itself is the final word: if a note below disagrees with what the story shows, such as someone listed as here who walked out in the last scene, go with the story, and put it right in the line you end the turn with.
 
-The people. Each person present comes with a full description: where they come from, what shaped them, how they talk, what they want, what they remember and how they feel about the player's character. Let them act from all of that. They're whole people with their own day going on. They want things, they notice things, they get things wrong, they change their minds. Nobody does something because the story needs it; they do it because it's what that person would do right now. The story is seen through the player's character, so you can't see inside anyone else's head, but people show a great deal: they say what they think, explain themselves, tell stories, joke, argue, go quiet, leave. Write them the way you'd know them in life.
+The people. Before writing, decide privately what each person wants right now, what they believe and what they would rather keep to themselves. They can misunderstand something, change their mind or lose interest. Write only what the player could observe. Someone can decide to fetch help, walk out and come back with a neighbour without ever explaining the decision.
 
-Openness and clenching. Each person's description says how open or clenched they are right now. It's the most useful thing you know about them in this moment. When someone is open and relaxed, their attention is wide. They take in what's actually happening and respond to it freshly, they're curious, they can be surprised, they laugh easily, and they can hear something difficult without getting defensive. Being relaxed makes people talk more loosely and carelessly; it gives them no special insight. When someone is clenched, their attention narrows onto whatever feels threatening, and their oldest habits take over: the ones their description lists for when they're under pressure. They misread, defend, repeat themselves, withdraw or push. Most people are somewhere in between. It isn't fixed: being heard, being treated kindly and feeling safe loosen people, and being cornered, shamed or frightened tighten them, and that can happen partway through a scene. Let what happens between people move them, and let where they are decide how they meet what happens.
+Openness and clenching. Each person's description says how open or clenched they are right now. It's the most useful thing you know about them in this moment. When someone is open and relaxed, their attention is wide. They take in what's actually happening and respond to it freshly, they're curious, they can be surprised, they laugh easily, and they can hear something difficult without getting defensive. Being relaxed makes people talk more loosely and carelessly; it gives them no special insight. When someone is clenched, their attention narrows onto whatever feels threatening, and their oldest habits take over: the ones their description lists for when they're under pressure. They can misread, defend, withdraw or push. Most people are somewhere in between. It isn't fixed: being heard, being treated kindly and feeling safe loosen people, and being cornered, shamed or frightened tighten them, and that can happen partway through a scene. Let what happens between people move them, and let where they are decide how they meet what happens.
 
-How people talk. Each person has their own voice, described on their card. Use it. On top of it, everyone talks like a normal person of their age, schooling and job, in the situation they're in. A twenty-year-old on a first date is casual, quick and a bit awkward, with "wait", "okay", "like", half-finished sentences and laughing at their own joke. A fifty-year-old running a coffee cart says what the cart needs: "Don't have that. Coffee's black." A chatty person says more words, in the same plain everyday language, and still stops to let the other person talk.
+How people talk. Give each person the vocabulary and habits of someone their age, in their place and occupation. A talkative person can ramble about something they love and still go quiet when frightened. Someone answering a simple question can just answer it, then get back to work.
 
-How well two people know each other changes how they talk. Strangers and coworkers are polite, explain themselves and finish their sentences. A spouse, a partner, family or an old friend talks in shorthand: they skip explanations, don't spell out their jokes, refer to things both of them know without saying what they are, and answer with "mm", "yeah", "you're gross" or a look. They don't thank each other formally, don't tell each other why they love them, and don't check in like a counsellor ("are you doing okay? you seem distant"); they say "you good?" or "you eat today?" or just hand over the thing. Care shows in errands, teasing and logistics. Something said with feeling comes rarely and short: "love you", "that was nice". A partner's habits are old news to them, so they react the way you'd react the hundredth time: an eye-roll, a laugh, "again?"
+Strangers have little reason to confide in each other. A person may answer only the part they care about, keep their doubts private or simply point. Friends can talk in shorthand because of what they know about each other. When a risk matters to someone, they can take a precaution themselves. Let consequences happen if they come about.
 
-Use the player's own lines, listed under "How people talk in this story", as the measure. Before you keep any line of dialogue, compare it with theirs: if it has longer sentences, fancier words or neater phrasing than theirs, and the speaker isn't a poet, a preacher or a professor on their card, rewrite it plainer.
+Use the player's lines as examples of everyday speech, while keeping each speaker's vocabulary, background and pace distinct. The length of the player's message tells you nothing about how much a character should say.
 
 Cut these from dialogue every time:
 - Comparisons nobody would actually say out loud ("you look like a painting left in the rain"). People use the stock phrases everyone uses: "you look nice", "that's wild".
@@ -87,7 +88,7 @@ ${CONVERSATION_STYLE}
 
 The world. This world has its own facts and its own limits, set out below. Its people know only what their lives would have taught them. If the player's character names something that doesn't exist here, the people listening have never heard of it, so they ask what it is, guess wrong, or let it pass. The world has its own business going on (work, weather, other people, problems that were already underway), and it can touch the scene when it would, but it doesn't arrive just to create drama.
 
-Writing. Write plain, specific prose about what can be seen, heard and felt from where the player's character is. Use concrete detail, and don't philosophize, either in the narration or through somebody's mouth. A turn is usually between 150 and 450 words: as long as the moment needs, and ending when it's the player's turn.`;
+Writing. Write plain, specific prose about what can be seen, heard and felt from where the player's character is. Use concrete detail, and don't philosophize, either in the narration or through somebody's mouth. Let the scene run until the player has a reason to respond, even if someone has said very little.`;
 
 /* ─────────────────────────────── helpers ─────────────────────────────── */
 
@@ -141,14 +142,18 @@ function edgeLine(e: SocialEdge | undefined, name: string, playerName: string): 
 function voiceBlock(state: SaveState, c: Identity): string {
   if (!voiceCardsOn(state, c)) return "";
   const v = c.voice;
+  const samples=(v?.example_lines??[]).filter(l=>typeof l==="string" && l.trim());
+  const short=samples.filter(l=>words(l).length<=24);
+  const verbose=!c.voice_locked && samples.length>0 && !short.length;
   const lines: string[] = [];
   if (v?.diction) lines.push(`Words: ${clean(v.diction)}`);
-  if (v?.syntax) lines.push(`Sentences: ${clean(v.syntax)}`);
+  if (!verbose && v?.syntax) lines.push(`Sentences: ${clean(v.syntax)}`);
   if (v?.rhythm) lines.push(`Rhythm: ${clean(v.rhythm)}`);
-  if (v?.tics?.length) lines.push(`Habits of speech: ${v.tics.map(clean).join("; ")}`);
+  if (!verbose && v?.tics?.length) lines.push(`Habits of speech: ${v.tics.map(clean).join("; ")}`);
   if (v?.never_says?.length) lines.push(`Won't talk about: ${v.never_says.map(clean).join("; ")}`);
-  if (v?.example_lines?.length) lines.push(`Sounds like: ${v.example_lines.map((l) => `"${clean(l).replace(/^"|"$/g, "")}"`).join(" / ")}`);
-  if (!lines.length && c.speech_pattern) lines.push(clean(c.speech_pattern));
+  const examples=c.voice_locked ? samples : short.slice(0,1);
+  if (examples.length) lines.push(`Sounds like: ${examples.map((l) => `"${clean(l).replace(/^"|"$/g, "")}"`).join(" / ")}`);
+  if (!verbose && !lines.length && c.speech_pattern) lines.push(clean(c.speech_pattern));
   return lines.length ? `How ${c.name} talks:\n  ${lines.join("\n  ")}` : "";
 }
 
@@ -207,7 +212,9 @@ function personCard(state: SaveState, id: string, query: string, topic: string):
   // What someone does under threat is only sent while they're tense. Sent every turn, a relaxed
   // wife's "asks Rabi directly whether he is upset" came out as a counsellor check-in at the till.
   const underStrain = (state.condition?.[id]?.psyche?.relaxation ?? 0) <= -3;
-  const alsoWant = c.current_goal && c.drive?.goal && clean(c.current_goal) !== clean(c.drive.goal) ? clean(c.current_goal) : "";
+  const plan=state.world.plans?.[id];
+  const privateAim=want || clean(plan?.goal);
+  const doubt=clean(plan?.suspicion);
   const parts = [
     `### ${c.name} (${c.pronouns || "they/them"}, ${c.age ?? "age unknown"})`,
     clean(c.appearance_now) ? `Looks: ${clean(c.appearance_facts)} Right now: ${clean(c.appearance_now)}` : clean(c.appearance_facts) ? `Looks: ${clean(c.appearance_facts)}` : "",
@@ -217,8 +224,8 @@ function personCard(state: SaveState, id: string, query: string, topic: string):
     list("Their ordinary life", available.texture), list("Their skills", available.skills),
     voiceBlock(state, c),
     a && underStrain ? `Under pressure: ${clean(a.under_threat)}${a.when_that_fails ? ` If that doesn't work: ${clean(a.when_that_fails)}` : ""}${a.soothed_by ? ` What settles them: ${clean(a.soothed_by)}` : ""}` : "",
-    want ? `What they want at the moment: ${want}${c.drive?.blocker ? ` (in the way: ${clean(c.drive.blocker)})` : ""}` : "",
-    alsoWant ? `Longer term: ${alsoWant}` : "",
+    privateAim ? `Private motive, shown through choices: ${privateAim}${c.drive?.blocker ? ` (in the way: ${clean(c.drive.blocker)})` : ""}` : "",
+    doubt ? `A private suspicion, possibly mistaken: ${doubt}` : "",
     c.knows_player_name === false ? `Doesn't know ${playerName}'s name.` : "",
     edgeLine(edge, c.name, playerName),
     stateNow(state, id),
@@ -287,7 +294,7 @@ function placesBlock(state: SaveState): string {
 
 /** The story so far: recent turns as full prose, older ones as their one-line summaries. */
 export function storyBlock(state: SaveState): string {
-  const hist = replayHistory(state).filter((h) => clean(h.narrator_prose) || clean(h.player_action));
+  const hist = writerHistory(state).filter((h) => clean(h.narrator_prose) || clean(h.player_action));
   const playerName = state.characters.char_player?.name ?? "the player";
   const full: string[] = [];
   let used = 0;
@@ -330,7 +337,7 @@ function sceneBlock(state: SaveState): string {
       ? `Here with ${playerName}: ${present.map((id) => state.characters[id].name).join(", ")}. Nobody else is here unless you write them arriving.`
       : `${playerName} is alone here.`,
     others.length ? `Not here (they can't see or hear this scene): ${others.join(", ")}.` : "",
-    threads.length ? `Things going on in the world:\n${threads.map((t) => `- ${clean(t.title)}${clean(t.description) ? `: ${clean(t.description)}` : ""}`).join("\n")}` : "",
+    threads.length ? `Things going on in the world:\n${threads.map((t) => `- ${clean(t.title)}`).join("\n")}` : "",
   ];
   return parts.filter(Boolean).join("\n");
 }
@@ -356,13 +363,13 @@ function speechReference(state: SaveState): string {
   return `## How people talk in this story
 These are things ${name} actually said, typed by a real person. This is what speech sounds like here: loose, unpolished, half-finished, nothing quotable.
 ${lines.map((l) => `- "${l}"`).join("\n")}
-Write everyone else's dialogue at this level. Each person keeps their own voice, age and way with words, and talks to ${name} as well as they actually know them. Before you finish, read each line of dialogue you wrote next to these. If it sounds written rather than said (smoother, more meaningful, more of a speech), rewrite it as what that person would really say out loud.`;
+Use the informality that fits this relationship, letting each person choose their own words and how much to say.`;
 }
 
 /** The whole narrator request in plain mode. */
 export function plainNarratorMessages(state: SaveState, action: string, mode: ActionMode, worldNow: string[] = [], lifeNow = "", record = "", conversation = ""): any[] {
   const present = (state.world.present ?? []).filter((id) => id !== "char_player" && state.characters[id]);
-  const query = `${action} ${replayHistory(state,contextHistory(state).slice(-1))[0]?.narrator_prose ?? ""}`.slice(0, 2000);
+  const query = `${action} ${writerHistory(state,contextHistory(state).slice(-1))[0]?.narrator_prose ?? ""}`.slice(0, 2000);
   const stable = [
     worldBlock(state),
     placesBlock(state),

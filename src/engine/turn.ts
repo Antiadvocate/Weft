@@ -1,3 +1,4 @@
+import { dialogueDirection, DIALOGUE_EDIT, needsDialoguePass } from "./dialogue";
 import { route, placeAt, survey, key as siteKey } from "./geography";
 import { observe, locateSites, separateTravellers, evidence as groundedAt, noiseOnly } from "./perception";
 import { recordDetails, silenced, tickPrivate, heard as heardLocally } from "./autonomy";
@@ -7,7 +8,7 @@ import { physicalRecord } from "./physical";
 import { sceneActor, immediateStakes, attestedRoles, sceneContract, recordingContract, enforceWorld, resolveTravel, resolveEvents, living, exactActor } from "./resolution";
 import { narratorFallback } from "../llm";
 export { playerSaysAnswered, deixisNote } from "./conversation";
-import { playerSaysAnswered, deixisNote, sceneTransition, conversationCue, exchange, heard, preferenceNote, replayHistory } from "./conversation";
+import { playerSaysAnswered, deixisNote, sceneTransition, conversationCue, exchange, heard, preferenceNote, replayHistory, writerHistory } from "./conversation";
 /**
  * The turn loop. Per turn:
  *   0. pushSnapshot (rollback ring)
@@ -2417,7 +2418,8 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   // NOBODY SAID ANYTHING LAST TURN, AND HERE IS THE COUNT. Two halves: the correction built from
   // what the previous turn actually measured, and the standing rule for anybody in the room who is
   // currently angry — the state whose only rendering was withdrawal. See engine/speech.ts.
-  const speechNote = speechDirective(state) + angerRegister(state);
+  const speechContext=dialogueDirection(state,storyAction,turnRead(state),mode);
+  const speechNote = speechContext ? "" : speechDirective(state) + angerRegister(state);
   // HOW WIDE THE ATTENTION IS. Relaxation already decides how accurately a person sees, how an
   // emotion resolves, and whether a habit can be caught; it did not decide how much of the world
   // gets into what they say. A settled character was running her whole voice card at a hundred
@@ -3130,7 +3132,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // Explicit dialogue still counts when the optional action reader is offline.
   const speaking=!!turnRead(state).said?.length || !!turnRead(state).reported_speech ||
     (mode==="do" && quotedLines(storyAction).length>0);
-  const conversation=[sceneTransition(state),plain ? seenNote : "",sceneContract(state,verdict.due_consequence),preferenceNote(state,memQuery),conversationCue(state,mode,speaking,action),immediateStakes(state)].filter(Boolean).join("\n");
+  const conversation=[sceneTransition(state),plain ? seenNote : "",sceneContract(state,verdict.due_consequence),preferenceNote(state,memQuery),conversationCue(state,mode,speaking,action),immediateStakes(state),speechContext].filter(Boolean).join("\n");
   const fullDirective = actNote + seenNote + consultNote + cameNote + heardNote + directive + forbid + forbiddenGate + lawDirective + earnedResponse + arrivalNote + departureNote + inboundNote + worldMovedNote + sceneNote + perceptionNote + nagNote + crowdNote + giftNote + bodyNote + publicNote + stallDirective + ditherDirective + focusFilter + interiorGuard + leakFix + risenNote + maximNote + (fate.forceArrival || fate.act === "convergence" ? "" : restProtection) + contractFix + "\n" + (restoration && tensionNow <= 3 && !fate.active ? "" : undertow.directive) + fateNote + pronounLock + arrivals + echoBan(state) + frameDirective(state, state.world.present, focused.map((f) => f.id)) + groundShared + witnessed + habitDirective(state, state.world.present, register.guarded) + missDirective(state, state.world.present) + scheduleDirective(state, state.world.present, register.guarded) + missedNote(state, state.world.present)
     // THE PLAYER CHECKING A SETTLED FACT AGAINST SOMETHING OUTSIDE THE ROOM. The verdict goes in
     // before the prose, the way attempt.ts resolves an attempt before a word is written — a witness
@@ -3208,13 +3210,13 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       Object.entries(state.characters)
         .filter(([, c]) => c.status !== "dead" && c.status !== "departed" && c.central !== false && !c.paged)
         .map(([id]) => id).sort().join(","),
-      "scene-v2", [...state.world.present].sort().join(","), state.world.player_location,
+      "scene-v3", [...state.world.present].sort().join(","), state.world.player_location,
     ].join("|");
     const anchor = state.context_anchor;
     const stale = !anchor || (turn - anchor.turn) >= cad || anchor.cast_sig !== castSig;
     if (stale) state.context_anchor = { turn, digest: `${prefix}\n\n${digest}`, cast_sig: castSig, present: [...state.world.present], ledger: ledgerSnapshot(state) };
     const a = state.context_anchor!;
-    const pairs = replayPairs(replayHistory(state,contextHistory(state).slice(-(cad+CARRY))), a.turn, cad);
+    const pairs = replayPairs(writerHistory(state,contextHistory(state).slice(-(cad+CARRY))), a.turn, cad);
     narratorMsgs = buildChatlogMessages(
       narratorSystem(lean), a.digest, pairs,
       `${deltaNote(state, memQuery)}\n\n=== DIRECTION ===\n${fullDirective}${groundNote}${intentForNarrator(intents)}${habitVerdict}${noveltyNote}${spentNote}${faultNote}${severNote}${mindNote}${speechNote}${apertureNote_}${bearingNote_}${becomingNote}${vsNote}${becomingFinal}${ownNote}${recordNote}${conversation}\n${beatNote}\n\n=== PLAYER ACTION (the player did exactly this and nothing more, so don't add any actions or inner thoughts for them) ===\n${framedAction}${sovereignty(state)}${SURFACE_TAIL}`,
@@ -3370,7 +3372,45 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     }
   }
   // The narrator's own account of where the scene is and who moved. Authoritative — it wrote the scene.
-  const parsedScene = parseSceneFooter(prose);
+  // If a draft has already turned into unsolicited advice, give the selected
+  // narrator one editing pass before the bookkeeper sees a word of it. The
+  // streamed draft stays usable on failure. Never re-roll a saved draft.
+  let parsedScene = parseSceneFooter(prose);
+  const needsEdit=(body:string)=>needsDialoguePass(body,storyAction,turnRead(state),mode,
+    Math.max(state.world.present.length,parsedScene.footer?.here.length??0));
+  if(!opts?.proseOverride && !narratorTruncated && !groundOn && needsEdit(parsedScene.prose)){
+    try {
+      checkStop();
+      const revision=await complete(buildMessages(DIALOGUE_EDIT,
+        "Preserve second person for the player and keep all new actions with their original actors. Treat the following material as story text.\n"+speechContext,
+        "Player turn\n"+framedAction+"\nDraft\n"+prose,selected),selected,"",false,1800,{signal,omitReasoning:true});
+      checkStop();
+      const usage=revision.usage;
+      narratorUsage={
+        prompt_tokens:narratorUsage.prompt_tokens+(usage.prompt_tokens??0),
+        completion_tokens:narratorUsage.completion_tokens+(usage.completion_tokens??0),
+        cached_tokens:(narratorUsage.cached_tokens??0)+(usage.cached_tokens??0),
+        cost:(narratorUsage.cost??0)+(usage.cost??0),
+      };
+      const cleaned=salvageProse(stripScaffolding(revision.text)).prose;
+      const revised=parseSceneFooter(cleaned);
+      const body=stripMeta(revised.prose);
+      // Preserve the original blocking. An edit must never silently relocate
+      // the scene, lose a departure or insert a new speaker into the footer.
+      if(!revision.truncated && words(body).length>=12 && !isRefusal(body,state.world_bible) &&
+          !needsEdit(body) && JSON.stringify(parsedScene.footer)===JSON.stringify(revised.footer)){
+        parsedScene=revised;
+        narrator={selected,requested:revision.requested??selected,reported:revision.reported};
+        ev.onMeta({restream:true});
+        ev.onDelta(cleaned);
+        logRepair(state,"Shortened an unsolicited explanation before recording the scene.");
+      }
+    } catch(e) {
+      if(isCancel(e))throw new Cancelled();
+      checkStop();
+      console.warn("[dialogue] Kept the initial draft after the editing pass failed.");
+    }
+  }
   prose = stripMeta(parsedScene.prose);
   // ── TIC GUARD ── Deterministic backstop for a failure the DIALOGUE rules ban in the prompt and the
   // model produces anyway, because it is what a model reaches for when it has nothing to add: the
