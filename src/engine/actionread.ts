@@ -223,7 +223,7 @@ function worldRules(state: SaveState): string {
   const rules = [b.technology_level, b.magic_rules, b.forbidden, b.absent].map((x) => clipText(String(x ?? ""), 300)).filter(Boolean);
   const laws = [...(state.world?.canon ?? []), ...((state.world?.norms ?? []) as any[]).map((n) => n?.rule)].map((x) => clipText(String(x ?? ""), 200)).filter(Boolean).slice(0, 12);
   return [
-    b.god_mode ? "God mode is on. For a performed act, keep its declared result in did even when the setting normally forbids it. When a power is used, put its immediate effect in power_effect and include any harm in harms. A threat, wish, boast, thought or gesture without an established effect declares no result." : "",
+    b.god_mode ? "God mode is on, so for a performed act, keep its declared result in did even when the setting normally forbids it. When a power is used, put its immediate effect in power_effect and include any harm in harms. A threat, wish, boast, thought or gesture without an established effect declares no result." : "",
     rules.length ? `THE WORLD'S RULES${b.god_mode ? " (the player is sovereign here, so nothing is beyond them)" : ""}:\n${rules.map((r) => `- ${r}`).join("\n")}` : "",
     laws.length ? `ITS LAWS AND CUSTOMS:\n${laws.map((l) => `- ${l}`).join("\n")}` : "",
   ].filter(Boolean).join("\n\n");

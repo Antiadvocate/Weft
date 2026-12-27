@@ -2416,7 +2416,10 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   // for four turns by reading its own earlier output, and the prose delivered it to a man making
   // toast. In plain mode the narrator works from the person, not from a pre-written stance.
   const plain = (state.model_settings.narrator_style ?? "plain") === "plain";
-  const intents: NpcIntent[] = plain && !(power && turnRead(state).reads_mind_of) ? [] : await runIntentPass(state, action);
+  const intents: NpcIntent[] = plain ? [] : await runIntentPass(state, action);
+  // Only a requested mind read needs private intent in a plain scene.
+  const perceived = plain && power && turnRead(state).reads_mind_of
+    ? await runIntentPass(state, action) : intents;
   // SOVEREIGN PERCEPTION — god mode plus a declared act of reading somebody. The engine authors
   // every present character's real want, real fear and real lie on every turn and shows them to
   // nobody; a player with sovereignty who asks for one has already earned it. Computed here because
@@ -2492,8 +2495,8 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
     ...(beat?.kind === "consequence" ? [`Due now, because it was already set in motion earlier: ${beat.consequence.description}. It happens where it would happen; if that isn't here, word of it reaches here only the way news really would.`] : []),
   ];
   state.pending_arrivals = undefined;   // said once, on the turn after it landed
-  const mindRead = sovereignRead(state, action, intents);
-  const mindNote = mindReadNote(state, action, intents);
+  const mindRead = sovereignRead(state, action, perceived);
+  const mindNote = mindReadNote(state, action, perceived);
   replanDrives(state);
   updatePaging(state, action);
   const prefix = stablePrefix(state);
@@ -3549,7 +3552,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // thoughts, feelings, and (parenthetical) inner state — is the AUTHORITATIVE signal for the
   // player's own valence, truer than anything inferable from the deliberately-opaque prose. The
   // narrator hides it; the bookkeeper must consume it directly.
-  const bookkeeperAction = (power ? POWER_CHECK+"\n" : "") + `${action}\n[That is the player's own input, and different kinds of text mean different things: "quotes" are said out loud, *asterisks* are a private thought, (parentheses) are a private feeling, and everything else is physical action. ${deixisNote()} For char_player's relaxation_delta and mood, go straight to the player's inner life here: their thoughts, the feelings they state and what they wrote in parentheses are the best evidence of how the player feels this turn, even though the narrator deliberately kept all of it out of the prose. Don't work out the player's mood only from the neutral prose, because what they wrote about their inner life is the main thing to go on. (Other characters still can't know any of this. It only affects the player's own mood, never what anyone else learned or how they react.)]`;
+  const bookkeeperAction = `${power ? POWER_CHECK+"\n" : ""}${action}\n[That is the player's own input, and different kinds of text mean different things: "quotes" are said out loud, *asterisks* are a private thought, (parentheses) are a private feeling, and everything else is physical action. ${deixisNote()} For char_player's relaxation_delta and mood, go straight to the player's inner life here: their thoughts, the feelings they state and what they wrote in parentheses are the best evidence of how the player feels this turn, even though the narrator deliberately kept all of it out of the prose. Don't work out the player's mood only from the neutral prose, because what they wrote about their inner life is the main thing to go on. (Other characters still can't know any of this. It only affects the player's own mood, never what anyone else learned or how they react.)]`;
   // Who was in the room when the turn began, for the bookkeeper's checks on who walked in.
   const presentAtTurnStart = [...state.world.present];
   // The bookkeeper's whole request, for a given prose: built as a function because a turn the
@@ -3658,7 +3661,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // emitting only the two mandatory keys. Re-run ONCE in plain json_object with reasoning ON
     // and an explicit instruction to record what changed — the single most effective cure for
     // the "everything is a black hole" report. Skipped for genuinely quiet turns (short prose).
-    if (simOk && proseWords >= 120 && vitalityOf(diff) === 0 && !needsRewrite(shapeCheck(state,diff.prose_check,bookProse)) && mode !== "think") {
+    if (simOk && proseWords >= 120 && vitalityOf(diff) === 0 && !missedPower(power,diff,bookProse) && !needsRewrite(shapeCheck(state,diff.prose_check,bookProse)) && mode !== "think") {
       try {
         const retry = await complete(
           [ simMsgs[0],
@@ -3717,7 +3720,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   let dialogue = shapeDialogue(state, diff.dialogue, prose);
   // Reuse the coherence rewrite. Cutting a bad sentence cannot supply a missing event.
   const missingEffect = missedPower(power,diff,prose);
-  const effectError = "The narrator missed the declared effect. Nothing was saved. Replay the action to generate a new scene.";
+  const effectError = "The narrator missed the declared effect, so the turn was left unsaved. Send the action again when you're ready to replay it.";
   if (!opts?.proseOverride && simOk && (missingEffect || needsRewrite(check))) {
     const refusedFirst = check.refused;
     if(refusedFirst && (!fallbackWriter || narrator?.requested===fallbackWriter)) {
@@ -3798,9 +3801,10 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         ? `${cut.length} sentence${cut.length > 1 ? "s" : ""} could not happen and ${cut.length > 1 ? "were" : "was"} cut`
         : `the turn contradicts the record and could not be repaired`] });
     } else {
-      if (!refusedFirst) logRepair(state,"Rewrote a contradiction before saving the scene.");
+      if (!refusedFirst) logRepair(state, missingEffect ? "Restored the declared effect before saving the scene." : "Rewrote a contradiction before saving the scene.");
       ev.onMeta({ shifts: [refusedFirst
         ? "the narrator model declined this turn, so it was written again on the fallback model"
+        : missingEffect ? "the first draft missed your action, so the narrator rewrote the scene"
         : "the turn was rewritten, because the first version described things that couldn't have happened"] });
     }
   }

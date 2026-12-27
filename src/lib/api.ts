@@ -2555,6 +2555,7 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
     // the words were handed back via onError; a stale journal would restore them a second
     // time on the next app open. Keep the journal only when paid prose is in it (resume path).
     if (!proseJournaled || e instanceof MissingEffectError) clearJournal(saveId);
+    if (e instanceof MissingEffectError) ev.onMeta?.({restream:true});
     const retry = e instanceof BookkeepingError && completedDraft
       ? holdRecording(saveId, completedDraft, e.message) : undefined;
     const message = e instanceof BookkeepingError && !retry

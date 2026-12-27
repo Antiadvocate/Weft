@@ -261,7 +261,7 @@ export function ownWant(ownerName: string, text: unknown): { goal: string; slipp
 /** Diff fields the schema defines as ONE object, never a list. Wrapping these turned the bible
  *  update, the unexplained sighting and the prose check into one-element arrays, and every reader
  *  of them takes fields off an object, so all three silently did nothing. */
-const SINGLE_OBJECT = new Set(["bible_update", "unexplained", "prose_check"]);
+const SINGLE_OBJECT = new Set(["bible_update", "unexplained", "prose_check", "power_result"]);
 
 export function normalizeDiffArrays<T extends Record<string, unknown>>(diff: T): T {
   for (const [k, v] of Object.entries(diff)) {

@@ -83,7 +83,7 @@ export function urgentScene(read:ActionRead) {
 export function dialogueDirection(s:SaveState,action:string,read:ActionRead,mode:ActionMode) {
   if(mode==="think" || mode==="story")return "";
   const need=replyNeed(action,read);
-  if (mode==="do" && urgentScene(read)) return "Let immediate danger interrupt ordinary conversation. Attend to the person most affected first. Give them a chance to react physically before anyone discusses what happened. Someone who speaks now has an urgent reason to speak and may get only a few words out. Leave explanations and ordinary errands until there is a believable chance to resume them.";
+  if (mode==="do" && urgentScene(read)) return "Let immediate danger interrupt ordinary conversation. Give the person most affected a chance to react physically before anyone discusses what happened. Someone who speaks now has an urgent reason to speak and may get only a few words out. Leave explanations and ordinary errands until there is a believable chance to resume them.";
   const recent=contextHistory(s).slice(-3);
   const present=s.world.present;
   const flooded=recent.some(h=>h.present?.some(id=>present.includes(id)) &&
