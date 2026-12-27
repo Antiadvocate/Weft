@@ -1,3 +1,4 @@
+import { route } from "./geography";
 /**
  * SCHEDULE — the shape a person's week already had before the story turned up.
  *
@@ -110,7 +111,8 @@ export function travelFor(state: SaveState, b: ScheduleBlock, fromId?: string): 
       if ((f === from && t === to) || (f === to && t === from)) return Math.max(0, Math.round(d.minutes));
     }
   }
-  return DEFAULT_TRAVEL_MIN;
+  const walk=route(state.world,fromId??"",toId??"");
+  return walk!==undefined && Number.isFinite(walk) ? walk : DEFAULT_TRAVEL_MIN;
 }
 
 /** The place this block names, if the world already has it. Never creates — see placeForBlock. */
@@ -437,6 +439,7 @@ export function tickSchedule(state: SaveState): string[] {
   for (const [id, c] of Object.entries(state.characters ?? {})) {
     if (id === "char_player" || !c) continue;
     if (c.status === "dead" || c.status === "departed") continue;
+    if (state.world.plans?.[id]?.destination || c.held) continue;
     const sched = c.schedule;
     if (!sched?.blocks?.length) continue;
     const present = (state.world.present ?? []).includes(id);
@@ -492,7 +495,7 @@ export function tickSchedule(state: SaveState): string[] {
     if (r.pending) {
       const b = r.pending.block;
       const dest = placeForBlock(state, b);
-      if (dest && dest !== c.location) {
+      if (dest && dest !== c.location && route(state.world,c.location??"",dest,id,c.name)!==Infinity) {
         const grace = b.rigidity === "mandatory" ? LATE_GRACE_MIN : b.rigidity === "expected" ? SOFT_GRACE_MIN : Infinity;
         const forced = present && r.pending.lateBy > grace;
         if (!present || forced) {
@@ -537,7 +540,7 @@ export function tickSchedule(state: SaveState): string[] {
           }
           return false;
         });
-        if (justFinished) {
+        if (justFinished && route(state.world,c.location,home,id,c.name)!==Infinity) {
           c.location = home;
           log.push(`${c.name} has gone home to ${placeName(state, home)}.`);
           noteArrival(state, c.name, home);

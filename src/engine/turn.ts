@@ -1,6 +1,6 @@
 import { route, placeAt, survey, key as siteKey } from "./geography";
 import { observe, locateSites, separateTravellers, evidence as groundedAt, noiseOnly } from "./perception";
-import { recordDetails, tickPrivate, heard as heardLocally } from "./autonomy";
+import { recordDetails, silenced, tickPrivate, heard as heardLocally } from "./autonomy";
 import { absMinutes } from "./time";
 import { returningRole, placeReturning, logRepair } from "./reconcile";
 import { physicalRecord } from "./physical";
@@ -2399,7 +2399,7 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
 
   // WHAT THE PLAYER JUST DID TO THE PEOPLE HERE, read before anyone's card is built, so the turn that
   // shows it shows them afraid of it. See engine/fear.ts appraiseAct.
-  { const fa = appraiseAct(state, { action, mode, present: state.world.present, turn }); if (fa.length) ev.onMeta({ shifts: fa }); }
+  if(!turnRead(state).leaving.going) { const fa = appraiseAct(state, { action, mode, present: state.world.present, turn }); if (fa.length) ev.onMeta({ shifts: fa }); }
 
   // PLAIN MODE writes nobody's private intent in advance. On Velora the intent pass invented a want
   // (Sera "is going to say xer mother's name") that nothing in the story had started, kept it alive
@@ -3529,6 +3529,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     if (u.cost!==undefined) simUsage.cost=(simUsage.cost ?? 0)+u.cost;
   }
   const vitalityOf = (d: Partial<SimulatorDiff>): number =>
+    (d.incidents?.length??0)+(d.effects?.length??0)+(d.objects?.length??0)+(d.plans?.length??0)+(d.sites?.length??0)+
     (d.scene_changes?.length ?? 0) + (d.character_exits?.length ?? 0) + (d.event_outcomes?.length ?? 0) + (d.scene_roles?.length ?? 0) +
     (d.consequences_new?.length ?? 0) + (d.unexplained?.what ? 1 : 0) +
     (d.memories?.length ?? 0) + (d.facts?.length ?? 0) + ((d as any).facts_learned?.length ?? 0) +
@@ -3649,7 +3650,18 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // something impossible in it, or a refusal, is written once more and read once more; whichever
   // version has fewer problems stands, and whatever is still impossible in it is cut. A hole does not
   // propagate, and a contradiction does.
-  let check = shapeCheck(state, diff.prose_check, prose);
+  const reviewScene = (d:SimulatorDiff,body:string)=>{
+    const result=shapeCheck(state,d.prose_check,body);
+    for(const {who,line} of shapeDialogue(state,d.dialogue,body)){
+      if(!silenced(state,who))continue;
+      const remaining=Object.values(state.condition[who]?.expires??{});
+      if(remaining.some(t=>t<=absMinutes(state.world.current_time)+d.elapsed_minutes))continue;
+      if(d.facts?.some(f=>f.char_id===who && f.field==="condition_remove"))continue;
+      result.impossible.push({who,sentence:line,why:"This character is unable to speak. Show a gesture instead."});
+    }
+    return result;
+  };
+  let check = reviewScene(diff,prose);
   let dialogue = shapeDialogue(state, diff.dialogue, prose);
   if (!opts?.proseOverride && simOk && needsRewrite(check)) {
     const refusedFirst = check.refused;
@@ -3690,7 +3702,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         checkStop();
         ev.onPhase("simulator");
         const second = await bookkeep(cleanAgain);
-        const check2 = shapeCheck(state, second.diff.prose_check, cleanAgain);
+        const check2 = reviewScene(second.diff,cleanAgain);
         const weight = (c: ProseCheck) => (c.refused ? 100 : 0) + c.impossible.length;
         if (second.simOk && !second.truncatedDiff && weight(check2) < weight(check)) {
           prose = cleanAgain;
@@ -3715,12 +3727,12 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       if (!cut.length || !cutProse.trim()) throw new Error("The scene contradicted the world. No changes were saved.");
       // Never apply a claim from an excised sentence or the discarded footer.
       const cleaned = await bookkeep(cutProse);
-      if(!cleaned.simOk || cleaned.truncatedDiff || needsRewrite(shapeCheck(state,cleaned.diff.prose_check,cutProse)))
+      if(!cleaned.simOk || cleaned.truncatedDiff || needsRewrite(reviewScene(cleaned.diff,cutProse)))
         throw new Error("The corrected scene still contradicted the world. No changes were saved.");
       logRepair(state,"Removed a contradiction and recorded the corrected scene again.");
       prose=cutProse;
       footer=null;
-      check=shapeCheck(state,cleaned.diff.prose_check,cutProse);
+      check=reviewScene(cleaned.diff,cutProse);
       diff=cleaned.diff;
       dialogue=shapeDialogue(state,diff.dialogue,prose);
       ev.onMeta({ shifts: [cut.length
@@ -4205,9 +4217,10 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     const plans=state.world.plans ??= {};
     if(!plans[i.char_id] && i.truth)plans[i.char_id]={goal:i.truth,manner:i.surface};
   }
-  const seenPower = state.world.observations?.filter(o=>o.turn===turn && ["sight","landmark"].includes(o.sense)) ?? [];
-  const qualified = seenPower.length ? new Set(seenPower.flatMap(o=>o.witnesses)) :
-    presentBeforeDiff.filter(id=>state.world.present.includes(id));
+  const incidents=state.world.observations?.filter(o=>o.turn===turn) ?? [];
+  const wholeScene=presentBeforeDiff.filter(id=>state.world.present.includes(id) && incidents.every(o=>o.witnesses.includes(id)));
+  const seenPower=incidents.filter(o=>o.act==="power");
+  const qualified=seenPower.length ? new Set(seenPower.flatMap(o=>o.witnesses)) : wholeScene;
   if (tier === "mythic" || tier === "cosmic") {
     for (const wid of qualified) {
       if (wid === "char_player") continue;
@@ -4847,7 +4860,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
      * back. The correction has to travel with the claim, because the claim is what is re-read. */
     summary: (diff.scene_summary || prose.slice(0, 120))
       + (state.last_risen ? ` [THIS DID NOT HAPPEN: ${state.last_risen.name} is ${state.last_risen.status} and wasn't there]` : ""),
-    present: presentDuringTurn,
+    present: presentDuringTurn, full_witnesses:wholeScene,
     shifts: shifts.slice(0, 8 + beatTable.length), weather: state.world.weather,
     /* WHAT THIS TURN WAS ACTUALLY TOLD TO DO.
      *
@@ -5976,7 +5989,11 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
   locateSites(state,diff,prose);
   if (diff.player_location) {
     // the player never lands in `elsewhere`: an unrecognized name means they stayed put
-    state.world.player_location = resolvePlace(state, diff.player_location, { keepIfUnknown: true });
+    const target=resolvePlace(state, diff.player_location, { keepIfUnknown: true });
+    const player=state.characters.char_player;
+    if (target!==OFFSCENE && (turnRead(state).shows_power || route(state.world,originPlace,target,"char_player",player.name)!==Infinity))
+      state.world.player_location=target;
+    else shifts.push("The destination is inaccessible. You stayed at "+state.world.places[originPlace]?.name+".");
     state.characters["char_player"].location = state.world.player_location;
   }
   const arrivedThisTurn: { id: string; to: string }[] = [];
@@ -5985,6 +6002,8 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
     if (!cid || !mv.place) continue;
     const fromPid = state.characters[cid].location;
     const pid = resolvePlace(state, mv.place);
+    if(state.world.plans?.[cid]?.arrive!==undefined || (fromPid && !turnRead(state).shows_power &&
+      route(state.world,fromPid,pid,cid,state.characters[cid].name)===Infinity))continue;
     if (pid !== fromPid) {
       // DEPARTURE EVIDENCE GUARD. A character who was in the scene when this turn began cannot be
       // moved unless the turn's prose actually shows them leave. The bookkeeper is told to quote the
@@ -6787,7 +6806,7 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
         turn, content: `I was there when it happened: ${cn}`, full_content: `I was there when it happened: ${cn}`,
         decay_stage: 0, importance: 9, emotional_charge: "awe", last_accessed_turn: turn,
         when_label: state.world.current_time,
-        where: (state.characters[id]?.location && state.world.places[state.characters[id].location!]?.name) || undefined,
+        where:event ? state.world.places[event.place]?.name : state.world.places[state.characters[id]?.location??""]?.name,
       });
     }
     // seed the spread: a true, high-reach rumor so the wider world finds out as news, not by fiat

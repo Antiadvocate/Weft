@@ -118,7 +118,7 @@ export function tickPrivate(s:SaveState) {
       (r.learned_at ??= {})[to]=now;
       (r.path ??= []).push({from:id,to,how:"told",where:c.location,turn:w.current_turn});
       const content=c.name+" told me "+r.content;
-      s.memory[to]?.episodic.push({content,full_content:content,turn:w.current_turn,importance:6,emotional_charge:"curiosity",last_accessed_turn:w.current_turn,decay_stage:0});
+      s.memory[to]?.episodic.push({content,full_content:content,source:{told_by:id},turn:w.current_turn,importance:6,emotional_charge:"curiosity",last_accessed_turn:w.current_turn,decay_stage:0});
       heard(s,to,r.content,r.about_char==="char_player" && r.violent ? -1 : 0);
     }
     delete p.due; delete p.report; delete p.recipient;
@@ -137,9 +137,9 @@ export function ground(s:SaveState, recorder=false) {
     return [p.name,a.kind,a.estimated ? "estimated" : [a.x,a.y,a.z].join(","),a.parent && "inside "+names(a.parent),
       a.door,a.owner,a.light,a.noisy && "noisy",a.links.map(names).filter(Boolean).join("/"),...objects].filter(Boolean).join(" ");
   });
-  const people=w.present.map(id=>{
+  const people=(w.present??[]).map(id=>{
     const c=s.characters[id], p=w.plans?.[id];
-    const times=Object.entries(s.condition[id]?.expires??{}).map(([k,end])=>k+" for "+(end-now)+" more minutes");
+    const times=Object.entries(s.condition?.[id]?.expires??{}).map(([k,end])=>k+" for "+(end-now)+" more minutes");
     return [c?.name,...times,silenced(s,id) && "cannot speak. Use gestures only.",
       recorder && p ? JSON.stringify(p) : p?.manner,
       !recorder && p?.destination && p.due!==undefined && p.due<=now+5 && "ready to slip away"].filter(Boolean).join(" ");
@@ -147,6 +147,9 @@ export function ground(s:SaveState, recorder=false) {
   return [
     "Space in metres east, elevation, south. Doors separate rooms. Only people in reach can perceive an event. Separate each departure and arrival.",
     ...lines,...people,
+    ...(w.observations??[]).filter(e=>e.turn>=Math.max(w.current_turn-3,w.context_from_turn??0) && (e.distant.length || e.witnesses.length))
+      .slice(-6).map(e=>names(e.place)+" · "+e.quote.slice(0,90)+" · direct witnesses "+(e.witnesses.map(id=>s.characters[id]?.name).join(", ")||"none")+
+        (e.distant.length ? ". Only a distant trace reached "+e.distant.map(id=>s.characters[id]?.name).join(", ") : "")),
     here?.standing?.char_player && "Local reputation here "+here.standing.char_player+" on a scale of minus ten to ten.",
     recorder ? "Keep private plans separate from public speech. Record a goal and any suspicion, outward manner, delay in minutes, destination and intended recipient. For a private report copy only an exact rumor the sender knows. Omit unchanged plans." :
     "Let people protect their interests quietly. A witness to unfamiliar power can take cover, seek help privately or keep working under pressure. Use their culture and experience. A rebuff ends that line of questioning. Show only observable choices. Leave motives, plans and destinations unspoken unless revealing them helps that person. Let time, work and consequences move the scene on."

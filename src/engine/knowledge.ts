@@ -20,7 +20,7 @@
 
 import type { SaveState, Rumor, Identity } from "./types";
 import { uid } from "./state";
-import { minutesBetween } from "./time";
+import { minutesBetween, absMinutes } from "./time";
 
 /** Importance at which a witnessed memory is worth repeating to someone else. */
 export const GOSSIP_THRESHOLD = 7;
@@ -106,6 +106,7 @@ export function seedWitnessRumors(state: SaveState, turn: number): string[] {
     if (!c || c.status === "dead" || c.status === "departed") continue;
     for (const ep of mem.episodic ?? []) {
       if (ep.turn !== turn) continue;
+      if (state.world.observations?.some(o=>o.turn===turn && o.sense==="private" && o.witnesses.includes(cid))) continue;
       if ((ep.importance ?? 0) < GOSSIP_THRESHOLD) continue;
       if (ep.source && ep.source !== "witnessed") continue;   // hearsay doesn't re-seed as first-hand
       // already circulating?
@@ -116,7 +117,7 @@ export function seedWitnessRumors(state: SaveState, turn: number): string[] {
         truth: "true",                                   // first-hand at birth; diffusion distorts it
         salience: Math.min(10, ep.importance ?? 7),
         origin_char: cid,
-        knowers: [cid],
+        knowers: [cid], learned_at:{[cid]:absMinutes(state.world.current_time)},
         born_turn: turn,
       };
       (r as Rumor & { path?: unknown[] }).path = [{ to: cid, from: null, turn, how: "witnessed", where: ep.where ?? null }];

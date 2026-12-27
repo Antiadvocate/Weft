@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { api, type ClientSave } from "../lib/api";
 import { doors, metres, perceive, real, roads, route, terrain } from "../engine/geography";
+import { absMinutes } from "../engine/time";
 import type { Site } from "../engine/types";
 
 type Props = {save:ClientSave; onSave?:(s:ClientSave)=>void};
@@ -56,6 +57,16 @@ export default function Relief({save,onSave}:Props){
   const sight=perceive(w,p.id,here.id,"sight");
   const large=perceive(w,p.id,here.id,"landmark");
   const parent=a.parent && w.places[a.parent];
+  const now=absMinutes(w.current_time);
+  const journeys=Object.entries(w.plans??{}).flatMap(([id,r])=>{
+    if(!r.from || !r.destination || r.arrive===undefined || r.due===undefined || r.arrive<=now || r.arrive<=r.due)return [];
+    const from=markers.find(m=>m.q.id===r.from),to=markers.find(m=>m.q.id===r.destination);
+    if(!from || !to || !save.characters[id])return [];
+    const t=Math.max(0,(now-r.due)/(r.arrive-r.due));
+    return [{id,x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t}];
+  });
+  const local=(w.observations??[]).filter(r=>r.place===p.id).slice(-6).reverse();
+  const describe=(ids:string[])=>ids.map(id=>save.characters[id]?.name).filter(Boolean).join(", ")||"none";
   const options=places.map(q=><option key={q.id} value={q.id}>{q.name}{q.id===here.id?" · you":""}</option>);
   return <section className="space-y-2 text-xs" aria-label="Living map">
     <div className="flex gap-2 items-center">
@@ -93,6 +104,10 @@ export default function Relief({save,onSave}:Props){
           <circle r="20" fill="transparent"/>
         </g>;
       })}
+      {journeys.map(j=><g key={j.id} transform={"translate("+j.x+" "+j.y+")"}>
+        <circle r="5" stroke="#113030" fill={gold}/>
+        <text y="-10" textAnchor="middle" fontSize="12" stroke="#10292c" strokeWidth="3" paintOrder="stroke" fill={gold}>{save.characters[j.id].name}</text>
+      </g>)}
       {markers.filter(m=>m.q===p||m.q===here).reverse().map(({q,x,y})=>
         <text key={q.id} x={Math.max(83,Math.min(317,x))} y={y+32} textAnchor="middle" fontSize="14" stroke="#10292c" strokeWidth="4" paintOrder="stroke" fill={q===p?gold:"#fff"} pointerEvents="none">{q.name.slice(0,24)}</text>)}
       <g transform={"translate(366 36) rotate("+(bearing*45)+")"}><path d="M0 -14L6 8 0 4 -6 8Z" fill={gold}/><text y="-17" textAnchor="middle" fontSize="11" fill="white">N</text></g>
@@ -117,6 +132,15 @@ export default function Relief({save,onSave}:Props){
       {p.objects?.map((o,i)=><div key={i}>{o.name} {o.state} {o.owner && save.characters[o.owner]?.name}</div>)}
       {children.map(q=><button key={q.id} className={btn} onClick={()=>go(q.id)}>{q.name}</button>)}
     </div>
+    {local.length>0 && <details>
+      <summary className="cursor-pointer py-2">GM view · Who noticed what</summary>
+      {local.map((r,i)=><div className="py-2 space-y-1" key={i}>
+        <div className="opacity-70">Turn {r.turn} · {r.sense}</div>
+        <div>{r.quote}</div>
+        <div>Direct · {describe(r.witnesses)}</div>
+        {!!r.distant.length && <div>Distant trace · {describe(r.distant)}</div>}
+      </div>)}
+    </details>}
     {onSave && <>
       <div className="flex gap-1">
         <select aria-label="Character to place" className={field} value={person} onChange={e=>pick(e.target.value)}>

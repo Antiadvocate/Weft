@@ -26,19 +26,25 @@ export function separateTravellers(s:SaveState,d:SimulatorDiff,prose:string,
   if (!dest || placeAt(w,dest)?.id === w.player_location) return;
   const same = (ref:string) => key(ref) === key(dest) || !!placeAt(w,dest) && placeAt(w,ref) === placeAt(w,dest);
   const moves = d.locations ??= [];
+  for (let i=moves.length-1;i>=0;i--) if(moves[i].char_id==="char_player")moves.splice(i,1);
   for (const id of w.present) {
     const c = s.characters[id];
     if (!c || id === "char_player") continue;
-    const named = (q?:string) => evidence(unquoted(prose),q)>=0 && words(key(q)).some(t=>t.length>2 && words(key(c.name)).includes(t));
+    const handles=words(key(c.name)).filter(t=>t.length>=2 && !["the","an"].includes(t) &&
+      !w.present.some(other=>other!==id && words(key(s.characters[other]?.name)).includes(t)));
+    const named = (q?:string) => evidence(unquoted(prose),q)>=0 &&
+      (key(q).includes(key(c.name)) || words(key(q)).some(t=>handles.includes(t)));
     const rows = [...original,...moves].filter(m=>actor(s,m.char_id)===id && named(m.said));
     const other = rows.find(m=>!same(m.place) && (placeAt(w,m.place) || d.new_places?.some(p=>key(p.name)===key(m.place))));
     const escort = d.companions?.find(r=>actor(s,r?.char_id)===id && named(r.quote));
-    const arrival = rows.find(m=>same(m.place) && (evidence(prose,m.said)>=boundary(d,prose) ||
-      key(m.said).includes(key(placeAt(w,dest)?.name ?? dest))));
+    const arrival = rows.find(m=>same(m.place) && evidence(prose,m.said)>=boundary(d,prose) &&
+      (key(m.said).includes(key(placeAt(w,dest)?.name ?? dest)) || closing.has(id)));
     for(let i=moves.length-1;i>=0;i--) if(actor(s,moves[i].char_id)===id) moves.splice(i,1);
     if (other) moves.push({...other,char_id:id});
     else if (escort || arrival) {
-      moves.push({char_id:id,place:dest,said:escort?.quote ?? arrival?.said});
+      const quote=escort?.quote ?? arrival?.said;
+      if (!escort && quote) (d.companions ??= []).push({char_id:id,quote});
+      moves.push({char_id:id,place:dest,said:quote});
       continue;
     }
     closing.delete(id);
@@ -84,7 +90,7 @@ export function observe(s:SaveState,d:SimulatorDiff,prose:string,origin:string,s
       if(level==="near") witnesses.push(id);
       if(level==="far") distant.push(id);
     }
-    rows.push({turn:w.current_turn,minute,place,quote:e.quote,sense:e.sense,recipient:actor(s,e.recipient),
+    rows.push({turn:w.current_turn,minute,place,quote:e.quote,sense:e.sense,act:e.act,recipient:actor(s,e.recipient),
       canon:typeof e.canon==="string" ? e.canon.slice(0,260) : undefined,witnesses,distant});
   }
   w.observations=[...(w.observations ?? []),...rows].slice(-100);
@@ -96,8 +102,8 @@ export function observe(s:SaveState,d:SimulatorDiff,prose:string,origin:string,s
     if (full(id)) return true;
     const pos=evidence(prose,q);
     if (pos<0) return false;
-    const match=rows.find(r=>pos>=offset(r) && pos<offset(r)+r.quote.length || offset(r)>=pos && offset(r)<pos+String(q).length);
-    if(match) return match.witnesses.includes(id);
+    const matches=rows.filter(r=>pos>=offset(r) && pos<offset(r)+r.quote.length || offset(r)>=pos && offset(r)<pos+String(q).length);
+    if(matches.length) return matches.every(r=>r.witnesses.includes(id));
     if(rows.length || origin===dest) return false;
     return pos<cut ? start.get(id)===origin : s.characters[id].location===dest;
   };

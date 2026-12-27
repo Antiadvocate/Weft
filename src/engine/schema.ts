@@ -18,7 +18,7 @@ export const SIMULATOR_JSON_SCHEMA: object = S({
   scene_roles: A(S({name:str,quote:str,goal:str,actor_id:str,age:num,at_end:{type:"boolean"}},["name","quote"])),
   travel_quote: str,
   sites: A(S({place:str,quote:str,x:num,y:num,z:num,kind:str,parent:str,door:str,owner:str,light:str,noisy:{type:"boolean"},links:strA},["place","quote"])),
-  incidents: A(S({place:str,quote:str,sense:str,canon:str,recipient:str},["place","quote","sense"])),
+  incidents: A(S({place:str,quote:str,sense:str,canon:str,recipient:str,act:str},["place","quote","sense"])),
   companions: A(S({char_id:str,quote:str},["char_id","quote"])),
   effects: A(S({char_id:str,condition:str,minutes:num,quote:str},["char_id","condition","minutes","quote"])),
   objects: A(S({place:str,name:str,owner:str,state:str,action:str,quote:str},["place","name","action","quote"])),

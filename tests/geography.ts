@@ -4,9 +4,9 @@ import { noiseOnly } from "../src/engine/perception";
 import { advance } from "../src/engine/time";
 import assert from "node:assert/strict";
 import { registerCharacter, newSave, sanitize } from "../src/engine/state";
-import { runTurn, applyDiff, syncPresence, replanDrives } from "../src/engine/turn";
+import { runTurn, applyDiff, syncPresence } from "../src/engine/turn";
 import { setRead } from "../src/engine/actionread";
-import type { SimulatorDiff, WorldBible, ConsequenceEvent } from "../src/engine/types";
+import type { SimulatorDiff, WorldBible } from "../src/engine/types";
 (globalThis as any).localStorage={getItem:(k:string)=>k==="weft-openrouter-key"?"fixture":null,setItem(){},removeItem(){}};
 (globalThis as any).location={origin:"http://localhost",href:"http://localhost/"};
 function fixture(){
@@ -96,3 +96,39 @@ function town(){
   assert.ok(!r.knowers.includes("char_b"));
 }
 console.log("Geography, private delivery, effects and split audiences passed.");
+
+{
+  const s=town(), w=s.world;
+  const q="The clerk whispers to you alone.";
+  applyDiff(s,{...stub(),incidents:[{quote:q,place:"Village",sense:"private",recipient:"char_b",canon:"A package is missing."}],
+    canon_add:["A package is missing."]},"I listen.",q);
+  assert.deepEqual(w.canon_meta?.["a package is missing."].witnesses,["char_player","char_b"]);
+  assert.ok(!w.rumors.some(r=>r.content==="A package is missing."));
+}
+{
+  const s=town(), w=s.world;
+  const q="You walk into the hall with the Clerk.";
+  applyDiff(s,{...stub(),travel_quote:q,player_location:"Hall",companions:[{char_id:"char_b",quote:q}]},"I go inside.",q);
+  assert.equal(s.characters.char_a.location,"loc_v");
+  assert.ok(w.present.includes("char_b"));
+}
+{
+  const s=town(), original=globalThis.fetch;
+  const move="You walk up the road to the hall.", after="A tall tower rises beside the hall.";
+  const scene="The Warden waves from the village.\n\n"+move+"\n\n"+after;
+  const d={...stub(),player_location:"Hall",travel_quote:move,
+    locations:[{char_id:"char_a",place:"Hall",said:"The Warden waves from the village."}],
+    canon_add:[after],incidents:[{place:"Hall",quote:after,sense:"landmark",canon:after}]};
+  try{
+    globalThis.fetch=async(_,init)=>{
+      const raw=String(init?.body);
+      const content=raw.includes("weft_diff")||raw.includes("compact JSON")?JSON.stringify(d):"{}";
+      return Response.json({choices:[{message:{content},finish_reason:"stop"}],usage:{cost:0.01}});
+    };
+    await runTurn(s,"I go to the hall.",{onPhase:()=>{},onDelta:()=>{},onMeta:()=>{}},"do",{proseOverride:scene});
+    assert.equal(s.world.player_location,"loc_h");
+    assert.equal(s.characters.char_a.location,"loc_v");
+    assert.ok(!s.history.at(-1)?.full_witnesses?.includes("char_a"));
+    assert.deepEqual(s.world.observations?.at(-1)?.witnesses,["char_c"]);
+  }finally{globalThis.fetch=original}
+}

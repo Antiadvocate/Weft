@@ -909,6 +909,7 @@ export type Site = {
 export type Sense = "sight" | "speech" | "shout" | "landmark" | "private";
 export interface Incident {
   place: string; quote: string; sense: Sense; canon?: string; recipient?: string;
+  act?: "danger" | "power";
 }
 export interface Observation extends Incident {
   turn: number; minute: number; witnesses: string[]; distant: string[];
@@ -1139,6 +1140,8 @@ export interface ProseCheck {
 }
 
 export interface TurnHistoryEntry {
+  /** Intersection of event audiences allowed to recall a complete scene. */
+  full_witnesses?: string[];
   physical?: {place: string; changes: {quote: string; resolves?: string}[]};
   exchange?: import("./conversation").Exchange;
   narrator?: {selected:string; requested:string; reported?:string};

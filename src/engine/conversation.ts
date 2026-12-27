@@ -61,7 +61,8 @@ export function heard(h:TurnHistoryEntry) {
 }
 
 export function witnessed(h:TurnHistoryEntry, cast:string[]) {
-  return !h.present || cast.every(id=>h.present!.includes(id));
+  const audience=h.full_witnesses ?? h.present;
+  return !audience || cast.every(id=>audience.includes(id));
 }
 
 export function replayHistory(state:SaveState, rows=contextHistory(state)) {
@@ -147,9 +148,9 @@ export function sceneTransition(s:SaveState):string {
     h.action_mode!=="think" && h.action_mode!=="story" && !h.faults?.refused &&
     !h.read?.thought && h.narrator_prose?.trim());
   if (!rows.length) return "";
-  return ["Recent scenes for the narrator alone. Each scene lists its witnesses. New arrivals can see the aftermath but know nothing else unless someone tells them.",
+  return ["Recent scenes for the narrator alone. Each scene lists only people who could follow the whole scene. Use individual memories for partial witnesses. New arrivals can see the aftermath but know nothing else unless someone tells them.",
     ...rows.map(h=>{
-      const names=(h.present ?? []).map(id=>s.characters[id]?.name).filter(Boolean);
+      const names=(h.full_witnesses ?? h.present ?? []).map(id=>s.characters[id]?.name).filter(Boolean);
       return "Turn "+h.turn+", with "+(names.join(", ") || "the player alone")+"\n"+
         (h.narrator_prose_read || h.narrator_prose).slice(-1200);
     })].join("\n");
