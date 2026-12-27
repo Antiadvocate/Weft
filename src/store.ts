@@ -3,6 +3,19 @@ import type { SaveState } from "./engine/types";
 import { enforceWorld } from "./engine/resolution";
 import { sanitize } from "./engine/state";
 
+import { disk, ios } from "./ios";
+
+const native = () => !!(ios || globalThis.weftDisk);
+const read = async (id: string): Promise<SaveState | undefined> => native()
+  ? JSON.parse(await disk("get", id) || "null")
+  : tx("readonly", store => store.get(id));
+const write = (s: SaveState) => native()
+  ? disk("put", s.id, JSON.stringify(s))
+  : tx("readwrite", store => store.put(s));
+const remove = (id: string) => native()
+  ? disk("delete", id)
+  : tx("readwrite", store => store.delete(id));
+
 const DB = "weft";
 const STORE = "saves";
 
@@ -51,28 +64,36 @@ export async function putSave(s: SaveState): Promise<void> {
   enforceWorld(s);
   s.updated_at = new Date().toISOString();
   try {
-    await tx("readwrite", (store) => store.put(s));
+    await write(s);
   } catch (err) {
-    if (!(err instanceof DOMException) || err.name !== "DataCloneError") throw err;
+    if (native() || !(err instanceof DOMException) || err.name !== "DataCloneError") throw err;
     console.warn("[store] save held a value structured clone refused — falling back to a JSON scrub");
     await tx("readwrite", (store) => store.put(JSON.parse(JSON.stringify(s))));
   }
 }
 
 export async function getSave(id: string): Promise<SaveState | null> {
-  const raw = await tx<SaveState | undefined>("readonly", (store) => store.get(id));
+  const raw = await read(id);
   return raw ? sanitize(raw) : null;
 }
 
 export async function deleteSave(id: string): Promise<void> {
-  await tx("readwrite", (store) => store.delete(id));
+  await remove(id);
   // side rows (recovery/backup) carry full state copies incl. image data — deleting the save
   // used to orphan them in IndexedDB forever
-  await tx("readwrite", (store) => store.delete(`${id}::recovery`)).catch(() => {});
-  await tx("readwrite", (store) => store.delete(`${id}::backup`)).catch(() => {});
+  await remove(`${id}::recovery`).catch(() => {});
+  await remove(`${id}::backup`).catch(() => {});
 }
 
 export async function listSaves(): Promise<{ id: string; name: string; updated_at: string; turn: number; world_name: string }[]> {
+  if (native()) {
+    const list = [];
+    for (const id of JSON.parse(await disk("list")) as string[]) {
+      const s = await read(id);
+      if (s) list.push({ id, name: s.name, updated_at: s.updated_at, turn: s.world.current_turn, world_name: s.world_bible.name });
+    }
+    return list.sort((a,b) => b.updated_at.localeCompare(a.updated_at));
+  }
   const all = await tx<SaveState[]>("readonly", (store) => store.getAll());
   return (all ?? [])
     .filter((s) => !s.id.includes("::"))  // recovery/backup rows are internal
@@ -89,15 +110,15 @@ export async function listSaves(): Promise<{ id: string; name: string; updated_a
 export async function putSideRow(id: string, kind: "recovery" | "backup", s: SaveState): Promise<void> {
   const clone = JSON.parse(JSON.stringify(s)) as SaveState;
   clone.id = `${id}::${kind}`;
-  await tx("readwrite", (store) => store.put(clone));
+  await write(clone);
 }
 export async function getSideRow(id: string, kind: "recovery" | "backup"): Promise<SaveState | null> {
-  const raw = await tx<SaveState | undefined>("readonly", (store) => store.get(`${id}::${kind}`));
+  const raw = await read(`${id}::${kind}`);
   if (!raw) return null;
   const s = sanitize(raw);
   s.id = id; // restore under the original identity
   return s;
 }
 export async function deleteSideRow(id: string, kind: "recovery" | "backup"): Promise<void> {
-  await tx("readwrite", (store) => store.delete(`${id}::${kind}`));
+  await remove(`${id}::${kind}`);
 }

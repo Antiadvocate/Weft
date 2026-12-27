@@ -1,3 +1,4 @@
+import { ios, runNative } from "../ios";
 import { narratorFallback } from "../llm";
 /** The engine, in your browser. Mirrors the old server API exactly so the views
  *  are unchanged: every method returns the same shapes; streamTurn runs the turn
@@ -2246,6 +2247,10 @@ export type PendingResolution =
 
 /** Finish a turn that died mid-flight. Call on app open / visibility resume. */
 export async function resumePending(id: string, ev?: TurnEvents): Promise<PendingResolution> {
+  if (ios) {
+    const r = await runNative(id, { resume: true }, ev ?? {});
+    return r.kind === "completed" ? { ...r, save: await api.save(id) } : r;
+  }
   const j = readJournal(id);
   if (!j) return { kind: "none" };
   const s = await need(id);
@@ -2307,6 +2312,16 @@ export function trimToParagraph(prose: string): string {
 }
 
 export async function streamTurn(saveId: string, action: string, mode: ActionMode, ev: TurnEvents, opts?: { ground?: boolean; observe?: boolean; tightness?: number; signal?: AbortSignal }): Promise<void> {
+  if (ios) {
+    try {
+      const { signal, ...options } = opts ?? {};
+      const result = await runNative(saveId, { action, mode, options }, ev, signal);
+      if (result.kind === "cancel") ev.onCancel?.();
+      else if (result.kind === "completed") ev.onDone?.(await api.save(saveId));
+      else ev.onError?.(result.message ?? "Turn interrupted");
+    } catch (e: any) { ev.onError?.(e?.message ?? "Turn interrupted"); }
+    return;
+  }
   let proseJournaled = false;
   try {
     const s = await need(saveId);

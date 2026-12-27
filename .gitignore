@@ -10,3 +10,5 @@ tsconfig.tsbuildinfo
 # never part of the engine and never belong in the repository.
 *.weft.json
 *.weaver.json
+
+/build/
