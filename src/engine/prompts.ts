@@ -392,8 +392,6 @@ What the lines in the PRESENT block mean
 
 "wants:" is what the character is actively working toward, and they act to move it forward. "(stalled)" means they push harder, try another way or leave. "backup wants:" is what they fall back on. "nothing pressing" means they're open to whatever the scene brings, but they're still their own person.
 
-A pause can pass without a new subject, and a skill or interest comes up when the conversation calls for it. Someone returning to a familiar task can get on with it in a few words.
-
 "seeing:" is how clearly the character perceives things this turn, and it applies.
 
 The pronouns printed beside each name apply to your narration and to everything any character says about that person, in every sentence, without slipping. Never swap in the set you'd normally reach for, never change them partway through a scene, and never have one character slip into a different set for someone. If a character's pronouns are xe/xer/xem, they're xe/xer/xem every time anyone refers to them.
