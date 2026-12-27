@@ -6,6 +6,7 @@ if [[ $(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1) -lt 26 ]]; then
 fi
 xcodebuild -version
 node ios/bundle.mjs
+node ios/test.mjs
 app=build/Payload/Weft.app
 cp ios/Info.plist "$app/"
 plutil -replace CFBundleVersion -string "${GITHUB_RUN_NUMBER:-1}" "$app/Info.plist"
