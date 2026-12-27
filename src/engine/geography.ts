@@ -4,7 +4,7 @@ import { words } from "./text";
 
 export const terrain = ["open", "road", "water", "hill", "building", "room"] as const;
 export const doors = ["open", "closed", "locked"] as const;
-export const real = (w: WorldState) => Object.values(w.places).filter(p => p.id !== "loc_offscene");
+export const real = (w: WorldState) => Object.values(w.places ?? {}).filter(p => p.id !== "loc_offscene");
 export const key = (s: unknown) => typeof s === "string" ? s.trim().toLowerCase() : "";
 export function placeAt(w: WorldState, ref?: string) {
   const k = key(ref);

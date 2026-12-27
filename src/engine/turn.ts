@@ -1,6 +1,6 @@
 import { route, placeAt, survey, key as siteKey } from "./geography";
 import { observe, locateSites, separateTravellers, evidence as groundedAt, noiseOnly } from "./perception";
-import { recordDetails, tickPrivate, heard } from "./autonomy";
+import { recordDetails, tickPrivate, heard as heardLocally } from "./autonomy";
 import { absMinutes } from "./time";
 import { returningRole, placeReturning, logRepair } from "./reconcile";
 import { physicalRecord } from "./physical";
@@ -2616,9 +2616,11 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
     const relToPlayer = state.world.edges.find((e) => e.from === lead.id && e.to === "char_player");
     const loves = relToPlayer && (relToPlayer.warmth ?? 0) >= 55;
     const carriesPlayer = loves || (relToPlayer?.roles?.some((r) => /partner|lover|friend|ally|protector|sister|brother|parent|guardian/i.test(r)) ?? false);
-    const leadText = playerInert
+    const initiative = turnRead(state);
+    const leadText = initiative.already_answered || initiative.drop_subject || initiative.shows_power || initiative.harms.length || initiative.leaving.going ?
+      "\n"+lead.c.name+" can take a practical step privately. Let safety, distance and the answer already given change their approach. Skip proposals and further questioning." : playerInert
       ? `\n${lead.c.name.toUpperCase()} DRIVES THIS SCENE. The player didn't steer anything this turn, so the character who wants something moves the scene along, because the world doesn't sit and wait for a player who isn't doing anything. ${lead.c.name} goes after their goal ("${lead.c.drive!.goal}") this turn in a concrete way they choose themselves, using whatever they have, such as their abilities, position, knowledge, allies, strength or words, and they make the next thing actually happen instead of talking about it. ${carriesPlayer ? `Because ${lead.c.name} cares about the player, the way they go about it includes the player: they bring the player along, ask "you coming?", hand them a job, or simply pull them into motion. If the player has said something, ${lead.c.name} really listens and it changes how they go about it. The goal still drives the scene, though, and the player gets carried along by what ${lead.c.name} is doing.` : `The player is one of the people ${lead.c.name} has to deal with, whether they carry the player along, work around them or speak to them, and the scene is about ${lead.c.name}'s goal.`} End the turn as soon as what ${lead.c.name} does puts a real demand on the player in particular: the player has to move or react, someone asks them a question, or the next moment can't happen without their input. If what ${lead.c.name} does doesn't actually need the player this turn, the world just moves on and takes the player with it, and you don't make up a decision for the player just to hand the turn back to them.`
-      : `\n${lead.c.name.toUpperCase()} WANTS SOMETHING AND MAKES A MOVE ON IT THIS TURN: "${lead.c.drive!.goal}"${lead.c.drive!.approach ? `, going at it by ${lead.c.drive!.approach}` : ""}. Answering what the player just said or did comes first, and then, in the same moment, ${lead.c.name} does one concrete thing toward the want: asks for it or for a piece of it, names a price, offers a trade, steers the talk to where it can be raised, makes themselves useful in a way that sets it up, or uses whatever hold they have. It's one move the size the moment allows, done the way this person would do it${fearOf(state, lead.id) >= AFRAID ? `, and carefully, because ${lead.c.name} is afraid of the player` : ""}, and it's something ${lead.c.name} says or does, never only something they think. If what they want can only come from the player, the move is aimed at the player.`;
+      : `\n${lead.c.name.toUpperCase()} WANTS SOMETHING AND MAKES A MOVE ON IT THIS TURN: "${lead.c.drive!.goal}"${lead.c.drive!.approach ? `, going at it by ${lead.c.drive!.approach}` : ""}. Answering what the player just said or did comes first, and then, in the same moment, ${lead.c.name} does one concrete thing toward the want: sets work in motion, quietly checks something, gets help, takes a precaution or makes a trade. Keep the aim and next steps private unless disclosure serves them. It's one move the size the moment allows, done the way this person would do it${fearOf(state, lead.id) >= AFRAID ? `, and carefully, because ${lead.c.name} is afraid of the player` : ""}, and it's something ${lead.c.name} says or does, never only something they think. If what they want can only come from the player, the move is aimed at the player.`;
     // THE PLAYER ACTING IS NOT A REASON FOR EVERYONE ELSE TO STOP. This line used to read "if they
     // get on with this at all", and it went into the one-pressure queue, where any due consequence or
     // threat outranked it. A player who acts every turn, which is most players, got a cast that only
@@ -3923,7 +3925,8 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         console.warn(`[places] footer says the player left "${footerName}" but named no destination — presence left unchanged`);
         ev.onMeta({ shifts: [`the scene says you left ${footerName}, but nowhere was recorded as where you went; say where you went and the record will follow`] });
       } else {
-        diff.player_location = footerName ?? undefined;
+        const discovery=diff.new_places?.find(p=>siteKey(p.name)===siteKey(footer.place) && groundedAt(prose,diff.travel_quote)>=0);
+        diff.player_location = discovery?.name ?? footerName ?? undefined;
         if (state.world.places[pid] && pid !== state.world.player_location) {
           console.info(`[places] narrator set the scene at "${state.world.places[pid].name}"`);
         }
@@ -6778,7 +6781,7 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
     const audience=event ? event.witnesses : travelling || observations.length ? witnessesFor(cn) : state.world.present;
     if(!addCanon(state,cn,audience))continue;
     for (const id of audience) {
-      heard(state,id,cn,0);
+      heardLocally(state,id,cn,0);
       if (!state.memory[id]) continue;
       state.memory[id].episodic.push({
         turn, content: `I was there when it happened: ${cn}`, full_content: `I was there when it happened: ${cn}`,

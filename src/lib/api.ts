@@ -1,3 +1,5 @@
+import { setSite, survey, placeAt } from "../engine/geography";
+import type { Site } from "../engine/types";
 import { repairPlan, logRepair } from "../engine/reconcile";
 import { instructionFromRead, type StoryInstruction } from "../engine/instruction";
 import { ios, runNative } from "../ios";
@@ -424,6 +426,13 @@ export const api = {
         contains: [], founding: true, population: p.population,
       };
       carriedByOldId.set(p.id, nid);
+    }
+    for(const [oldId,newId] of carriedByOldId) {
+      const old=s.world.places[oldId];
+      if(!old?.site)continue;
+      const a=old.site;
+      setSite(ns.world,newId,{...a,parent:carriedByOldId.get(a.parent??""),links:a.links.map(id=>carriedByOldId.get(id)??"")});
+      ns.world.places[newId].site!.estimated=a.estimated;
     }
     const findByName = (name: string | undefined): string | undefined => {
       const k = String(name ?? "").toLowerCase().trim();
@@ -1188,14 +1197,29 @@ export const api = {
   // Force a character (or the player) into a place, overriding whatever the bookkeeper inferred.
   // This is the manual counterpart to the travelling-companion rule: when the engine strands
   // someone, you put them back yourself instead of editing raw JSON.
+  updateSite: async (id:string, place:string, input:Partial<Site>):Promise<ClientSave>=>{
+    const s=await need(id);
+    const p=placeAt(s.world,place);
+    if(!p)throw new Error("This place is no longer on the map.");
+    const before=p.site;
+    setSite(s.world,place,input,true);
+    if(p.site===before)throw new Error("A room cannot contain itself.");
+    delete s.context_anchor;
+    if(!await commitCurrent(s,"turn"))throw new Error("The story changed. Reopen the map.");
+    return clientView(s);
+  },
   setLocation: async (id: string, char_id: string, place_id: string): Promise<ClientSave> => {
     const s = await need(id);
     if (!s.world.places[place_id]) throw new Error("No such place.");
     if (char_id === "char_player") s.world.player_location = place_id;
     const c = s.characters[char_id];
-    if (c) (c as any).location = place_id;
+    if(!c || c.status==="dead" || c.status==="departed") throw new Error("Choose a living character.");
+    c.location=place_id;
+    c.location_since=s.world.current_time;
+    delete s.world.plans?.[char_id];
+    delete s.context_anchor;
     syncPresence(s);                          // presence is derived, so recompute it now
-    await putSave(s);
+    if(!await commitCurrent(s,"turn"))throw new Error("The story changed. Reopen the map.");
     return clientView(s);
   },
 
@@ -2076,6 +2100,11 @@ await forgeCastVoices(g.npcs ?? [], g.world_bible, model);
       s.world.places[lid] = { id: lid, name: p.name, identity: ident.slice(0, 200), description_facts: p.description_facts ?? "", contains: [], founding: true, population: p.population && typeof p.population.scale === "number" ? { scale: Math.max(0, Math.round(p.population.scale)), who: String(p.population.who ?? "").slice(0, 200) } : undefined };
       nameToId[p.name?.toLowerCase?.() ?? ""] = lid;
     }
+    for(const p of g.places ?? []) {
+      const id=nameToId[p.name?.toLowerCase?.() ?? ""];
+      if(id && p.site && typeof p.site==="object")setSite(s.world,id,p.site);
+    }
+    survey(s.world);
     // PRONOUN BACKSTOP. If canon declares this world's people use a non-default pronoun set (a
     // premise like "everyone uses xe/xem, there are no men or women"), a model that slips and writes
     // "she/her" on the sheets poisons the whole cast — the narrator then renders every native as a
@@ -2141,7 +2170,11 @@ await forgeCastVoices(g.npcs ?? [], g.world_bible, model);
     for (const cid of Object.keys(s.characters)) {
       if (cid === "char_player") continue;
       if (seatHere.includes(cid)) s.characters[cid].location = s.world.player_location;
-      else s.characters[cid].location = otherPlaces.length ? otherPlaces[scatter++ % otherPlaces.length] : s.world.player_location;
+      else {
+        const npc=g.npcs?.find((n:{name:string})=>n.name===s.characters[cid].name);
+        s.characters[cid].location=placeAt(s.world,npc?.location)?.id ??
+          (otherPlaces.length ? otherPlaces[scatter++ % otherPlaces.length] : s.world.player_location);
+      }
     }
     syncPresence(s);
 

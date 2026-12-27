@@ -7,7 +7,7 @@ import { unquoted, words } from "./text";
 const short = (v:unknown) => typeof v==="string" ? v.trim().slice(0,180) : "";
 const alive = (s:SaveState,id:string) => s.characters[id] && id!=="char_player" && !["dead","departed"].includes(s.characters[id].status ?? "");
 export function silenced(s:SaveState,id:string) {
-  return s.condition[id]?.conditions.some(v=>words(key(v)).some(t=>["silenced","voiceless","mute","gagged"].includes(t)));
+  return s.condition?.[id]?.conditions?.some(v=>words(key(v)).some(t=>["silenced","voiceless","mute","gagged"].includes(t)));
 }
 export function expire(s:SaveState) {
   const now=absMinutes(s.world.current_time);
