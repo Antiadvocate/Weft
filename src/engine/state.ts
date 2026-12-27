@@ -1,3 +1,4 @@
+import { enforceWorld } from "./resolution";
 /** Save-state lifecycle (browser): init, sanitize, snapshot ring. Persistence lives in src/store.ts. */
 import { factGate, factOverlap } from "./facts";
 import { reconcileStores, migrateToFirstPerson, fadeToStage, cleanFacts } from "./memory";
@@ -659,6 +660,7 @@ export function sanitize(state: SaveState): SaveState {
   if (!state.travel_log.length && state.world.player_location && state.world.places[state.world.player_location]) {
     state.travel_log.push({ turn: state.world.current_turn ?? 0, place: state.world.player_location });
   }
+  enforceWorld(state);
   return state;
 }
 

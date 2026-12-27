@@ -142,6 +142,7 @@ export interface Chapter {
 }
 
 export interface WorldBible {
+  absent?: string;
   name: string;
   era: string;
   art_direction?: string;       // visual style for portraits & scenes ("muted painterly chiaroscuro", "90s anime cel", "gritty photoreal")
@@ -884,6 +885,8 @@ export interface Thread {
 }
 
 export interface ConsequenceEvent {
+  requires_actor?: string;
+  resolution?: {turn:number; reason:string};
   id: string;
   description: string;
   fire_turn: number;          // earliest turn it may fire (kept as a floor)
@@ -1351,6 +1354,9 @@ export interface SaveState {
 // ───────────────────────────── simulator contract ─────────────────────────────
 
 export interface SimulatorDiff {
+  scene_roles?: {name:string; quote:string; goal?:string}[];
+  travel_quote?: string;
+  event_outcomes?: {id:string; outcome:"occurred"|"cancelled"; quote:string}[];
   scene_summary: string;
   elapsed_minutes: number;
   weather?: string;
@@ -1395,7 +1401,7 @@ export interface SimulatorDiff {
   dialogue?: DialogueLine[]; // every line spoken aloud in the prose and who said it. See prosecheck.ts.
   prose_check?: Partial<ProseCheck>; // what's wrong with the prose, raw from the model; shapeCheck holds it to the shape
   player_self?: string[]; // what the player's character said this turn about their own job, role and responsibilities. See engine/own.ts.
-  consequences_new: { description: string; fire_in_turns?: number; fire_in_days?: number; fire_in_hours?: number; severity: "minor" | "notable" | "major"; source_char?: string; location_trigger?: string }[];
+  consequences_new: { requires_actor?: string; description: string; fire_in_turns?: number; fire_in_days?: number; fire_in_hours?: number; severity: "minor" | "notable" | "major"; source_char?: string; location_trigger?: string }[];
   clocks_advance: { id: string; segments: number }[];
   new_characters: { name: string; age: number; appearance_facts: string; background: string; core_traits: string[]; speech_pattern: string; gregariousness: number }[];
   new_places: { name: string; description_facts: string }[];

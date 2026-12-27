@@ -1,3 +1,4 @@
+import { worldLaws } from "./resolution";
 /**
  * SCHEDULEFORGE — reading a person's week off the life they already have.
  *
@@ -104,7 +105,7 @@ export async function forgeSchedule(state: SaveState, charId: string, model: str
 
   let raw: { home?: string; note?: string; blocks?: Partial<ScheduleBlock>[] } = {};
   try {
-    const msgs = buildMessages(SCHEDULE_SYSTEM, "CHARACTER:", brief(state, charId), model);
+    const msgs = buildMessages(SCHEDULE_SYSTEM, worldLaws(state.world_bible)+"\nCHARACTER:", brief(state, charId), model);
     const out = await complete(msgs, model, model, true, 1200);
     raw = safeJson<typeof raw>(out.text, {});
   } catch {

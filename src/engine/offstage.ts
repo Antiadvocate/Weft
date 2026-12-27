@@ -1,3 +1,4 @@
+import { worldLaws } from "./resolution";
 // OFFSTAGE — the world moving while nobody is watching it.
 //
 // Weft already simulates a lot in the background, but all of it is INTERNAL to characters: drives
@@ -237,6 +238,7 @@ export function worldDigest(state: any): string {
   const b = state.world_bible ?? {};
   return [
     `SETTING: ${b.name ?? ""} — ${b.era ?? ""}`,
+    worldLaws(b),
     `MATERIAL WORLD: ${b.technology_level ?? ""}`,
     `CLIMATE AND SEASON: ${b.climate_and_geography ?? ""}. It is now ${state.world?.current_time ?? ""}, weather ${state.world?.weather ?? ""}.`,
     `WHAT PEOPLE HERE FEAR: ${b.what_people_fear ?? ""}`,

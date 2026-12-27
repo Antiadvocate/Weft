@@ -1,3 +1,4 @@
+import { worldLaws } from "./resolution";
 import { privatePreferences } from "./conversation";
 // AGENCY — one call per person instead of one call for the world.
 //
@@ -600,7 +601,7 @@ export async function runAgency(state: SaveState, model: string, n: number): Pro
   const results = await Promise.allSettled(ids.map(async (id) => {
     const brief = actorBrief(state, id);
     if (!brief) return null;
-    const msgs = buildMessages(AGENCY_SYSTEM, "YOUR BRIEFING:", brief, model);
+    const msgs = buildMessages(AGENCY_SYSTEM, worldLaws(state.world_bible)+"\nYOUR BRIEFING:", brief, model);
     const out = await complete(msgs, model, model, true, 500);
     const act = safeJson<AgentAct>(out.text, {});
     return { id, act, brief, event: actToEvent(state, id, act) };

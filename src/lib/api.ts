@@ -1971,7 +1971,7 @@ export const api = {
       ? `\n\nSOURCE TEXT${source?.name ? ` (${source.name})` : ""}:\n${sample.text}`
       : "";
     if (sample?.sampled) console.info(`[forge] source text sampled: ${sample.used} of ${sample.parts} parts from ${sample.total} characters`);
-    const msgs = buildMessages(FORGE_SYSTEM, "SEED IDEA:", cleanSeed + toneBlock + beatsBlock + sourceBlock, model);
+    const msgs = buildMessages(FORGE_SYSTEM + "\nCheck each place, example line, relationship, occupation and crowd against the world you defined, including what is absent. Keep any exceptions specific to the people covered by them.", "SEED IDEA:", cleanSeed + toneBlock + beatsBlock + sourceBlock, model);
     let g: any = null, lastErr = "";
     for (const m of [model, model, "google/gemini-2.0-flash-001"]) {
       try {

@@ -266,7 +266,7 @@ function worldBlock(state: SaveState): string {
     field("Politics", wb.political_situation),
     field("What people fear", wb.what_people_fear),
     field("Never in this world", wb.forbidden),
-    field("Doesn't exist here", (wb as { absent?: string }).absent),
+    field("Doesn't exist here", wb.absent),
     pronounNote,
     themes,
     notMain,

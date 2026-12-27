@@ -14,6 +14,7 @@
  *       memories, bonds, wounds, traits, wants. Your old self remains in the
  *       world as a person the world remembers.
  */
+import { skippedEvents } from "./resolution";
 import { keepsAway } from "./rejection";
 import type { SaveState, TurnTelemetry, Identity, CharMemory, AcquiredTrait } from "./types";
 import { absMinutes, advance } from "./time";
@@ -131,7 +132,7 @@ export function simulateForward(state: SaveState, days: number, rng: () => numbe
       : cq.fire_turn <= turn + 1;
     if (arrived) {
       report.consequences_due.push(cq.description);
-      cq.status = "fired";
+      // Crossing the deadline only makes it due. The next scene can confirm the outcome.
     }
   }
 
@@ -162,7 +163,9 @@ export async function runInterlude(state: SaveState, days: number, ev: { onPhase
 
   ev.onPhase("interlude");
   const spanLabel = days === 1 ? "a day passes" : days < 7 ? `${days} days pass` : days === 7 ? "a week passes" : `${days} days pass`;
+  const events=skippedEvents(state,report.consequences_due);
   const reportText = [
+    events.instruction,
     `SPAN: ${spanLabel} (now ${state.world.current_time})`,
     report.drive_log.length ? `DRIVES:\n${report.drive_log.slice(0, 10).join("\n")}` : "",
     report.clocks_fired.length ? `CLOCKS FIRED (these HAPPENED):\n${report.clocks_fired.join("\n")}` : "",
@@ -174,13 +177,14 @@ export async function runInterlude(state: SaveState, days: number, ev: { onPhase
 
   let interlude = "";
   let usage = { prompt_tokens: 0, completion_tokens: 0 };
-  let parsed: { interlude?: string; events?: string[]; memories?: { char_id: string; content: string; importance?: number }[]; character_updates?: { char_id: string; line?: string; new_location?: string; drive_nudge?: string }[]; present_on_return?: string[]; weather?: string } = {};
+  let parsed: {event_outcomes?:import("./types").SimulatorDiff["event_outcomes"]; interlude?: string; events?: string[]; memories?: { char_id: string; content: string; importance?: number }[]; character_updates?: { char_id: string; line?: string; new_location?: string; drive_nudge?: string }[]; present_on_return?: string[]; weather?: string } = {};
   try {
     const msgs = buildMessages(INTERLUDE_SYSTEM, stablePrefix(state), reportText, state.model_settings.simulator_model);
     const res = await complete(msgs, state.model_settings.simulator_model, state.model_settings.fallback_model, true, 2500);
     usage = res.usage;
     parsed = safeJson(res.text, {});
     interlude = parsed.interlude ?? "";
+    if (interlude && !res.truncated) events.settle(interlude,parsed.event_outcomes);
   } catch { /* deterministic fallback below */ }
   if (!interlude) {
     const uniq = [...new Set([...report.clocks_fired, ...report.drive_log])].slice(0, 4);
@@ -261,7 +265,7 @@ export async function runInterlude(state: SaveState, days: number, ev: { onPhase
 
   const shifts = [
     ...report.clocks_fired.map((c) => `While you were away: ${c}`),
-    ...report.consequences_due.map((c) => `Waiting for you: ${c}`),
+    ...report.consequences_due.filter(c=>state.world.consequences.some(e=>e.status==="pending" && e.description===c)).map((c) => `Waiting for you: ${c}`),
   ].slice(0, 8);
 
   state.history.push({
@@ -456,7 +460,10 @@ export async function embodyCharacter(state: SaveState, targetId: string): Promi
     if (r.distorted) r.distorted = [...new Set(r.distorted.map(swap))];
   }
   for (const le of state.world.life_events ?? []) { le.a = swap(le.a); le.b = swap(le.b); }
-  for (const cq of state.world.consequences) if (cq.source_char) cq.source_char = swap(cq.source_char);
+  for (const cq of state.world.consequences) {
+    if (cq.source_char) cq.source_char = swap(cq.source_char);
+    if (cq.requires_actor) cq.requires_actor = swap(cq.requires_actor);
+  }
   // the player now inhabits the target's body → the world's player_location is wherever that body is
   state.world.player_location = state.characters["char_player"].location ?? state.world.player_location;
   // rebuild room occupancy + scene from locations (shared derivation — filters the dead, honors sub-rooms)

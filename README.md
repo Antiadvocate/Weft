@@ -30,6 +30,14 @@ Nothing is a manual. The Play pass carries the only genuinely unguessable thing 
 
 Anyone who already knows the game ticks **"I'm used to this — skip the guides"** at the bottom of the Forge (or *Skip the guides* on the welcome card) and nothing opens on its own again; the **?** still works. The same switch, and a **Replay guides** button, live at the top of **Tuning**.
 
+## What gets saved after a scene
+
+Weft checks the proposed scene against the previous location, named participants and the final prose. A place label on its own cannot move the player. Speakers can enter the cast under a role until they give a name. The narrator gets a short account of recent scenes when the group changes, with each scene’s witnesses listed separately.
+
+A scheduled event stays pending until the scene or time skip shows an outcome. Losing the person needed to perform an action can cancel it. For example, a messenger can die before delivering a letter, but an investigation into the messenger’s death can still go ahead.
+
+When the bookkeeper hits its output limit, Weft asks for a compact reading of the scene. If the recording fails, the saved world stays on the previous turn. The recovery journal can retain the draft for another attempt. Existing saves keep their story text. Loading clears active plans assigned to dead or departed characters. Older events without a recorded prerequisite may still need review.
+
 ## Moving a conversation forward
 
 After three exchanges with little change, or five exchanges in a row, Play shows three options by the composer. **Let them act** spends a normal turn waiting for the other people to do something. They can follow through on an offer you accepted, but waiting never accepts an offer for you. **Skip ahead** opens the existing time and montage controls. **Keep talking** hides the options for a few more exchanges. You can also just type.

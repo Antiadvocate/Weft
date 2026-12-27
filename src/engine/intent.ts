@@ -1,3 +1,4 @@
+import { worldLaws } from "./resolution";
 import { preferenceNote } from "./conversation";
 // ── INTENT PASS ──────────────────────────────────────────────────────────────
 // The layer that separates TRUTH from TELLING. Before the narrator renders a turn,
@@ -345,6 +346,7 @@ export async function runIntentPass(state: SaveState, playerAction: string): Pro
     const belief = state.minds?.[id]?.about?.find((b) => b.target === "char_player")?.held_false;
     const afraid = fearOf(state, id) >= AFRAID;
     const ctx = [
+      worldLaws(state.world_bible),
       `CHARACTER: ${c.name}${c.pronouns ? ` (${c.pronouns})` : ""}, age ${c.age ?? "?"}.`,
       c.core_traits?.length ? `Nature: ${(Array.isArray(c.core_traits) ? c.core_traits.join(", ") : c.core_traits)}.` : "",
       preferenceNote(state,perceptibleAction,id),

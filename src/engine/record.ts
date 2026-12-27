@@ -25,6 +25,8 @@
  * one account nobody may contradict, and the character's own memories of those turns are rehearsed
  * back to full, the way being made to go over something again actually works.
  */
+import { witnessed, heard } from "./conversation";
+import { contextHistory } from "./context";
 import type { SaveState, EpisodicMemory } from "./types";
 import { clipText, collapseSpaces } from "./text";
 import { turnRead, type ActionRead } from "./actionread";
@@ -66,7 +68,8 @@ export function recordRecall(state: SaveState, _action: string, presentIds: read
 
   const cutoff = turn - Math.max(1, inProse);
   const named = (s: string) => people.some((p) => new RegExp(`\\b${p.first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(s));
-  const rows = (state.history ?? [])
+  const rows = contextHistory(state)
+    .filter(h=>h.action_mode!=="think" && h.action_mode!=="story" && !h.faults?.refused && witnessed(h,people.map(p=>p.id)) && (!h.player_action || heard(h)===h.player_action))
     .filter((h) => h && h.turn > 0 && h.turn < cutoff && h.turn >= turn - REACH)
     .map((h) => ({ turn: h.turn, when: String(h.time_label ?? `turn ${h.turn}`), what: String(h.summary ?? "").trim() }))
     .filter((r) => r.what && !["the opening", "the opening."].includes(r.what.toLowerCase()) && named(r.what))

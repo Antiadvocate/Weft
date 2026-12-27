@@ -261,12 +261,14 @@ export function applyUnexplained(
   // what was missing: the witnesses' memories recorded a safe arriving, not a man making one.
   const byName = new Map<string, string>();
   for (const [id, c] of Object.entries(state.characters)) {
-    if (id !== "char_player") byName.set(String(c.name ?? "").toLowerCase(), id);
+    if (id !== "char_player") { byName.set(String(c.name ?? "").toLowerCase(), id); byName.set(id.toLowerCase(),id); }
   }
-  const ids = (un?.witnesses ?? [])
+  const claimed=Array.isArray(un?.witnesses) ? un.witnesses : [];
+  const ids = claimed
     .map((w) => byName.get(String(w).toLowerCase().trim()))
     .filter(Boolean) as string[];
-  for (const id of ids.length ? ids : (state.world.present ?? [])) {
+  for (const id of state.world.present ?? []) {
+    if (claimed.length && !ids.includes(id)) continue;
     const mem = state.memory[id];
     if (!mem) continue;
     if (mem.episodic.some((m) => m.content === what)) continue;
@@ -323,6 +325,13 @@ export function witnessedDirective(state: SaveState): string {
   const w = state.power_witnessed;
   const tier = w?.tier;
   if (!tier || tier === "mortal") return "";
+  if (Array.isArray(state.world?.present)) {
+    const lines=state.world.present.flatMap(id=>{
+      const trace=state.memory?.[id]?.episodic?.find(m=>m.source==="witnessed" && m.turn===w.turn && m.emotional_charge==="shaken");
+      return trace ? [state.characters[id]?.name+" personally saw "+trace.content] : [];
+    });
+    return lines.length ? "Only the named witnesses know this firsthand. Let each remember the risk in their own way.\n"+lines.join("\n") : "";
+  }
   const seen = TIER_SEEN[tier] ?? TIER_SEEN.mythic;
   const since = w!.turn;
   const ago = Math.max(0, (state.world?.current_turn ?? since) - since);

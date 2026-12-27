@@ -1,3 +1,4 @@
+import { worldLaws } from "./resolution";
 // src/engine/voiceforge.ts
 //
 // VOICE FORGE — a separate tail-sampled pass that overwrites each NPC's voice card.
@@ -40,7 +41,7 @@ export function worldBriefOf(bible: any): string {
     bible?.name ? `Setting: ${bible.name}` : "",
     bible?.era ? `Period: ${bible.era}` : "",
     bible?.technology_level ? `What exists in this world (nothing beyond this exists, so nobody can name it): ${bible.technology_level}` : "",
-    bible?.cultures_and_languages ? `Culture and speech: ${bible.cultures_and_languages}` : "",
+    worldLaws(bible),
     bible?.what_people_fear ? `What people here are afraid of, and so talk around: ${bible.what_people_fear}` : "",
     bible?.tone ? `Register of the story: ${bible.tone}` : "",
   ].filter(Boolean).join("\n");

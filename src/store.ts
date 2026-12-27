@@ -1,5 +1,6 @@
 /** IndexedDB save store. Plain JSON values; comfortably holds image data URLs. */
 import type { SaveState } from "./engine/types";
+import { enforceWorld } from "./engine/resolution";
 import { sanitize } from "./engine/state";
 
 const DB = "weft";
@@ -16,10 +17,14 @@ function open(): Promise<IDBDatabase> {
 
 function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> {
   return open().then((db) => new Promise<T>((res, rej) => {
-    const store = db.transaction(STORE, mode).objectStore(STORE);
-    const r = fn(store);
-    r.onsuccess = () => res(r.result as T);
-    r.onerror = () => rej(r.error);
+    // A successful request can still be rolled back when the transaction
+    // commits (for example, quota exhaustion). Keep the scene journal until then.
+    try {
+      const transaction = db.transaction(STORE, mode);
+      const r = fn(transaction.objectStore(STORE));
+      transaction.oncomplete = () => res(r.result as T);
+      transaction.onabort = () => rej(transaction.error ?? new Error("Save transaction aborted"));
+    } finally { db.close(); }
   }));
 }
 
@@ -43,6 +48,7 @@ function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest):
  * the DataCloneError that says it was needed.
  */
 export async function putSave(s: SaveState): Promise<void> {
+  enforceWorld(s);
   s.updated_at = new Date().toISOString();
   try {
     await tx("readwrite", (store) => store.put(s));
