@@ -1,3 +1,4 @@
+import { scenePlan } from "../src/engine/scenePlan";
 /* Smoke test: THE PLAYER SAID THEY WERE GOING, SO THEY GO.
  *
  * Rainier Valley, turns 51 to 54: "I get up and start heading home", "I take the laptop and go home",
@@ -62,7 +63,8 @@ check("a carried trip says when it was said", /On turn 52 the player said "takes
 check("the beat passes the prompt linter", lint(beat).length === 0, lint(beat));
 
 const turn = readFileSync("src/engine/turn.ts", "utf8");
-check("the turn uses the leaving beat ahead of ANSWER THE PLAYER", /const beatNote = trip\s*\? `[^`]*\$\{leavingBeat\(state, trip\)\}/.test(turn));
+const departure=scenePlan(s,{mode:"do",action:t51!.said,read:going(t51!.toName),trip:t51,speaking:true});
+check("travel outranks an ordinary answer", departure.kind==="travel" && departure.cue.includes(t51!.toName));
 check("a held departure is counted", /noteFire\(state, "held"/.test(turn));
 
 console.log(`\n${pass} passed, ${fail} failed`);

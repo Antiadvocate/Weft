@@ -54,7 +54,7 @@ check("nothing to say, nothing said", voicedFix(null) === "");
 
 const turn = readFileSync("src/engine/turn.ts", "utf8");
 // which lines the player never typed is the bookkeeper's call now (prose_check.player_lines)
-check("the turn cuts what the bookkeeper flags and quotes it back", /cutSentences\(prose, check\.player_lines\)/.test(turn) && /voicedFix\(state\.last_voiced\)/.test(turn));
+check("cuts invented speech and prevents repeating it as an example",turn.includes("cutSentences(prose, check.player_lines)") && turn.includes('state.last_voiced ? "Leave all new player speech to the player."'));
 check("and counts it", /noteFire\(state, "player_voice"/.test(turn) && /player_voice:/.test(readFileSync("src/engine/integrity.ts", "utf8")));
 
 console.log(`\n${pass} passed, ${fail} failed`);

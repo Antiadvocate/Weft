@@ -1,3 +1,5 @@
+import { scenePlan } from "../src/engine/scenePlan";
+import { EMPTY_READ } from "../src/engine/actionread";
 /* THE VELORA SAVE: TWO PEOPLE WHO NEVER ANSWERED.
  *
  * The player told Veth and Sera he was a human from Earth, undressed to show them, and said he
@@ -37,9 +39,12 @@ function check(name: string, c: boolean, extra?: unknown) {
   check("thoughts are taken out of what the room perceives", perceptibleInput(`"Hi." *they hate me*`) === `"Hi."`);
 
   const src = readFileSync(new URL("../src/engine/turn.ts", import.meta.url), "utf8");
-  check("only the quiet beats give way", /quietBeat = !beat \|\| beat\.kind === "none" \|\| beat\.kind === "reminder"/.test(src));
+  const room={world:{present:[]},characters:{},history:[],model_settings:{}} as unknown as SaveState;
+  const exchange=scenePlan(room,{mode:"do",action:line,read:{...EMPTY_READ,said:[line]},speaking:true,beat:{kind:"reminder",ref:"elsewhere"}});
+  check("a reminder gives way to a direct question",exchange.kind==="exchange" && !exchange.cue.includes("elsewhere"));
   check("the echo rule no longer asks for the action to be imagined away", !/never happened and read the line again/.test(src));
-  check("the lead's errand waits on the answer", /Answering what the player just said or did comes first/.test(src));
+  const errand=scenePlan(room,{mode:"say",action:line,read:EMPTY_READ,speaking:true,directed:true,beat:{kind:"agent",ref:"May",goal:"fetch neighbours"}});
+  check("the lead's errand waits on the answer",errand.kind==="exchange" && !errand.cue.includes("fetch neighbours"));
 }
 
 /* ── 2. the player's own subject is never used up ── */

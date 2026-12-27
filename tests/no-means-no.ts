@@ -1,3 +1,4 @@
+import { scenePlan } from "../src/engine/scenePlan";
 /* Smoke test: THE PERSON WHO WON'T LEAVE.
  *
  * Rainier Valley, chapter two, the fifth story to end the same way. A coworker the player had told to
@@ -158,7 +159,8 @@ function world(tone = "Slice of life", forbidden: string[] = ["Sudden relationsh
   s.world.current_turn = 11;
   check("or until the player raises it again, as the read says", droppedNote(s, { ...EMPTY_READ, reopens_subject: true }) === "" && !(s.world as any).dropped);
   const turn = readFileSync("src/engine/turn.ts", "utf8");
-  check("the turn uses it ahead of ANSWER THE PLAYER", /: dropLine\s*\? `[^`]*\$\{dropItBeat\(dropLine\)\}/.test(turn) && /droppedNote\(state\)/.test(turn) && /dropItLine\(turnRead\(state\)\)/.test(turn));
+  const choice=scenePlan(s,{mode:"do",action:line,read:{...EMPTY_READ,drop_subject:line},drop:line,speaking:true});
+  check("a closed subject outranks a request for an answer", choice.kind==="closed" && turn.includes("droppedNote(state)") && turn.includes("dropItLine(shape)"));
 }
 
 // ── 6. an instruction about the story ──

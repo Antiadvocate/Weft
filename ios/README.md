@@ -6,6 +6,10 @@ Install the experimental Weft.ipa using iLoader and your own Apple signing accou
 2. Open the iPhone app. Set your model key and choose Library → Import a chronicle. Check the selected models in Tuning.
 3. Submit a turn in Play. Allow notifications when prompted. Once the turn starts, switch to another app. Leave Weft in the app switcher. The alert contains no story text.
 
+## Beta 7
+
+The iPhone and web builds use the same [scene planner](../docs/narration.md). A direct question focuses on the person you addressed. The narrator receives the outcome of resolved attempts and the current God mode setting. Existing saves work without a conversion.
+
 ## God mode
 
 In Do, include the effect you want along with the gesture, or use a gesture whose effect the story has already established. Say remains speech and Think stays private. Weft checks declared results before saving and can ask for a corrected scene once, which adds time and model cost. If the correction also fails, replay the action. You can keep your current save. Previously recorded scenes stay as written.

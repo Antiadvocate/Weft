@@ -80,7 +80,7 @@ const titles = (st: SaveState) => threadsThatReach(st).map((t) => t.title);
   const src = readFileSync(new URL("../src/engine/turn.ts", import.meta.url), "utf8");
   const plain = readFileSync(new URL("../src/engine/plain.ts", import.meta.url), "utf8");
   check("the plain narrator's player card carries it", /function playerCard[\s\S]{0,1200}selfStatedLine\(state\)/.test(plain));
-  check("the directed turn carries it", (src.match(/\$\{ownNote\}/g) ?? []).length === 2);
+  check("directed turns use that same player card", src.includes("const narratorMsgs=plainNarratorMessages(") && plain.includes("playerCard(state)") && plain.includes('narrator_style==="directed"'));
   check("the pressure picker only sees threads that reach the scene", /threads: reaching,[^\n]*\n[^\n]*instability/.test(src) && /threads: reaching, clocks/.test(src));
 }
 

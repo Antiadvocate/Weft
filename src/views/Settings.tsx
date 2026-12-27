@@ -222,7 +222,7 @@ function LocalAI({ onPreset, onRestore, presetApplied }: { onPreset: () => void;
         Reversible. <b>Undo</b> puts back exactly what these settings were before you tapped Tune; <b>Restore defaults</b> returns the same eight fields to the engine's own values, which is the one that helps if you tuned a save in an earlier session and want out. Either way, only these fields move — models, keys, and everything else are left alone. Then Save.
       </div>
       <div className="text-[11px] italic mt-1.5" style={{ color: "var(--text-lo)" }}>
-        Sets lean prompts, chat-log context, a slower re-anchor and a tight digest — about 18k tokens a turn instead of 27k. This is a SPEED setting, not a fitting one: a 64k window holds a full turn either way, but every token you cut is prompt the model doesn't ingest before it writes, and KV cache it doesn't hold. If your machine is fast enough, unwind it in this order and keep what reads better — token budget to 0 first, then lean mode off. Chat-log context and the slow re-anchor cost nothing; leave those on. Review the sections below, then Save.
+        Uses shorter bookkeeping instructions, limits recent history and sends separate messages in directed play. The actual request size depends on the world and the people present.
       </div>
     </div>
   );
@@ -912,12 +912,6 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
         setDraft((d) => ({ ...d, ...(prePreset ?? LOCAL_PRESET_DEFAULTS) }));
         setPrePreset(null);
       }} onPreset={() => {
-        // THE SHAPE OF A TURN THAT FITS IN 64k. The narrator prompt is a compiled state document,
-        // not a transcript — measured at 26.5k tokens on a long save, of which the rules contract
-        // alone is 14.5k and replayed history is 8%. Lean prompts halve the contract; chat-log mode
-        // makes the prefix append-only so a local server can reuse its KV cache instead of
-        // reprocessing 20k tokens every turn; a slow re-anchor keeps that reuse across many turns.
-        // Nothing here drops state — it drops PHRASING of state.
         setDraft((d) => {
           // Snapshot ONLY the fields the preset moves, so undo cannot quietly revert an unrelated
           // edit the player made in the same visit to this screen.
@@ -991,9 +985,9 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
         <div className="font-mono text-[10px] uppercase tracking-widest mb-1" style={{ color: "var(--text-lo)" }}>Context engine</div>
         <Toggle on={draft.context_mode === "chatlog"} onFlip={() => setDraft((d) => ({ ...d, context_mode: d.context_mode === "chatlog" ? "digest" : "chatlog" }))}
           title="Chat-log context for directed narration"
-          desc="The directed narrator can reuse an earlier world snapshot and append recent exchanges for prompt caching. Turn this off to rebuild the digest each turn. Plain narration always uses its own story history." />
+          desc="In directed mode, send recent exchanges as separate messages. With this off, the same scene history travels as one block. The current location and cast refresh every turn." />
         {draft.context_mode === "chatlog" && (
-          <TextField label="Re-anchor cadence (turns between full state snapshots)" value={String(draft.iframe_cadence ?? 6)} onChange={(v) => setDraft((d) => ({ ...d, iframe_cadence: Math.max(2, Number(v) || 6) }))} mono />
+          <TextField label="Maximum recent exchanges in chat-log context" value={String(draft.iframe_cadence ?? 6)} onChange={(v) => setDraft((d) => ({ ...d, iframe_cadence: Math.max(2, Number(v) || 6) }))} mono />
         )}
         <Toggle on={draft.paging !== false} onFlip={() => setDraft((d) => ({ ...d, paging: d.paging === false ? true : false }))}
           title="Page out cold characters"
@@ -1006,7 +1000,7 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
           desc="After each turn, tags the dialogue by part of speech and records how much of it is coming out of how few sentence shapes — which shows whether the cast is starting to sound alike, whatever words they use. Zero tokens, no model call, and it never reaches the narrator: it only measures. Read it in the Chronicle. The engine's other dialogue checks only fire on specific patterns and can stay silent while the dialogue keeps getting more uniform; this number shows that trend. Costs one ~1MB tagger download per session, the first turn it measures." />
         <Toggle on={!!draft.verbalized_sampling} onFlip={() => setDraft((d) => ({ ...d, verbalized_sampling: !d.verbalized_sampling }))}
           title="Verbalized sampling (dialogue)"
-          desc="One extra small call per turn, on the bookkeeper model. Before the narrator writes, it asks for five possible next lines per speaker WITH the model's own probability on each, and keeps only the ones it rated unlikely — then hands those to the narrator as options. This pushes the model past its first idea. It is the one setting here that targets the cause of every character sounding the same instead of catching it afterwards. It is off by default only because of the extra call." />
+          desc="For an ordinary exchange, ask the bookkeeper model for possible lines before the narrator writes. This can add time and cost." />
         <div className="mt-3 pt-3" style={{ borderTop: "1px solid var(--line)" }}>
           <div className="font-mono text-[10px] uppercase tracking-widest mb-1" style={{ color: "var(--text-lo)" }}>Prose sampling</div>
           <div className="flex items-center justify-between mb-1">
@@ -1044,7 +1038,7 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
           desc="For deepseek/* models, try DeepSeek's own provider first: its cache-hit rate (~0.8% of input price) is the cheapest long-context input on the platform. Unhealthy first-party falls back to the provider pool automatically. Note: your prompts go to DeepSeek's servers." />
         <Toggle on={(draft.narrator_style ?? "plain") === "directed"} onFlip={() => setDraft((d) => ({ ...d, narrator_style: (d.narrator_style ?? "plain") === "directed" ? "plain" : "directed" }))}
           title="Directed narrator"
-          desc="Off (the default): the narrator gets the whole story, the world and the people in the scene, and decides for itself what they do. On: the older narrator, which also gets a long list of rules and turn-by-turn directions about what should happen."
+          desc="Both modes use the same scene rules. Directed play adds an optional character intent pass and a story prompt when the scene has room for one. Plain play uses established character motives."
         />
         <Toggle on={!!draft.narrator_reasoning} onFlip={() => setDraft((d) => ({ ...d, narrator_reasoning: !d.narrator_reasoning }))}
           title="Narrator thinking (reasoning)"
@@ -1055,14 +1049,14 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
         <button className="w-full flex items-center justify-between py-2" onClick={() => setDraft((d) => ({ ...d, lean_mode: !d.lean_mode }))}>
           <span className="text-left">
             <span className="block text-[14px]">Lean mode</span>
-            <span className="block text-[11px]" style={{ color: "var(--text-lo)" }}>Compressed instructions + only present/tracked cast in context. ~Half the input tokens, slightly less prose richness.</span>
+            <span className="block text-[11px]" style={{ color: "var(--text-lo)" }}>Use the shorter bookkeeping instructions. All narration already uses the compact scene rules.</span>
           </span>
           <span style={{ width: 42, height: 24, borderRadius: 999, background: draft.lean_mode ? "var(--accent)" : "var(--ink-3)", position: "relative", flexShrink: 0, transition: "background .2s" }}>
             <span style={{ position: "absolute", top: 2, left: draft.lean_mode ? 20 : 2, width: 20, height: 20, borderRadius: 999, background: "var(--ink-0)", transition: "left .2s" }} />
           </span>
         </button>
         <div className="mt-2">
-          <TextField label="Token budget per turn (0 = off; e.g. 4000 to cap context)" value={String(draft.token_budget ?? 0)} onChange={(v) => setDraft((d) => ({ ...d, token_budget: Number(v) || 0 }))} mono />
+          <TextField label="Context budget (0 = automatic, also limits recent prose)" value={String(draft.token_budget ?? 0)} onChange={(v) => setDraft((d) => ({ ...d, token_budget: Number(v) || 0 }))} mono />
           <div className="text-[11px] -mt-0.5" style={{ color: "var(--text-lo)" }}>
             When set, the per-turn context is trimmed toward this many input tokens — shedding offscreen detail, old memories, and rumors first, collapsing only the least-involved present characters as a last resort. People in your scene are never dropped.
           </div>

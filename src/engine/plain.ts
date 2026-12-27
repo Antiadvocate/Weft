@@ -1,38 +1,9 @@
 import { CONVERSATION_STYLE, replayHistory, subjects, writerHistory } from "./conversation";
-/**
- * THE PLAIN NARRATOR.
- *
- * The directed narrator on the Velora save was sent about 155,000 characters for one line of player
- * input: 69,400 of standing rules, 52,500 of snapshot, 33,800 of per-turn direction. The story
- * itself, as prose, was about 6,000 of that, and only the last three turns. Everything else was
- * correction: a rule for each failure anybody had seen, and each rule pulling on the others. The
- * model spent the turn satisfying rules, so Sera wiped a bar in somebody's kitchen, a grid dispute
- * was forced into a day off, and everybody spoke in one-line fragments because a rule capped the
- * people the player wasn't facing at "one line each".
- *
- * This mode sends the story and the people and trusts the model with them. The model gets:
- *   - a short system prompt, written the way you'd brief a novelist;
- *   - the world, its hard limits and its established facts;
- *   - the whole story so far, as prose, with only the oldest turns shortened to their summaries;
- *   - where the scene is, whose place it is, when, and who is there;
- *   - each person present as a whole person: background, voice, how they come apart under stress,
- *     what they want, what they remember, how they feel about the player, and how open or
- *     clenched they are right now;
- *   - the player's input.
- *
- * Nothing in it tells the model what should happen this turn. The world still moves: the engine
- * still runs clocks, offstage events, relationships and memory after each turn, and whatever that
- * produces reaches the narrator here as a fact about the world, never as an order.
- *
- * RELAXATION AND CLENCHING. Every character carries `psyche.relaxation`, from -10 (clenched) to +10
- * (open), with a resting point it drifts back to. The directed narrator turned that number into
- * orders: "take the worst reading", "answer briefly", "at most one line". Here it's a description of
- * where the person is right now, next to their own card's account of what they do when threatened
- * and what settles them. An open person's attention is wide: they take in what's actually in front
- * of them and respond to it freshly. A clenched person's attention narrows onto the threat and their
- * old habits run them. Both come from the person and the moment, and both can change within a scene.
- */
-import { words } from "./text";
+/** One narrator contract for plain and directed play. The scene planner picks
+ * the immediate job. Chat history is a transport choice, never a second policy. */
+import type {scenePlan} from "./scenePlan";
+import { buildChatlogMessages } from "../llm";
+import { clipText, words } from "./text";
 import { POWER_RULE, POWER_SCENE } from "./power";
 import { fearOf } from "./fear";
 import { liveChapters } from "./chapters";
@@ -45,52 +16,17 @@ import { populationOf } from "./population";
 import { SCENE_FOOTER_INSTRUCTION, voiceCardsOn } from "./prompts";
 import { selfStatedLine } from "./own";
 
-/** How much of the story goes in as full prose before older turns are shortened to summaries.
- *
- * This was 40,000, which on a typical save is every turn. That made the narrator's own earlier
- * dialogue the largest example of speech in the request, and the model copies examples far more
- * faithfully than it follows rules: on the Rainier Valley save May said "you're a menace" four
- * times and "jazzboy" three, each one copied from an earlier turn, after a rule had banned the
- * word. The summaries carry what happened in plain bookkeeping language with no voice to copy,
- * so only the last few turns go in as prose. */
-const STORY_PROSE_BUDGET = 6_000;
-/** How many of the player's spoken lines go in as the reference for how people talk. */
-const PLAYER_LINES = 14;
-/** Memories per person present, picked by relevance to what the player just did. */
-const MEMORIES_PER_PERSON = 8;
+const STORY_PROSE_BUDGET = 4800;
+const PLAYER_LINES = 3;
+const MEMORIES_PER_PERSON = 4;
 
-export const PLAIN_NARRATOR_SYSTEM = `You're narrating an ongoing story that one player lives inside. The player tells you what their character does, and you write what happens next: what the other people do and say, and what the world does. Then you hand the story back to the player.
+export const PLAIN_NARRATOR_SYSTEM = `Continue this scene in present tense. Address the player as "you" and write other people in third person. The player’s line has already been said, so begin with the response without repeating it. Add no actions, words, decisions or inner thoughts for the player. In an action, only double quotes are spoken. Keep private thought, writing directions and unspoken intent outside everyone's knowledge. Leave the player's next decision to them.
 
-"You" in the story always means the player's character. Write in the second person and present tense, and never call the player's character by name or by a third-person pronoun in the narration. Everyone else is written in the third person.
+The story itself is the final word on past events when older notes disagree. Apply the current action and any resolved outcome first. Keep each fact with the person who saw it, heard it or learned it. Respect barriers, distance, the senses and what each person is wearing. Carry changes forward until something actually alters them.
 
-How to read what the player types. Text in "double quotes" is what their character says out loud. Text in *asterisks* is a private thought: nobody else can hear it or know it. Other text describes what the character does. They did exactly that and nothing more, so don't add words, actions, feelings or decisions for them. Start with the immediate result, keeping track of who can actually see or hear what happened. Sound can be muffled or lost through distance, closed doors, headphones or louder noises. If someone asks them something or the moment turns to them, stop there and let them answer.
+Character notes are private. When someone is clenched, their attention narrows to what feels unsafe. Let emotion change what they are willing to risk, say or finish. Give only what the player can perceive, without explaining the reasoning afterward.
 
-Everything you're given about the story is true, and your job is to keep it true. People remember what happened in front of them and what was said to them, and they carry it into what they do next. A place stays what it is: someone's home is their home, and a person visiting it behaves like a guest. Keep track of how much time actually passes. Don't invent facts about the player's character (a job incident, a document they signed, a mark on their body) beyond what's on their card and what has happened in the story. If something new needs to exist, let it come from something that's already there. The story itself is the final word on what already happened, even if an old note disagrees. If someone walked out in the last scene, leave them out until they actually return. The new action can change anything that was true a moment ago, within the rules that apply to the player.
-
-Before writing, decide privately what each person wants right now, what they believe and what they would rather keep to themselves. They can misunderstand something, change their mind or lose interest. Keep the viewpoint within what the player can perceive. Someone can decide to fetch help, walk out and come back with a neighbour without ever explaining the decision.
-
-Openness and clenching. Each person's description says how open or clenched they are right now. It's the most useful thing you know about them in this moment. When someone is open and relaxed, their attention is wide. They take in what's actually happening and respond to it freshly, they're curious, they can be surprised, they laugh easily, and they can hear something difficult without getting defensive. Being relaxed makes people talk more loosely and carelessly; it gives them no special insight. When someone is clenched, their attention narrows onto whatever feels threatening, and their oldest habits take over: the ones their description lists for when they're under pressure. They can misread, defend, withdraw or push. Most people are somewhere in between. It isn't fixed: being heard, being treated kindly and feeling safe loosen people, and being cornered, shamed or frightened tighten them, and that can happen partway through a scene. Let what happens between people move them, and let where they are decide how they meet what happens.
-
-How people talk. Give each person the vocabulary and habits of someone their age, in their place and occupation. A talkative person can ramble about something they love and still go quiet when frightened. Someone answering a simple question can just answer it, then get back to work.
-
-Strangers have little reason to confide in each other. A person may answer only the part they care about, keep their doubts private or simply point. Friends can talk in shorthand because of what they know about each other. When a risk matters to someone, they can take a precaution themselves. Let consequences happen if they come about.
-
-Use the player's lines as examples of everyday speech, while keeping each speaker's vocabulary, background and pace distinct. The length of the player's message tells you nothing about how much a character should say.
-
-Cut these from dialogue every time:
-- Comparisons nobody would actually say out loud ("you look like a painting left in the rain"). People use the stock phrases everyone uses: "you look nice", "that's wild".
-- Quotable lines, morals and closing lines that sum up the moment, and anything borrowed from poetry.
-- Reading people. Nobody tells someone what they carry, who they really are, or what they were feeling, unless they're fighting.
-- Lines made out of the card. What someone values, their traits and how they handle stress decide what they do. They don't say them ("I take care of you because you're here").
-- The player's words handed back ("Somatic," she repeats), and any nickname, insult or joke already used in the story ("you're a menace" twice).
-
-People begin the scene in the state on their card. Let what happens change it, even halfway through a sentence. Someone in immediate danger needs to cope with that danger before answering questions or finishing an errand. A person who came to ask for help might leave without asking. Let the cost of what they do, refuse or abandon show how much it mattered. Give them time to recover and leave their reasons unspoken unless they choose to confide.
-
-${CONVERSATION_STYLE}
-
-The world has its own facts and limits, including any exceptions stated below. Its people know only what their lives would have taught them. If the player's character names something that doesn't exist here, the people listening have never heard of it, so they ask what it is, guess wrong, or let it pass. The world has its own business going on (work, weather, other people, problems that were already underway), and it can touch the scene when it would, but it doesn't arrive just to create drama.
-
-Writing. Write plain, specific prose about what can be seen, heard and felt from where the player's character is. Use concrete detail, and don't philosophize, either in the narration or through somebody's mouth. Let the scene run until the player has a reason to respond, even if someone has said very little.`;
+${CONVERSATION_STYLE}`;
 
 /* ─────────────────────────────── helpers ─────────────────────────────── */
 
@@ -169,15 +105,16 @@ function memoryLines(state: SaveState, id: string, query: string): string {
   if (!mem) return "";
   const turn = state.world.current_turn;
   const out: string[] = [];
-  const episodes = retrieve(mem, query, turn, MEMORIES_PER_PERSON) as EpisodicMemory[];
+  const count=Math.max(1,Math.min(MEMORIES_PER_PERSON,state.model_settings.context_memories_k ?? MEMORIES_PER_PERSON));
+  const episodes = retrieve(mem, query, turn, count) as EpisodicMemory[];
   // in the order they happened, so a sequence reads as one
   episodes.sort((a, b) => (a.event_turn ?? a.turn ?? 0) - (b.event_turn ?? b.turn ?? 0));
   for (const m of episodes) out.push(`- ${m.when_label ? `${m.when_label}: ` : ""}${clean(m.content)}`);
-  const facts = (mem.facts ?? []).filter((f) => !f.superseded_by).slice(-6);
+  const facts = (mem.facts ?? []).filter((f) => !f.superseded_by).slice(-3);
   for (const f of facts) out.push(`- (takes as fact) ${clean(f.content)}`);
-  const beliefs = (mem.beliefs ?? []).slice(-4);
+  const beliefs = (mem.beliefs ?? []).slice(-2);
   for (const b of beliefs) out.push(`- (believes) ${clean((b as { content?: string }).content ?? b)}`);
-  return out.length ? `What ${state.characters[id]?.name} remembers:\n${out.join("\n")}` : "";
+  return out.length ? `What ${state.characters[id]?.name} remembers:\n${Array.from(new Set(out)).map(x=>clipText(x,260)).join("\n")}` : "";
 }
 
 function stateNow(state: SaveState, id: string, fear=0): string {
@@ -203,7 +140,7 @@ function stateNow(state: SaveState, id: string, fear=0): string {
   return bits.join(" ");
 }
 
-function personCard(state: SaveState, id: string, query: string, topic: string): string {
+function personCard(state: SaveState, id: string, query: string, topic: string, background=false): string {
   const c = state.characters[id];
   if (!c) return "";
   const playerName = state.characters.char_player?.name ?? "the player's character";
@@ -218,10 +155,11 @@ function personCard(state: SaveState, id: string, query: string, topic: string):
   const plan=state.world.plans?.[id];
   const privateAim=want || clean(plan?.goal);
   const doubt=clean(plan?.suspicion);
+  if(background) return [c.name, stateNow(state,id,fear),fear>=30 ? "afraid of "+playerName : ""].filter(Boolean).join(" · ");
   const parts = [
     `### ${c.name} (${c.pronouns || "they/them"}, ${c.age ?? "age unknown"})`,
     clean(c.appearance_now) ? `Looks: ${clean(c.appearance_facts)} Right now: ${clean(c.appearance_now)}` : clean(c.appearance_facts) ? `Looks: ${clean(c.appearance_facts)}` : "",
-    clean(c.background) ? `Background: ${clean(c.background)}` : "",
+    clean(c.background) ? `Background: ${clipText(clean(c.background),400)}` : "",
     list("What they're like", c.core_traits),
     list("What matters to them", c.values),
     list("Their ordinary life", available.texture), list("Their skills", available.skills),
@@ -270,78 +208,96 @@ function worldBlock(state: SaveState): string {
     `## The world: ${clean(wb.name) || "(unnamed)"}`,
     field("Era", wb.era),
     field("Technology", wb.technology_level),
-    field("Magic", wb.magic_rules),
+    field(wb.god_mode ? "Ordinary magic rules (except the player)" : "Magic", wb.magic_rules),
     field("Peoples and languages", wb.cultures_and_languages),
     field("Land and climate", wb.climate_and_geography),
     field("Calendar and money", wb.calendar_and_currency),
     field("Politics", wb.political_situation),
     field("What people fear", wb.what_people_fear),
-    field("Never in this world", wb.forbidden),
-    field("Doesn't exist here", wb.absent),
+    field(wb.god_mode ? "Ordinary world restrictions (except declared effects)" : "Never in this world", wb.forbidden),
+    field(wb.god_mode ? "Absent unless the player introduces it" : "Doesn't exist here", wb.absent),
     pronounNote,
-    themes,
+    state.model_settings.narrator_style==="directed" ? themes : "",
     notMain,
     field("The player's standing direction for the story", wb.narrator_direction),
     field("Where the player wants the story to end up", wb.destination),
   ];
-  const canon = (state.world.canon ?? []).map(clean).filter(Boolean);
+  const canon = Array.from(new Set((state.world.canon ?? []).map(clean).filter(Boolean))).flatMap(f=>{
+    const record=state.world.canon_meta?.[f.toLowerCase()];
+    if(!record)return [f];
+    const witnesses=(record.witnesses??[]).filter(id=>state.world.present.includes(id) && id!=="char_player");
+    if(!witnesses.length)return [];
+    return [f+" (witnessed here by "+witnesses.map(id=>state.characters[id]?.name).filter(Boolean).join(", ")+")"];
+  });
   if (canon.length) parts.push(`Established facts:\n${canon.map((f) => `- ${f}`).join("\n")}`);
   return parts.filter(Boolean).join("\n");
 }
 
-function placesBlock(state: SaveState): string {
+function placesBlock(state: SaveState, query: string): string {
   const places = Object.values(state.world.places ?? {}).filter((p) => p.id !== "loc_offscene");
   if (!places.length) return "";
-  const lines = places.map((p) => `- ${p.name}${clean(p.identity) ? `: ${clean(p.identity)}` : ""}`);
+  const here=state.world.places[state.world.player_location];
+  const lines = places.filter(p=>p.id!==here?.id && (places.length<=10 || here?.site?.links?.includes(p.id) || query.toLowerCase().includes(p.name.toLowerCase()))).map((p) => `- ${p.name}${clean(p.identity) ? `: ${clean(p.identity)}` : ""}`);
+  if (!lines.length) return "";
   return `## Places in this world\n${lines.join("\n")}\nA new place is only added when the story really goes somewhere that isn't part of any of these.`;
 }
 
 /** The story so far: recent turns as full prose, older ones as their one-line summaries. */
-export function storyBlock(state: SaveState): string {
-  const hist = writerHistory(state).filter((h) => clean(h.narrator_prose) || clean(h.player_action));
+function storyWindow(state: SaveState, pairs?:{user:string;assistant:string}[]): string {
+  const hist = writerHistory(state,contextHistory(state).slice(-32)).filter((h) => clean(h.narrator_prose) || clean(h.player_action));
   const playerName = state.characters.char_player?.name ?? "the player";
   const full: string[] = [];
   let used = 0;
   let cut = hist.length;
-  for (let i = hist.length - 1; i >= 0; i--) {
+  const window=Math.min(10,Math.max(1,state.model_settings?.history_window ?? 5),pairs ? Math.max(2,state.model_settings.iframe_cadence || 6) : 10);
+  const budget=state.model_settings?.token_budget || 0;
+  const limit=budget>0 ? Math.min(STORY_PROSE_BUDGET,Math.max(800,budget)) : STORY_PROSE_BUDGET;
+  for (let i = hist.length - 1; i >= Math.max(0,hist.length-window); i--) {
     const h = hist[i];
+    if(h.physical?.place && h.physical.place!==state.world.player_location)break;
     const act = clean(h.player_action);
-    const chunk = `${h.time_label ? `[${h.time_label}] ` : ""}${act ? `${playerName}: ${act}\n\n` : ""}${String(h.narrator_prose).trim()}`;
-    if (used + chunk.length > STORY_PROSE_BUDGET && full.length) break;
-    full.unshift(chunk);
+    const excerpt=clipText(h.narrator_prose || "",limit);
+    const chunk = `${h.time_label ? `[${h.time_label}] ` : ""}${act ? `${playerName}: ${act}\n\n` : ""}${excerpt}`;
+    if (used + chunk.length > limit && used) break;
+    if (pairs && h.narrator_prose) pairs.unshift({user:act || "(continue)",assistant:excerpt});
+    else full.unshift(chunk);
     used += chunk.length;
     cut = i;
   }
-  const older = hist.slice(0, cut).map((h) => `- ${h.time_label ? `${h.time_label}: ` : ""}${clean(h.summary) || clean(h.player_action)}`);
+  const past=hist.slice(0,cut);
+  const older = (past.length>18 ? [...past.slice(0,2),...past.slice(-16)] : past)
+    .map(h=>clipText(`- ${h.time_label ? h.time_label+": " : ""}${clean(h.summary) || clean(h.player_action)}`,210));
   const chapters = liveChapters(state).filter((c) => (c.to_turn ?? 0) < (hist[cut]?.turn ?? Infinity));
   const parts: string[] = ["## The story so far"];
-  if (chapters.length) parts.push(chapters.map((c) => `${c.title}: ${clean(c.summary)}`).join("\n"));
+  if (chapters.length) parts.push(chapters.slice(-3).map((c) => `${c.title}: ${clipText(clean(c.summary),360)}`).join("\n"));
   if (older.length) parts.push(`Earlier, in short:\n${older.join("\n")}`);
   if (full.length) parts.push(full.join("\n\n---\n\n"));
-  else parts.push("(The story begins now.)");
+  else if (!hist.length) parts.push("(The story begins now.)");
   return parts.join("\n\n");
 }
 
-function sceneBlock(state: SaveState): string {
+export function storyBlock(state:SaveState):string { return storyWindow(state); }
+
+function sceneBlock(state: SaveState, query:string, personal:boolean): string {
   const w = state.world;
   const place = w.places?.[w.player_location];
   const playerName = state.characters.char_player?.name ?? "the player's character";
   const present = (w.present ?? []).filter((id) => id !== "char_player" && state.characters[id]);
   const pop = populationOf(place);
   const others = Object.entries(state.characters)
-    .filter(([id, c]) => id !== "char_player" && c.status !== "dead" && c.status !== "departed" && !present.includes(id) && c.location)
+    .filter(([id, c]) => id !== "char_player" && c.status !== "dead" && c.status !== "departed" && !present.includes(id) && c.location && query.toLowerCase().includes(c.name.toLowerCase()))
     .map(([, c]) => `${c.name} (${c.location === "loc_offscene" ? "somewhere else" : w.places?.[c.location!]?.name ?? "somewhere else"})`);
   const threads = (w.threads ?? []).filter((t) => t.status === "active");
   const parts = [
     `## Now`,
     `${clean(w.current_time)}${clean(w.weather) ? `, ${clean(w.weather)}` : ""}.`,
     place ? `Where: ${place.name}.${clean(place.identity) ? ` ${clean(place.identity)}` : ""}${clean(place.description_facts) ? ` ${clean(place.description_facts)}` : ""}` : "",
-    pop ? `Ordinarily around here: ${clean(pop.who)}. They're background people with no names or stories of their own.` : "",
+    pop && !personal ? `Ordinarily around here: ${clean(pop.who)}. They're background people with no names or stories of their own.` : "",
     present.length
       ? `Here with ${playerName}: ${present.map((id) => state.characters[id].name).join(", ")}. Nobody else is here unless you write them arriving.`
       : `${playerName} is alone here.`,
     others.length ? `Not here (they can't see or hear this scene): ${others.join(", ")}.` : "",
-    threads.length ? `Things going on in the world:\n${threads.map((t) => `- ${clean(t.title)}`).join("\n")}` : "",
+    !personal && threads.length ? `Things going on in the world:\n${threads.slice(-4).map((t) => `- ${clean(t.title)}`).join("\n")}` : "",
   ];
   return parts.filter(Boolean).join("\n");
 }
@@ -349,7 +305,7 @@ function sceneBlock(state: SaveState): string {
 /** Pull what the player's character said out loud, in their own words, from recent turns. */
 export function playerSpokenLines(state: SaveState, max = PLAYER_LINES): string[] {
   const out: string[] = [];
-  const hist = replayHistory(state);
+  const hist = replayHistory(state,contextHistory(state).slice(-32));
   for (let i = hist.length - 1; i >= 0 && out.length < max; i--) {
     const said = [...String(hist[i].player_action ?? "").matchAll(/["\u201c]([^"\u201c\u201d]{2,400})["\u201d]/g)].map((m) => clean(m[1])).filter(Boolean);
     for (let j = said.length - 1; j >= 0 && out.length < max; j--) out.unshift(said[j]);
@@ -357,41 +313,32 @@ export function playerSpokenLines(state: SaveState, max = PLAYER_LINES): string[
   return out;
 }
 
-/** Real speech, as the thing the dialogue is matched against. A model imitates an example far more
- *  reliably than it obeys a description, and the player's lines are the only speech in the request
- *  that no model wrote. */
-function speechReference(state: SaveState): string {
-  const lines = playerSpokenLines(state);
-  if (lines.length < 2) return "";
-  const name = state.characters.char_player?.name ?? "The player's character";
-  return `## How people talk in this story
-These are things ${name} actually said, typed by a real person. This is what speech sounds like here: loose, unpolished, half-finished, nothing quotable.
-${lines.map((l) => `- "${l}"`).join("\n")}
-Use the informality that fits this relationship, letting each person choose their own words and how much to say.`;
-}
-
-/** The whole narrator request in plain mode. */
-export function plainNarratorMessages(state: SaveState, action: string, mode: ActionMode, worldNow: string[] = [], lifeNow = "", record = "", conversation = ""): any[] {
+/** Assemble the shared narrator request in the selected history format. */
+export function plainNarratorMessages(state: SaveState, action: string, mode: ActionMode, worldNow: string[] = [], lifeNow = "", record = "", conversation = "", plan?: ReturnType<typeof scenePlan>): any[] {
   const present = (state.world.present ?? []).filter((id) => id !== "char_player" && state.characters[id]);
   const query = `${action} ${writerHistory(state,contextHistory(state).slice(-1))[0]?.narrator_prose ?? ""}`.slice(0, 2000);
   const stable = [
     worldBlock(state),
-    placesBlock(state),
+    placesBlock(state,query),
     `## The player's character\n${playerCard(state)}`,
   ].filter(Boolean).join("\n\n");
   const people = present.length
-    ? `## The people here\n${present.map((id) => personCard(state, id, query, action)).join("\n\n")}`
+    ? `## The people here\n${present.map((id) => personCard(state,id,query,action,!!plan?.listener && plan.listener!==id)).join("\n\n")}`
     : "";
-  const input = mode === "think"
-    ? `## What the player does now\nThis is a private moment inside the player's character. Nobody else can perceive it:\n${action}`
-    : `## What the player does now\n${action}`;
+  const input = `## What the player does now\n${action}`;
   const happening = worldNow.length ? `## In the world this turn\n${worldNow.map((l) => `- ${l}`).join("\n")}` : "";
   // Near the end, beside the input: in the middle of the request a want reads as reference and
   // goes unwritten (see habitDirective).
   const life = lifeNow.trim() ? `## What the player has set going in these people's lives\n${lifeNow.trim()}` : "";
   // The record of a disputed night sits beside the input, where it is an instruction. See record.ts.
-  const effect = state.world_bible?.god_mode && (mode==="do" || mode==="story") ? POWER_SCENE : "";
-  const volatile = [storyBlock(state), sceneBlock(state), happening, people, life, speechReference(state), record.trim(), conversation, effect, input].filter(Boolean).join("\n\n")
-    + SCENE_FOOTER_INSTRUCTION;
-  return buildMessages(state.world_bible?.god_mode ? PLAIN_NARRATOR_SYSTEM+"\n\n"+POWER_RULE : PLAIN_NARRATOR_SYSTEM, stable, volatile, state.model_settings.narrator_model);
+  const active = state.world_bible?.god_mode && (mode==="do" || mode==="story");
+  const system = active ? PLAIN_NARRATOR_SYSTEM+"\n\n"+POWER_RULE : PLAIN_NARRATOR_SYSTEM;
+  const chat=state.model_settings.narrator_style==="directed" && state.model_settings.context_mode==="chatlog";
+  const pairs:{user:string;assistant:string}[]=[];
+  const history=storyWindow(state,chat ? pairs : undefined);
+  const volatile = [history, sceneBlock(state,query,plan?.kind==="exchange"), happening, people, life,
+    record.trim(), conversation, active && (!plan || plan.kind==="effect" || plan.kind==="danger") ? POWER_SCENE : "", input]
+    .filter(Boolean).join("\n\n") + SCENE_FOOTER_INSTRUCTION;
+  if(chat)return buildChatlogMessages(system,stable,pairs,volatile,state.model_settings.narrator_model);
+  return buildMessages(system, stable, volatile, state.model_settings.narrator_model);
 }

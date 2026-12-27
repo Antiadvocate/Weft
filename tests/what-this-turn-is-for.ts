@@ -1,3 +1,8 @@
+import { scenePlan } from "../src/engine/scenePlan";
+import { EMPTY_READ } from "../src/engine/actionread";
+import { newSave } from "../src/engine/state";
+import type { WorldBible } from "../src/engine/types";
+import { plainNarratorMessages } from "../src/engine/plain";
 /* Smoke test: THE ENGINE PICKED THE STORY'S SUBJECT AND THE NARRATOR NEVER SAW IT.
  *
  * A fresh save, twenty-two turns, and the player's report was "22 turns not a single fire". The
@@ -85,21 +90,21 @@ check("undeferred and deferred say the same thing minus the beat",
   inline.replace(beatDirective(palette, 9).split("\n").pop()!, "").replace(/ +/g, " ").trim() === deferred.replace(/ +/g, " ").trim(),
   { inline, deferred });
 
-// ---- and turn.ts actually places it last -------------------------------------------------------
-const src = readFileSync(new URL("../src/engine/turn.ts", import.meta.url), "utf8");
-check("turn.ts defers the beat out of the pressure block", /pressureDirective\(verdict,[^)]*standingTier, beat, true\)/.test(src));
-// The third "=== PLAYER ACTION" in the file is the bookkeeper's prompt, which records state and
-// writes no prose — the beat is a narrator instruction and has no business in it.
-const prompts = src.split("\n").filter((l) => l.includes("=== PLAYER ACTION") && l.includes("=== DIRECTION ==="));
-check("both prompt templates were found", prompts.length === 2, prompts.length);
-for (const [i, line] of prompts.entries()) {
-  check(`prompt ${i + 1}: the beat is in it`, line.includes("${beatNote}"), line.slice(0, 120));
-  check(`prompt ${i + 1}: nothing stands between the beat and the player's line`,
-    line.includes("${beatNote}\\n\\n=== PLAYER ACTION"), line.slice(0, 200));
-  const before = line.indexOf("${beatNote}");
-  check(`prompt ${i + 1}: the beat is not fifth of forty`, before > line.indexOf("${fullDirective}") || line.indexOf("${fullDirective}") < 0);
+// Exercise the final requests. All transports use one scene planner.
+const state=newSave("Scene",{name:"Port"} as WorldBible);
+state.model_settings.narrator_model="test";
+const action="I wait on the steps.";
+for(const style of ["plain","directed"] as const){
+  for(const transport of ["digest","chatlog"] as const){
+    state.model_settings.narrator_style=style;
+    state.model_settings.context_mode=transport;
+    const plan=scenePlan(state,{mode:"do",action,read:EMPTY_READ,beat:palette,forced:true,speaking:false});
+    const messages=plainNarratorMessages(state,action,"do",[],"","",plan.cue,plan);
+    const final=messages.at(-1).content;
+    check("the selected beat appears once beside the action",final.includes(FEET+"\n\n## What the player does now\n"+action) && final.split(FEET).length===2);
+    check("no second section of direction",!JSON.stringify(messages).includes("=== DIRECTION ==="));
+  }
 }
-check("beatNote is built from the same beat the turn selected", /const beatNote = [^;]*beatDirective\(beat,/.test(src));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
