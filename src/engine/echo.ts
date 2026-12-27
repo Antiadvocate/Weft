@@ -149,10 +149,10 @@ The player already knows what they said. A line that hands their words back to t
  * could start playing.
  *
  * Deliberately conservative: it removes only wrappers that are unambiguously scaffolding, and it
- * never touches the prose itself. If stripping would leave nothing, the original is returned —
- * showing the player a preamble is better than showing them an empty scene.
+ * never touches the prose itself. Callers with a retry path can accept an empty result.
+ * Other callers keep the original when very little prose survives.
  */
-export function stripScaffolding(raw: string): string {
+export function stripScaffolding(raw: string, allowEmpty = false): string {
   let t = String(raw ?? "");
   // tagged reasoning blocks, closed or left open
   t = t.replace(/<(thinking|thought|think|reasoning|scratchpad)>[\s\S]*?<\/\1>/gi, "");
@@ -167,7 +167,7 @@ export function stripScaffolding(raw: string): string {
   // and a trailing note about choices made
   t = t.replace(/\n+\s*(?:\(|\[)?(?:note|n\.b\.|i (?:kept|tried|aimed|left)|this (?:opening|scene) (?:sets|establishes|leaves))\b[\s\S]{0,400}$/i, "");
   const out = t.replace(/\n{3,}/g, "\n\n").trim();
-  return out.length >= 40 ? out : String(raw ?? "").trim();
+  return allowEmpty || out.length >= 40 ? out : String(raw ?? "").trim();
 }
 
 /**

@@ -6,6 +6,10 @@ Install the experimental Weft.ipa using iLoader and your own Apple signing accou
 2. Open the iPhone app. Set your model key and choose Library → Import a chronicle. Check the selected models in Tuning.
 3. Submit a turn in Play. Allow notifications when prompted. Once the turn starts, switch to another app. Leave Weft in the app switcher. The alert contains no story text.
 
+## Beta 8
+
+In Tuning → World → Opening scene, Generate uses your narrator settings and automatically retries once if the model returns no scene. A failed attempt leaves your world and any existing opening intact. Use Retry opening to try again without rebuilding your world.
+
 ## Beta 7
 
 The iPhone and web builds use the same [scene planner](../docs/narration.md). A direct question focuses on the person you addressed. The narrator receives the outcome of resolved attempts and the current God mode setting. Existing saves work without a conversion.

@@ -1,6 +1,7 @@
 /** OpenRouter client (browser). Streaming + JSON, fallback chain, usage accounting.
  *  The key is read from localStorage and sent directly to OpenRouter from the browser. */
 import { getApiKey, getLocalEndpoint, isLocalModel, localModelId, LOCAL_SAMPLER_DEFAULTS, LOCAL_MAX_OUTPUT_DEFAULT } from "./config";
+import type { ModelSettings } from "./engine/types";
 import { STOCK_BANS } from "./engine/stockphrases";
 import { currentPush, getRelay, startJob, streamJob, type RawUsage } from "./relay";
 
@@ -22,6 +23,15 @@ export interface LLMPrefs {
   proseTemp?: number;            // sampling temperature for PROSE calls only (bookkeeping stays cold)
   proseMinP?: number;            // relative probability floor, which is what makes a warm temperature safe
 }
+export function narratorPrefs(settings: ModelSettings): LLMPrefs {
+  return {
+    routeByPrice: !!settings.route_by_price,
+    narratorReasoning: !!settings.narrator_reasoning,
+    preferDeepSeek: settings.prefer_deepseek_provider !== false,
+    proseTemp: settings.prose_temperature,
+    proseMinP: settings.prose_min_p,
+  };
+}
 let prefs: LLMPrefs = {};
 export function setLLMPrefs(p: LLMPrefs): void { prefs = { ...p }; }
 
@@ -30,9 +40,9 @@ export function setLLMPrefs(p: LLMPrefs): void { prefs = { ...p }; }
  *  the platform by an order of magnitude); allow_fallbacks keeps the pool when it's unhealthy,
  *  and the sort governs that fallback pool — an explicit per-call sort (bookkeeper: throughput)
  *  beats the global price preference. */
-function providerParam(model: string, sortOverride?: "price" | "throughput" | "latency"): Record<string, unknown> {
-  const sort = sortOverride ?? (prefs.routeByPrice ? "price" : undefined);
-  const deep = !!prefs.preferDeepSeek && model.startsWith("deepseek/");
+function providerParam(model: string, sortOverride?: "price" | "throughput" | "latency", settings = prefs): Record<string, unknown> {
+  const sort = sortOverride ?? (settings.routeByPrice ? "price" : undefined);
+  const deep = !!settings.preferDeepSeek && model.startsWith("deepseek/");
   if (!sort && !deep) return {};
   return { provider: { ...(deep ? { order: ["DeepSeek"], allow_fallbacks: true } : {}), ...(sort ? { sort } : {}) } };
 }
@@ -202,9 +212,9 @@ const PROSE_TEMP_DEFAULT = 0.85;   // what every call used before this existed
 const PROSE_MIN_P_DEFAULT = 0;     // and no floor, which is why the default above cannot move on its own
 
 /** Sampler fields for a cloud PROSE call. Never applied to a JSON/bookkeeping call. */
-function proseSampler(): Record<string, number> {
-  const t = prefs.proseTemp ?? PROSE_TEMP_DEFAULT;
-  const mp = prefs.proseMinP ?? PROSE_MIN_P_DEFAULT;
+function proseSampler(settings = prefs): Record<string, number> {
+  const t = settings.proseTemp ?? PROSE_TEMP_DEFAULT;
+  const mp = settings.proseMinP ?? PROSE_MIN_P_DEFAULT;
   return { temperature: t, ...(mp > 0 ? { min_p: mp } : {}) };
 }
 
@@ -244,7 +254,10 @@ export function buildMessages(system: string, stable: string, volatile: string, 
 }
 
 export type JsonMode = boolean | { schema: object; name?: string };
-export interface CallOpts { providerSort?: "price" | "throughput" | "latency"; omitReasoning?: boolean; online?: boolean; searchQuery?: string;
+export interface CallOpts {
+  /** Non-streamed scene requests can run before any turn initializes global preferences. */
+  writer?: LLMPrefs;
+  providerSort?: "price" | "throughput" | "latency"; omitReasoning?: boolean; online?: boolean; searchQuery?: string;
   /** Abort the request in flight. A turn is two long calls back to back — the narrator, then the
    *  bookkeeper — and until now there was no way to stop either one. A typo, a wrong name, a scene
    *  going somewhere you did not mean: you watched it finish, then undid it. */
@@ -321,6 +334,38 @@ export function buildChatlogMessages(system: string, anchorDigest: string, pairs
  *  a cold cache on CPU-only inference is minutes. Forty-five seconds would abort every first turn. */
 export const LOCAL_TTFT_MS = 900_000;
 
+export class EmptyCompletion extends Error {
+  constructor(readonly truncated = false) { super("empty completion"); }
+}
+
+// Some providers put JSON in the reasoning field. Only structured calls can
+// recover it there. Private notes must never become the text of a scene.
+function completionText(data:any, json:JsonMode, local:boolean, scene:boolean):string {
+  const choice=data.choices?.[0];
+  const error=data.error ?? choice?.error;
+  if (error || choice?.finish_reason==="error")
+    throw new Error(String(error?.message || "Provider failed to complete the request").slice(0,300));
+  const msg=choice?.message ?? {};
+  const refusal = typeof msg.refusal==="string" ? msg.refusal.trim() : "";
+  if (choice?.finish_reason==="content_filter" || refusal)
+    throw new Error("model refusal: "+(refusal.slice(0,200) || "provider filtered the response"));
+  let text = typeof msg.content==="string" ? msg.content : "";
+  if (Array.isArray(msg.content)) {
+    text=msg.content.map((part:any)=>{
+      if (typeof part==="string") return part;
+      if (scene && part?.type && !["text","output_text"].includes(part.type)) return "";
+      return typeof part?.text==="string" ? part.text : "";
+    }).join("");
+  }
+  if (json && !text.trim() && typeof msg.reasoning==="string" && /[{[]/.test(msg.reasoning)) text=msg.reasoning;
+  if (scene) {
+    const visible=thinkFilter();
+    text=visible.push(text)+visible.flush();
+  } else if (local) text=stripThinking(text);
+  if (!text.trim()) throw new EmptyCompletion(choice?.finish_reason==="length");
+  return text;
+}
+
 async function onceLocal(messages: any[], tgt: Target, slug: string, json: JsonMode, maxTokens: number, opts?: CallOpts): Promise<LLMResult> {
   const ep = getLocalEndpoint();
   const msgs = ep?.no_think === true ? applyNoThink(messages) : messages;
@@ -337,16 +382,11 @@ async function onceLocal(messages: any[], tgt: Target, slug: string, json: JsonM
     method: "POST",
     signal: opts?.signal,
     headers: tgt.headers,
-    body: JSON.stringify({ model: tgt.model, messages: msgs, max_tokens: maxTokens, temperature: json ? 0.2 : 0.85, ...localSampler(), ...rf }),
+    body: JSON.stringify({ model: tgt.model, messages: msgs, max_tokens: opts?.writer ? localMaxTokens(maxTokens) : maxTokens, temperature: json ? 0.2 : 0.85, ...localSampler(), ...rf }),
   });
   if (!res.ok) throw new Error(`local model ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data: any = await res.json();
-  const msg = data.choices?.[0]?.message ?? {};
-  let text: string = typeof msg.content === "string" ? msg.content : "";
-  if (!text && Array.isArray(msg.content)) text = msg.content.map((p: any) => (typeof p === "string" ? p : p?.text ?? "")).join("");
-  if (!text && typeof msg.reasoning === "string" && /[{[]/.test(msg.reasoning)) text = msg.reasoning;
-  text = stripThinking(text);
-  if (!text.trim()) throw new Error("empty completion");
+  const text = completionText(data,json,true,!!opts?.writer);
   return {
     text,
     // A local call costs nothing, and saying 0 is different from saying "unknown" — the ledger
@@ -400,40 +440,20 @@ async function once(messages: any[], model: string, json: JsonMode, maxTokens: n
       ...(webPlugin ? { plugins: webPlugin } : {}),
       // A DIFF IS TRANSCRIPTION AND PROSE IS NOT. See proseSampler: bookkeeping stays cold and
       // unshaped, prose gets the temperature and the floor the save is configured with.
-      ...(json ? { temperature: 0.2 } : proseSampler()),
+      ...(json ? { temperature: 0.2 } : proseSampler(opts?.writer)),
       ...rf,
       // ROUTING: an explicit per-call sort (the bookkeeper routes for throughput) beats the
       // global price preference; first-party DeepSeek priority rides on top for deepseek models.
-      ...providerParam(model, opts?.providerSort),
-      // NO THINKING FOR BOOKKEEPING: structured-output calls carry reasoning disabled — a diff
-      // needs transcription, not deliberation; hidden thinking tokens are pure latency on
-      // reasoning-capable models. Dropped automatically if a provider rejects the parameter.
-      ...(json && !opts?.omitReasoning ? { reasoning: { enabled: false } } : {}),
+      ...providerParam(model, opts?.providerSort, opts?.writer),
+      // Structured transcription defaults to no reasoning. Non-streamed scenes
+      // use the same saved thinking setting as the regular narrator.
+      ...((json || (opts?.writer && !opts.writer.narratorReasoning)) && !opts?.omitReasoning ? { reasoning: { enabled: false } } : {}),
       usage: { include: true },
     }),
   });
   if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data: any = await res.json();
-  const msg = data.choices?.[0]?.message ?? {};
-  // CONTENT RECOVERY — the #1 silent bookkeeping death. Reasoning-tier models (and some
-  // providers under json_schema) return an empty `content` string and put the actual payload
-  // in `reasoning`, or hand back `content` as an array of parts rather than a string. Treating
-  // only string `content` as valid made every one of those turns a dead black hole: the sim
-  // call threw "empty completion", burned the (identical) fallback, and recorded nothing.
-  // Pull text from wherever it actually landed; for JSON calls, a reasoning field that contains
-  // a JSON object is a perfectly good source.
-  let text: string = typeof msg.content === "string" ? msg.content : "";
-  if (!text && Array.isArray(msg.content)) {
-    text = msg.content.map((p: any) => (typeof p === "string" ? p : p?.text ?? "")).join("");
-  }
-  if (!text && typeof msg.reasoning === "string" && /[{[]/.test(msg.reasoning)) {
-    text = msg.reasoning; // constrained JSON that leaked into the reasoning channel
-  }
-  if (!text && typeof msg.refusal === "string" && msg.refusal.trim()) {
-    // a real refusal is not an empty completion — surface it so fallback/repair can react
-    throw new Error(`model refusal: ${msg.refusal.slice(0, 200)}`);
-  }
-  if (!text) throw new Error("empty completion");
+  const text = completionText(data,json,false,!!opts?.writer);
   // RAN OUT OF ROOM, rather than finished. Only the streaming path reported this, so a non-streamed
   // JSON call that filled its budget looked identical to one that simply produced malformed output —
   // and the two need completely different handling. Truncated content is MISSING, not mangled: asking

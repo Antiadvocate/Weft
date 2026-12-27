@@ -3,7 +3,7 @@ import type { Site } from "../engine/types";
 import { repairPlan, logRepair } from "../engine/reconcile";
 import { instructionFromRead, type StoryInstruction } from "../engine/instruction";
 import { ios, runNative } from "../ios";
-import { narratorFallback } from "../llm";
+import { writeOpening } from "../engine/opening";
 /** The engine, in your browser. Mirrors the old server API exactly so the views
  *  are unchanged: every method returns the same shapes; streamTurn runs the turn
  *  loop locally with callbacks instead of Server-Sent Events. */
@@ -17,7 +17,7 @@ import { strikeFigures } from "../engine/aphorism";
 import { relevance, pruneEmptyMemories } from "../engine/memory";
 import { buildPreset, PRESET_LIST } from "../engine/presets";
 import { dischargeFiredClocks } from "../engine/pressure";
-import { BookkeepingError, MissingEffectError, runTurn, syncPresence, resolvePlace, pruneParseArtifacts, repairStatuses, repairStrandedCast, repairPlaceDescriptions, repairBibleLists, salvageProse } from "../engine/turn";
+import { BookkeepingError, MissingEffectError, runTurn, syncPresence, resolvePlace, pruneParseArtifacts, repairStatuses, repairStrandedCast, repairPlaceDescriptions, repairBibleLists } from "../engine/turn";
 import { runInterlude, embodyCharacter, condenseForNewChapter, appendBackground } from "../engine/continuity";
 import { runMontage } from "../engine/montage-run";
 import { preflightDirection } from "../engine/montage";
@@ -34,9 +34,8 @@ import { beautyOf, applyBeautyChange } from "../engine/desire";
 import { stampFor, describeStamp, type SaveStamp } from "../engine/version";
 import { completeSketch, pendingSketches, characterFromBrief, adoptProperNames } from "../engine/sketch";
 import { readAction, setRead, type ActionRead } from "../engine/actionread";
-import { storyOnly } from "../engine/prosecheck";
 import { completePlaceDescription, pendingPlaces } from "../engine/placedesc";
-import { FORGE_SYSTEM, OPENING_SYSTEM, NEWSEASON_SYSTEM, MEMORY_CONDENSE_SYSTEM, INTERVIEW_SYSTEM, ANALYST_SYSTEM, INSTITUTION_SYSTEM, PERSONA_SYSTEM, buildPortraitPrompt, buildScenePrompt, buildPortraitDiffusion, buildSceneDiffusion, visualSignature, sceneReferencePortraits, portraitBodyPlan, stablePrefix, volatileDigest } from "../engine/prompts";
+import { FORGE_SYSTEM, NEWSEASON_SYSTEM, MEMORY_CONDENSE_SYSTEM, INTERVIEW_SYSTEM, ANALYST_SYSTEM, INSTITUTION_SYSTEM, PERSONA_SYSTEM, buildPortraitPrompt, buildScenePrompt, buildPortraitDiffusion, buildSceneDiffusion, visualSignature, sceneReferencePortraits, portraitBodyPlan } from "../engine/prompts";
 import { generateLocalImage, shrinkDataUrl } from "./diffusion";
 import { getLocalImage, isLocalModel, localModelId } from "../config";
 import { formatTime, parseTime } from "../engine/time";
@@ -56,7 +55,6 @@ import { deleteThread, editThread } from "../engine/threads";
 import { buildMessages, complete, generateImage, safeJson, isCancel } from "../llm";
 import { getSave, putSave, commitCurrent, deleteSave as dbDelete, listSaves as dbList, putSideRow, getSideRow, deleteSideRow } from "../store";
 import { forgeCastVoices, refreshVoice, refreshStaleVoices } from "../engine/voiceforge";
-import { stripScaffolding } from "../engine/echo";
 import { retraitCast, retraitCharacter, type RetraitResult } from "../engine/traitforge";
 import { refreshDrives } from "../engine/driveforge";
 import { reconcileAge, summarizeAgeReport, ageClashes, summarizeAgeClashes } from "../engine/age";
@@ -210,27 +208,11 @@ export const api = {
   remove: async (id: string) => { await dbDelete(id); return { ok: true }; },
 
   /** Generate (or regenerate) the opening scene prose — the moment before turn 1. Stored as a kind:"opening" history entry. */
-  generateOpening: async (id: string): Promise<ClientSave> => {
+  generateOpening: async (id: string, onRetry?:()=>void): Promise<ClientSave> => {
     const s = await need(id);
-    const hint = (s.world.places[s.world.player_location]?.name ?? "") + ". " +
-      Object.values(s.characters).filter((c) => c.character_id !== "char_player" && s.world.present.includes(c.character_id)).map((c) => c.name).join(", ");
-    const msgs = buildMessages(OPENING_SYSTEM, stablePrefix(s), volatileDigest(s, "opening scene where the player arrives") + `\n\nWrite the opening scene now. Present: ${hint || "as the state dictates"}.`, s.model_settings.narrator_model);
-    const out = await complete(msgs, s.model_settings.narrator_model, narratorFallback(s.model_settings), false, 1200);
-    const entry: TurnHistoryEntry = {
-      // THE OPENING GOT THE WEAK CLEANER. `stripScaffolding` removes tagged blocks, markdown
-      // headers, and a leading "Okay, here's…" line; every other turn in the engine runs
-      // `salvageProse`, which is the whole apparatus built for models that plan in the open. The
-      // opening — the first page anyone reads, and the one turn a player cannot retry into
-      // existence — was the only prose in the app that never saw it. One save's turn 0 is 865
-      // words of a model talking to itself about word counts.
-      // ...and then the small model says where the scene itself starts and ends, which is the part
-      // of the cleanup that is a judgment rather than a tag. See engine/prosecheck.ts storyOnly.
-      narrator:{selected:s.model_settings.narrator_model,requested:out.requested ?? out.model,reported:out.reported},
-      turn: 0, kind: "opening", player_action: "", narrator_prose: await storyOnly(salvageProse(stripScaffolding(out.text)).prose, s.model_settings.simulator_model, s.model_settings.fallback_model),
-      summary: "The opening.", offscreen: [], time_label: s.world.current_time, weather: s.world.weather,
-    };
+    const entry = await writeOpening(s,onRetry);
     s.history = [entry, ...s.history.filter((h) => h.kind !== "opening")];
-    await putSave(s);
+    if (!await commitCurrent(s,"turn")) throw new Error("The story changed while the opening was being written. Reopen the latest save.");
     return clientView(s);
   },
 

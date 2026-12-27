@@ -8,7 +8,7 @@ import { absMinutes } from "./time";
 import { returningRole, placeReturning, logRepair } from "./reconcile";
 import { physicalRecord } from "./physical";
 import { sceneActor, immediateStakes, attestedRoles, sceneContract, recordingContract, enforceWorld, resolveTravel, resolveEvents, living, exactActor } from "./resolution";
-import { narratorFallback } from "../llm";
+import { narratorFallback, narratorPrefs } from "../llm";
 export { playerSaysAnswered, deixisNote } from "./conversation";
 import { playerSaysAnswered, deixisNote, sceneTransition, exchange, heard, preferenceNote, replayHistory } from "./conversation";
 /**
@@ -1994,13 +1994,7 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   const power = powerTurn(god, mode, storyAction, turnRead(state));
   const turn = state.world.current_turn;
   survey(state.world);
-  setLLMPrefs({
-    routeByPrice: !!state.model_settings.route_by_price,
-    narratorReasoning: !!state.model_settings.narrator_reasoning,              // undefined = off (the cheap default)
-    preferDeepSeek: state.model_settings.prefer_deepseek_provider !== false,   // undefined = on (the cheap default)
-    proseTemp: state.model_settings.prose_temperature,                         // undefined = 0.85, the old fixed value
-    proseMinP: state.model_settings.prose_min_p,                               // undefined = no floor
-  });
+  setLLMPrefs(narratorPrefs(state.model_settings));
   // ECO (cost governor): a transient posture, never a persisted setting — lean prompts and a
   // tightened context ceiling for this turn only.
   const eco = !!opts?.eco;

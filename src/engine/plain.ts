@@ -13,7 +13,7 @@ import { contextHistory } from "./context";
 import { detectWorldPronoun } from "./coerce";
 import { retrieve } from "./memory";
 import { populationOf } from "./population";
-import { SCENE_FOOTER_INSTRUCTION, voiceCardsOn } from "./prompts";
+import { OPENING_SYSTEM, SCENE_FOOTER_INSTRUCTION, voiceCardsOn } from "./prompts";
 import { selfStatedLine } from "./own";
 
 const STORY_PROSE_BUDGET = 4800;
@@ -311,6 +311,19 @@ export function playerSpokenLines(state: SaveState, max = PLAYER_LINES): string[
     for (let j = said.length - 1; j >= 0 && out.length < max; j--) out.unshift(said[j]);
   }
   return out;
+}
+
+/** Turn zero uses the same world, cast and location as play. There is no
+ * player action to answer, earlier draft to replay or turn footer to record. */
+export function openingMessages(state:SaveState, model:string) {
+  const present = state.world.present.filter(id=>id!=="char_player" && state.characters[id]);
+  const setting = [worldBlock(state), state.world_bible.tone, playerCard(state)].filter(Boolean);
+  const scene = [
+    sceneBlock(state,"",false),
+    ...present.map(id=>personCard(state,id,"","")),
+    "Keep motives private. Show what the player can perceive and leave their first action to them. Write just the opening scene.",
+  ];
+  return buildMessages(OPENING_SYSTEM,setting.join("\n\n"),scene.join("\n\n"),model);
 }
 
 /** Assemble the shared narrator request in the selected history format. */
