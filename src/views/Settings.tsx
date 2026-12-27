@@ -570,7 +570,8 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
   const [inspecting, setInspecting] = useState(false);
   const [worldErr, setWorldErr] = useState("");
   const [openingText, setOpeningText] = useState<string | null>(null);
-  const [openingBusy, setOpeningBusy] = useState(false);
+  const [openingBusy, setOpeningBusy] = useState("");
+  const [openingError, setOpeningError] = useState("");
   const [tab, setTab] = useState<Tab>("world");
   const [bibleSaved, setBibleSaved] = useState(false);
   const bibleOf = (wb: ClientSave["world_bible"]) => ({
@@ -817,23 +818,25 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
         <div className="font-mono text-[10px] uppercase tracking-widest mb-1" style={{ color: "var(--text-lo)" }}>Opening scene</div>
         <div className="text-[12px] mb-2" style={{ color: "var(--text-mid)" }}>The scene you start in, before turn 1. Generate one, edit it, or clear it.</div>
         <div className="flex gap-2">
-          <button className="btn btn-ghost flex-1" disabled={openingBusy} onClick={async () => {
-            setOpeningBusy(true);
-            try { const v = await api.generateOpening(save.id); setSave(v); const op = v.history.find((h: any) => h.kind === "opening"); setOpeningText(op?.narrator_prose ?? ""); }
-            catch (e: any) { alert(`Opening failed: ${e.message}`); }
-            finally { setOpeningBusy(false); }
-          }}>{openingBusy ? "writing…" : "Generate"}</button>
-          <button className="btn btn-ghost flex-1" onClick={() => {
+          <button className="btn btn-ghost flex-1" disabled={!!openingBusy} onClick={async () => {
+            setOpeningError(""); setOpeningBusy("Writing…");
+            try { const v = await api.generateOpening(save.id, () => setOpeningBusy("Retrying…")); setSave(v); const op = v.history.find((h: any) => h.kind === "opening"); setOpeningText(op?.narrator_prose ?? ""); }
+            catch (e: any) { setOpeningError(e.message || "Could not generate the opening."); }
+            finally { setOpeningBusy(""); }
+          }}>{openingBusy || (openingError ? "Retry opening" : "Generate")}</button>
+          <button className="btn btn-ghost flex-1" disabled={!!openingBusy} onClick={() => {
+            setOpeningError("");
             const op = save.history.find((h: any) => h.kind === "opening");
             setOpeningText(op?.narrator_prose ?? "");
           }}>Edit</button>
         </div>
-        {openingText !== null && (
+        {openingError && <div role="alert" className="text-sm mt-2">{openingError}</div>}
+        {!openingBusy && openingText !== null && (
           <div className="mt-2">
             <textarea className="field w-full" rows={6} value={openingText} onChange={(e) => setOpeningText(e.target.value)} style={{ fontSize: 13, lineHeight: 1.5 }} />
             <div className="flex gap-2 mt-2">
-              <button className="btn btn-accent flex-1" onClick={async () => { setSave(await api.setOpening(save.id, openingText)); setOpeningText(null); }}>Save opening</button>
-              <button className="btn btn-ghost" onClick={async () => { setSave(await api.setOpening(save.id, "")); setOpeningText(null); }}>Clear</button>
+              <button className="btn btn-accent flex-1" onClick={async () => { setSave(await api.setOpening(save.id, openingText)); setOpeningError(""); setOpeningText(null); }}>Save opening</button>
+              <button className="btn btn-ghost" onClick={async () => { setSave(await api.setOpening(save.id, "")); setOpeningError(""); setOpeningText(null); }}>Clear</button>
               <button className="btn btn-ghost" onClick={() => setOpeningText(null)}>Close</button>
             </div>
           </div>
