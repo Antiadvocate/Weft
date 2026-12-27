@@ -1,3 +1,4 @@
+import { preferenceNote } from "./conversation";
 // ── INTENT PASS ──────────────────────────────────────────────────────────────
 // The layer that separates TRUTH from TELLING. Before the narrator renders a turn,
 // each present NPC who has something at stake privately commits to what they are
@@ -346,6 +347,7 @@ export async function runIntentPass(state: SaveState, playerAction: string): Pro
     const ctx = [
       `CHARACTER: ${c.name}${c.pronouns ? ` (${c.pronouns})` : ""}, age ${c.age ?? "?"}.`,
       c.core_traits?.length ? `Nature: ${(Array.isArray(c.core_traits) ? c.core_traits.join(", ") : c.core_traits)}.` : "",
+      preferenceNote(state,perceptibleAction,id),
       c.voice?.agenda ? `Agenda (their subtext): ${c.voice.agenda}` : "",
       // The rule above turns on the blocker and the door, and this pass was never shown either of
       // them — the same shape as every other bug this engine has had: a pass told to act on state it

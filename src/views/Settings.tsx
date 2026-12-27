@@ -934,6 +934,8 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
         <ModelPicker label="Simulator — the bookkeeper" value={draft.simulator_model} onChange={setM("simulator_model")} />
         <ModelPicker label="Forge — world generation" value={draft.forge_model} onChange={setM("forge_model")} />
         <ModelPicker label="Fallback" value={draft.fallback_model} onChange={setM("fallback_model")} />
+        <Toggle on={!!draft.narrator_fallback} onFlip={()=>setDraft(d=>({...d,narrator_fallback:!d.narrator_fallback}))}
+          title="Allow a backup narrator" desc="If the narrator fails, allow the fallback model to write the scene. Leave this off to keep the selected narrator. Other jobs still have their own fallback." />
         <Toggle on={!!draft.prose_reviser} onFlip={() => setDraft((d) => ({ ...d, prose_reviser: !d.prose_reviser }))}
           title="Repair the narrator's tics"
           desc="The engine already catches the sentences where the narration states what somebody felt, knew or privately decided — and until now it only used that to keep the narrator from copying itself. Turn this on and each caught sentence is sent to the reviser to have that one phrase taken out, and what you read is the repaired copy. Never touches dialogue, never touches a clean turn, and the narrator's own words stay on the turn and stay what the bookkeeper reads." />
@@ -943,7 +945,7 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
             The one slot that wants a small model. Its prompt is a few hundred tokens — the flagged sentences and nothing else, no digest, no cast, no rules — so a <span style={{ fontFamily: "var(--font-mono)" }}>local/…</span> id here costs nothing and adds nothing to the wait: it runs alongside the bookkeeper, which is the long call anyway. A turn with clean narration never calls it at all.
           </div>
         </>)}
-        {isLocalModel(draft.narrator_model) && isLocalModel(draft.fallback_model) && (
+        {draft.narrator_fallback && isLocalModel(draft.narrator_model) && isLocalModel(draft.fallback_model) && (
           // A fallback exists to be DIFFERENT. Pointing it at the same local model means a narrator
           // that returned garbage gets asked again, the same way, by the same weights — and the one
           // failure a local setup actually produces (a malformed response, not a refusal) is the one

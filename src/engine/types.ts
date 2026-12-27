@@ -12,6 +12,7 @@ export interface DifficultyProfile {
 
 export interface ModelSettings {
   narrator_model: string;
+  narrator_fallback?: boolean;
   simulator_model: string;
   forge_model: string;
   fallback_model: string;
@@ -450,6 +451,7 @@ export interface Identity {
   attracted_to?: string;      // orientation — who this person can desire at all ("women", "men", "anyone", "no one"). A hard gate, not a preference.
   beauty?: number;            // 0..100 intrinsic attractiveness — the millisecond snap-read a stranger gets before any relationship. Species-agnostic: a disembodied voice, a machine, a beast can all be beautiful. Set at creation from appearance (symmetry, youth/vitality, presence, striking features), NOT from who's looking — personal taste is applied on top per-observer at seeding. ~50 = ordinary; 75+ = turns heads; <30 = plain/off-putting. The engine derives a fallback from age when unset; never overwrites a set value.
   taste?: string;             // conditioned desire — plain phrases for what their world and history trained them to find attractive. Habituated, not chosen; drives the first-read seeding.
+  preferences?: string[];      // private adult interests, separate from ordinary topics
   texture?: string[];         // a few standing interests/quirks/sensitivities — small enduring things that make them a person between plot beats ("loves trees on a quiet walk", "always cold", "knows too much about rocks"). Surfaced sparingly, never made central.
   skills: Record<string, string>;
   intelligence: "low" | "below-average" | "average" | "sharp" | "brilliant";
@@ -1107,6 +1109,8 @@ export interface ProseCheck {
 }
 
 export interface TurnHistoryEntry {
+  exchange?: import("./conversation").Exchange;
+  narrator?: {selected:string; requested:string; reported?:string};
   /** What the player meant that turn, as the small model read it. See actionread.ts. */
   read?: import("./actionread").ActionRead;
   /** What the bookkeeper found wrong with that turn's prose, before the cuts. See prosecheck.ts. */

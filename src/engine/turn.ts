@@ -1,3 +1,5 @@
+import { narratorFallback } from "../llm";
+import { conversationCue, exchange, heard, preferenceNote, replayHistory } from "./conversation";
 /**
  * The turn loop. Per turn:
  *   0. pushSnapshot (rollback ring)
@@ -266,7 +268,7 @@ export function lastWord(state: SaveState): string {
   // were narration, including a whole paragraph about a tattoo. quotedLines pairs on every quote
   // and is the extractor the rest of the engine already uses.
   const quotes = (t: string) => quotedLines(t).map((q) => `"${q.trim()}"`).filter((q) => q.length >= 10 && q.length <= 162);
-  const ctx = contextHistory(state);
+  const ctx = replayHistory(state,contextHistory(state).slice(-6));
   const prev = ctx[ctx.length - 1]?.narrator_prose ?? "";
   const spoken = quotes(prev).slice(-4);
 
@@ -347,7 +349,7 @@ export function replayPairs(
     // the free backstop, and on a repaired turn it simply finds nothing left to delete. What
     // changes is that a repaired sentence now comes back to the model as a sentence rather than as
     // a hole, so the replay keeps its continuity instead of paying for the hygiene with it.
-    .map((h) => ({ user: h.player_action, assistant: scrubForReplay(displayProse(h)) }));
+    .map((h) => ({ user: heard(h), assistant: scrubForReplay(displayProse(h)) }));
 }
 
 /** Does a trait label describe ACQUIRED EXPERTISE (skill built over years) rather than temperament?
@@ -2475,13 +2477,14 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   replanDrives(state);
   updatePaging(state, action);
   const prefix = stablePrefix(state);
-  const memQuery = expandAliases(state, action); // "the captain" retrieves Sorena's memories
+  const memQuery = expandAliases(state, mode==="do" ? storyAction : mode==="think" ? "" : action); // "the captain" retrieves Sorena's memories
   const digest = volatileDigest(state, memQuery, eco ? { budgetOverride: Math.min(state.model_settings.token_budget || 4000, 3500) } : undefined);
   // tier is a light gate (blocks the "throw troops at a god" category error); it does NOT script
   // behavior — that emerges from each character's relaxation state via the perception gate.
+  const witnessedTurns=replayHistory(state,contextHistory(state).slice(-3));
   const recentText = [
-    ...contextHistory(state).slice(-3).map((h) => h.narrator_prose ?? ""),
-    contextHistory(state).slice(-1)[0]?.player_action ?? "",
+    ...witnessedTurns.map((h) => h.narrator_prose ?? ""),
+    witnessedTurns.at(-1)?.player_action ?? "",
   ].join(" ");
   // Prose adjectives miss the player who quietly beat the same threat three times in plain
   // language; the discharge record doesn't.
@@ -3150,6 +3153,10 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // THE PLAYER SAID THEY ALREADY KNOW IT. Fires off their own typed line, before the turn is
   // written, so nothing gets explained to somebody who just declined the explanation.
   const heardNote = heardYouNote(turnRead(state));
+  // Explicit dialogue still counts when the optional action reader is offline.
+  const speaking=!!turnRead(state).said?.length || !!turnRead(state).reported_speech ||
+    (mode==="do" && quotedLines(storyAction).length>0);
+  const conversation=[preferenceNote(state,memQuery),conversationCue(state,mode,speaking,action)].filter(Boolean).join("\n");
   const fullDirective = actNote + seenNote + consultNote + cameNote + heardNote + directive + forbid + forbiddenGate + lawDirective + earnedResponse + arrivalNote + departureNote + inboundNote + worldMovedNote + sceneNote + perceptionNote + nagNote + crowdNote + giftNote + bodyNote + publicNote + stallDirective + ditherDirective + focusFilter + interiorGuard + leakFix + risenNote + maximNote + (fate.forceArrival || fate.act === "convergence" ? "" : restProtection) + contractFix + "\n" + (restoration && tensionNow <= 3 && !fate.active ? "" : undertow.directive) + fateNote + pronounLock + arrivals + echoBan(state) + frameDirective(state, state.world.present, focused.map((f) => f.id)) + groundShared + witnessed + habitDirective(state, state.world.present, register.guarded) + missDirective(state, state.world.present) + scheduleDirective(state, state.world.present, register.guarded) + missedNote(state, state.world.present)
     // THE PLAYER CHECKING A SETTLED FACT AGAINST SOMETHING OUTSIDE THE ROOM. The verdict goes in
     // before the prose, the way attempt.ts resolves an attempt before a word is written — a witness
@@ -3202,6 +3209,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // What the player has said about their own job and role, held as true every turn. See engine/own.ts.
   const ownNote = selfStatedLine(state) ? `\n\n=== WHAT THE PLAYER'S CHARACTER HAS SAID ABOUT THEIR OWN LIFE ===\n${selfStatedLine(state)}` : "";
   const chatlog = state.model_settings.context_mode === "chatlog";
+  const fallbackWriter=narratorFallback(state.model_settings);
   let narratorMsgs: any[];
   if (plain) {
     // Only the player's input, framed as little as the channel needs. The directed frame carries a
@@ -3217,42 +3225,31 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // It's the player's own direction, not the engine's, so it goes in, in the same words the
     // directed narrator gets, minus the trait rotation.
     const lifeNow = (habitDirective(state, state.world.present, register.guarded, true) + missDirective(state, state.world.present)).trim();
-    narratorMsgs = plainNarratorMessages(state, plainAction, mode, plainWorldNow, lifeNow, recordNote);
+    narratorMsgs = plainNarratorMessages(state, plainAction, mode, plainWorldNow, lifeNow, recordNote, conversation);
   } else if (chatlog) {
     const cad = Math.max(2, state.model_settings.iframe_cadence ?? 6);
-    // THE ANCHOR PINS THE SCENE, SO THE SCENE HAS TO INVALIDATE IT. The anchored digest contains
-    // the PRESENT block — which the prompt calls law — and the signature was built from character
-    // IDENTITY alone: who exists, is central, and is unpaged. Nobody leaving the room changed it,
-    // so a scene that opened with five people in a hall kept re-serving "these five are here" for
-    // the whole cadence, and the narrator went on writing lines for people who had walked out
-    // three turns earlier. Who is in the room, and where the room is, belong in the signature.
-    // WHO IS IN THE ROOM IS A DELTA, NOT AN ANCHOR. The signature used to carry `present:` too,
-    // because the anchored snapshot states who is here and calls it law, and a snapshot six turns
-    // old kept serving people who had walked out. That was the right bug and the wrong fix: it put
-    // the most volatile field in the story into the CACHED block, so every entrance and exit
-    // rewrote a 23,000-token prefix. The delta note carries it now — it diffs against the anchor's
-    // own roster rather than against last turn, which is what it could not do before. Location
-    // stays: moving rooms changes what the snapshot is describing, and it happens rarely.
+    // A change of audience changes which conversations may be replayed.
+    // Invalidate pre-filter anchors, including those from older saves.
     const castSig = [
       Object.entries(state.characters)
         .filter(([, c]) => c.status !== "dead" && c.status !== "departed" && c.central !== false && !c.paged)
         .map(([id]) => id).sort().join(","),
-      `@${state.world.player_location}`,
+      "scene-v2", [...state.world.present].sort().join(","), state.world.player_location,
     ].join("|");
     const anchor = state.context_anchor;
     const stale = !anchor || (turn - anchor.turn) >= cad || anchor.cast_sig !== castSig;
     if (stale) state.context_anchor = { turn, digest: `${prefix}\n\n${digest}`, cast_sig: castSig, present: [...state.world.present], ledger: ledgerSnapshot(state) };
     const a = state.context_anchor!;
-    const pairs = replayPairs(state.history, a.turn, cad);
+    const pairs = replayPairs(replayHistory(state,contextHistory(state).slice(-(cad+CARRY))), a.turn, cad);
     narratorMsgs = buildChatlogMessages(
       narratorSystem(lean), a.digest, pairs,
-      `${deltaNote(state, memQuery)}\n\n=== DIRECTION ===\n${fullDirective}${groundNote}${intentForNarrator(intents)}${habitVerdict}${noveltyNote}${spentNote}${faultNote}${severNote}${mindNote}${speechNote}${apertureNote_}${bearingNote_}${becomingNote}${vsNote}${becomingFinal}${ownNote}${recordNote}${beatNote}\n\n=== PLAYER ACTION (the player did exactly this and nothing more, so don't add any actions or inner thoughts for them) ===\n${framedAction}${sovereignty(state)}${SURFACE_TAIL}`,
+      `${deltaNote(state, memQuery)}\n\n=== DIRECTION ===\n${fullDirective}${groundNote}${intentForNarrator(intents)}${habitVerdict}${noveltyNote}${spentNote}${faultNote}${severNote}${mindNote}${speechNote}${apertureNote_}${bearingNote_}${becomingNote}${vsNote}${becomingFinal}${ownNote}${recordNote}${conversation}\n${beatNote}\n\n=== PLAYER ACTION (the player did exactly this and nothing more, so don't add any actions or inner thoughts for them) ===\n${framedAction}${sovereignty(state)}${SURFACE_TAIL}`,
       state.model_settings.narrator_model,
     );
   } else {
     narratorMsgs = buildMessages(
       narratorSystem(lean), prefix,
-      `${digest}\n\n=== DIRECTION ===\n${fullDirective}${groundNote}${intentForNarrator(intents)}${habitVerdict}${noveltyNote}${spentNote}${faultNote}${severNote}${mindNote}${speechNote}${apertureNote_}${bearingNote_}${becomingNote}${vsNote}${becomingFinal}${ownNote}${recordNote}${beatNote}\n\n=== PLAYER ACTION (the player did exactly this and nothing more, so don't add any actions or inner thoughts for them) ===\n${framedAction}${sovereignty(state)}${SURFACE_TAIL}`,
+      `${digest}\n\n=== DIRECTION ===\n${fullDirective}${groundNote}${intentForNarrator(intents)}${habitVerdict}${noveltyNote}${spentNote}${faultNote}${severNote}${mindNote}${speechNote}${apertureNote_}${bearingNote_}${becomingNote}${vsNote}${becomingFinal}${ownNote}${recordNote}${conversation}\n${beatNote}\n\n=== PLAYER ACTION (the player did exactly this and nothing more, so don't add any actions or inner thoughts for them) ===\n${framedAction}${sovereignty(state)}${SURFACE_TAIL}`,
       state.model_settings.narrator_model,
     );
   }
@@ -3281,6 +3278,8 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   })();
 
   let prose = "";
+  let narrator:import("./types").TurnHistoryEntry["narrator"];
+  const selected=state.model_settings.narrator_model;
   let narratorUsage: import("../llm").Usage = { prompt_tokens: 0, completion_tokens: 0 };
   let narratorTruncated = false;
   if (opts?.proseOverride) {
@@ -3291,11 +3290,11 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     prose = opts.proseOverride;
   } else {
     checkStop();
-    const stream = completeStream(narratorMsgs, state.model_settings.narrator_model, state.model_settings.fallback_model, 5000, groundOn, resolvedQuery || undefined, signal, opts?.jobId);
+    const stream = completeStream(narratorMsgs, selected, fallbackWriter, 5000, groundOn, resolvedQuery || undefined, signal, opts?.jobId);
     let narratorSources: { url: string; title?: string }[] | undefined;
     while (true) {
       const { done, value } = await stream.next();
-      if (done) { prose = value.text; narratorUsage = value.usage; narratorSources = value.annotations; narratorTruncated = !!value.truncated; break; }
+      if (done) { prose = value.text; narrator={selected,requested:value.model,reported:value.reported}; narratorUsage = value.usage; narratorSources = value.annotations; narratorTruncated = !!value.truncated; break; }
       ev.onDelta(value);
     }
     // DEAD-TAB GUARD (iOS). Safari suspends/kills a backgrounded page within seconds; if it dies
@@ -3313,9 +3312,14 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // that." Left unchecked, that refusal gets stored AS the turn's narration and poisons the save.
     // Detect it and re-run the SAME turn on the fallback model, which usually isn't gated the same way.
     if (isRefusal(prose, state.world_bible)) {
+      if(!fallbackWriter || narrator?.requested===fallbackWriter) {
+        ev.onMeta({ shifts:declinedNotice(state) });
+        return;
+      }
+      ev.onMeta({restream:true});
       console.warn(`[turn] narrator refusal detected ("${prose.slice(0, 40)}…") — retrying on fallback model`);
       ev.onMeta?.({ shifts: [`narrator model declined this turn — retrying on fallback`] });
-      const fb = state.model_settings.fallback_model || "google/gemini-2.5-flash";
+      const fb = fallbackWriter;
       try {
         // No job id on the retry, on purpose. The relay treats a job id as idempotent — a second
         // POST for an id it has seen returns the FIRST job's state, which here is the one that just
@@ -3325,7 +3329,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         let rprose = "";
         while (true) {
           const { done, value } = await retry.next();
-          if (done) { rprose = value.text; if (value.usage) narratorUsage = value.usage; narratorTruncated = !!value.truncated; break; }
+          if (done) { rprose = value.text; narrator={selected,requested:value.model,reported:value.reported}; if (value.usage) narratorUsage = value.usage; narratorTruncated = !!value.truncated; break; }
           ev.onDelta(value);
         }
         if (rprose && !isRefusal(rprose, state.world_bible)) prose = rprose;
@@ -3658,6 +3662,10 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   let dialogue = shapeDialogue(state, diff.dialogue, prose);
   if (!opts?.proseOverride && simOk && needsRewrite(check)) {
     const refusedFirst = check.refused;
+    if(refusedFirst && (!fallbackWriter || narrator?.requested===fallbackWriter)) {
+      ev.onMeta({shifts:declinedNotice(state)});
+      return;
+    }
     console.warn(`[prose] ${refusedFirst ? "the narrator declined the turn" : `${check.impossible.length} impossible sentence(s): ${check.impossible.map((v) => v.why).join("; ")}`}`);
     ev.onPhase("narrator");
     try {
@@ -3672,12 +3680,13 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       // WIPE WHAT IS ON THE PAGE BEFORE THE REWRITE STREAMS IN, or the corrected turn lands under
       // the first one and the player reads the scene twice, the wrong version first.
       ev.onMeta({ restream: true });
-      const writer = refusedFirst ? (state.model_settings.fallback_model || "google/gemini-2.5-flash") : state.model_settings.narrator_model;
-      const again = completeStream(fixMsgs, writer, state.model_settings.fallback_model, 5000, false, undefined, signal);
+      const writer = refusedFirst ? fallbackWriter : selected;
+      let replacement:typeof narrator;
+      const again = completeStream(fixMsgs, writer, fallbackWriter, 5000, false, undefined, signal);
       let rewritten = "";
       while (true) {
         const { done, value } = await again.next();
-        if (done) { rewritten = value.text; if (value.usage) { narratorUsage = { ...narratorUsage, prompt_tokens: narratorUsage.prompt_tokens + (value.usage.prompt_tokens ?? 0), completion_tokens: narratorUsage.completion_tokens + (value.usage.completion_tokens ?? 0) }; } break; }
+        if (done) { rewritten = value.text; replacement={selected,requested:value.model,reported:value.reported}; if (value.usage) { narratorUsage = { ...narratorUsage, prompt_tokens: narratorUsage.prompt_tokens + (value.usage.prompt_tokens ?? 0), completion_tokens: narratorUsage.completion_tokens + (value.usage.completion_tokens ?? 0) }; } break; }
         ev.onDelta(value);
       }
       rewritten = salvageProse(stripScaffolding(rewritten)).prose;
@@ -3691,6 +3700,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         const weight = (c: ProseCheck) => (c.refused ? 100 : 0) + c.impossible.length;
         if (second.simOk && weight(check2) < weight(check)) {
           prose = cleanAgain;
+          narrator=replacement;
           if (parsedAgain.footer) footer = parsedAgain.footer;
           ({ diff, simOk, truncatedDiff } = second);
           check = check2;
@@ -4749,6 +4759,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   for (const old of state.history.slice(0, -KEEP_FINDINGS)) { delete old.faults; delete old.dialogue; }
   state.history.push({
     turn, player_action: action, action_mode: mode, narrator_prose: prose,
+    narrator, exchange: exchange(mode,speaking,presentDuringTurn,prevLocation,diff),
     ...(thisRead !== EMPTY_READ ? { read: thisRead } : {}),
     ...(hasFindings(check) ? { faults: check } : {}),
     ...(dialogue.length ? { dialogue } : {}),

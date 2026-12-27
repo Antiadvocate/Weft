@@ -1,3 +1,4 @@
+import { CONVERSATION_STYLE, replayHistory, subjects } from "./conversation";
 /**
  * THE PLAIN NARRATOR.
  *
@@ -82,11 +83,11 @@ Cut these from dialogue every time:
 
 Reactions fit what a normal person would feel, given everything they can see and know and how used to it they are. Something new and strange gets surprise, confusion, embarrassment or a nervous laugh, in a few words. Nobody is accepting, charmed or wise by default. Their explanations have to make sense against what they'd obviously know. If a line only works because the person is oddly unaware, rewrite it.
 
-In conversation most lines are a sentence or two, and people take turns. They interrupt, trail off, answer the question they wanted to be asked, and say ordinary things.
+${CONVERSATION_STYLE}
 
 The world. This world has its own facts and its own limits, set out below. Its people know only what their lives would have taught them. If the player's character names something that doesn't exist here, the people listening have never heard of it, so they ask what it is, guess wrong, or let it pass. The world has its own business going on (work, weather, other people, problems that were already underway), and it can touch the scene when it would, but it doesn't arrive just to create drama.
 
-Writing. Write plain, specific prose about what can be seen, heard and felt from where the player's character is. Use concrete detail, and don't philosophize, either in the narration or through somebody's mouth. Let each paragraph end on something happening in the scene. A turn is usually between 150 and 450 words: as long as the moment needs, and ending when it's the player's turn.`;
+Writing. Write plain, specific prose about what can be seen, heard and felt from where the player's character is. Use concrete detail, and don't philosophize, either in the narration or through somebody's mouth. A turn is usually between 150 and 450 words: as long as the moment needs, and ending when it's the player's turn.`;
 
 /* ─────────────────────────────── helpers ─────────────────────────────── */
 
@@ -195,12 +196,13 @@ function stateNow(state: SaveState, id: string): string {
   return bits.join(" ");
 }
 
-function personCard(state: SaveState, id: string, query: string): string {
+function personCard(state: SaveState, id: string, query: string, topic: string): string {
   const c = state.characters[id];
   if (!c) return "";
   const playerName = state.characters.char_player?.name ?? "the player's character";
   const edge = state.world.edges.find((e) => e.from === id && e.to === "char_player");
   const a = c.attachment;
+  const available=subjects(c,topic,contextHistory(state).at(-1)?.narrator_prose ?? "");
   const want = clean(c.drive?.goal) || clean(c.current_goal);
   // What someone does under threat is only sent while they're tense. Sent every turn, a relaxed
   // wife's "asks Rabi directly whether he is upset" came out as a counsellor check-in at the till.
@@ -212,7 +214,7 @@ function personCard(state: SaveState, id: string, query: string): string {
     clean(c.background) ? `Background: ${clean(c.background)}` : "",
     list("What they're like", c.core_traits),
     list("What matters to them", c.values),
-    list("Their ordinary life", c.texture),
+    list("Their ordinary life", available.texture), list("Their skills", available.skills),
     voiceBlock(state, c),
     a && underStrain ? `Under pressure: ${clean(a.under_threat)}${a.when_that_fails ? ` If that doesn't work: ${clean(a.when_that_fails)}` : ""}${a.soothed_by ? ` What settles them: ${clean(a.soothed_by)}` : ""}` : "",
     want ? `What they want at the moment: ${want}${c.drive?.blocker ? ` (in the way: ${clean(c.drive.blocker)})` : ""}` : "",
@@ -285,7 +287,7 @@ function placesBlock(state: SaveState): string {
 
 /** The story so far: recent turns as full prose, older ones as their one-line summaries. */
 export function storyBlock(state: SaveState): string {
-  const hist = contextHistory(state).filter((h) => clean(h.narrator_prose));
+  const hist = replayHistory(state).filter((h) => clean(h.narrator_prose) || clean(h.player_action));
   const playerName = state.characters.char_player?.name ?? "the player";
   const full: string[] = [];
   let used = 0;
@@ -336,7 +338,7 @@ function sceneBlock(state: SaveState): string {
 /** Pull what the player's character said out loud, in their own words, from recent turns. */
 export function playerSpokenLines(state: SaveState, max = PLAYER_LINES): string[] {
   const out: string[] = [];
-  const hist = contextHistory(state);
+  const hist = replayHistory(state);
   for (let i = hist.length - 1; i >= 0 && out.length < max; i--) {
     const said = [...String(hist[i].player_action ?? "").matchAll(/["\u201c]([^"\u201c\u201d]{2,400})["\u201d]/g)].map((m) => clean(m[1])).filter(Boolean);
     for (let j = said.length - 1; j >= 0 && out.length < max; j--) out.unshift(said[j]);
@@ -358,16 +360,16 @@ Write everyone else's dialogue at this level. Each person keeps their own voice,
 }
 
 /** The whole narrator request in plain mode. */
-export function plainNarratorMessages(state: SaveState, action: string, mode: ActionMode, worldNow: string[] = [], lifeNow = "", record = ""): any[] {
+export function plainNarratorMessages(state: SaveState, action: string, mode: ActionMode, worldNow: string[] = [], lifeNow = "", record = "", conversation = ""): any[] {
   const present = (state.world.present ?? []).filter((id) => id !== "char_player" && state.characters[id]);
-  const query = `${action} ${contextHistory(state).slice(-1)[0]?.narrator_prose ?? ""}`.slice(0, 2000);
+  const query = `${action} ${replayHistory(state,contextHistory(state).slice(-1))[0]?.narrator_prose ?? ""}`.slice(0, 2000);
   const stable = [
     worldBlock(state),
     placesBlock(state),
     `## The player's character\n${playerCard(state)}`,
   ].filter(Boolean).join("\n\n");
   const people = present.length
-    ? `## The people here\n${present.map((id) => personCard(state, id, query)).join("\n\n")}`
+    ? `## The people here\n${present.map((id) => personCard(state, id, query, action)).join("\n\n")}`
     : "";
   const input = mode === "think"
     ? `## What the player does now\nThis is a private moment inside the player's character. Nobody else can perceive it:\n${action}`
@@ -377,7 +379,7 @@ export function plainNarratorMessages(state: SaveState, action: string, mode: Ac
   // goes unwritten (see habitDirective).
   const life = lifeNow.trim() ? `## What the player has set going in these people's lives\n${lifeNow.trim()}` : "";
   // The record of a disputed night sits beside the input, where it is an instruction. See record.ts.
-  const volatile = [storyBlock(state), sceneBlock(state), happening, people, life, speechReference(state), record.trim(), input].filter(Boolean).join("\n\n")
+  const volatile = [storyBlock(state), sceneBlock(state), happening, people, life, speechReference(state), record.trim(), conversation, input].filter(Boolean).join("\n\n")
     + SCENE_FOOTER_INSTRUCTION;
   return buildMessages(PLAIN_NARRATOR_SYSTEM, stable, volatile, state.model_settings.narrator_model);
 }

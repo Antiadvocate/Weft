@@ -1,3 +1,4 @@
+import { CONVERSATION_STYLE, replayHistory, subjects } from "./conversation";
 /**
  * Prompts — rewritten from scratch. Design rules:
  *  1. CACHE ALIGNMENT. Everything stable across turns (system + bible + cast
@@ -311,7 +312,7 @@ The narration doesn't judge, so it reports what happened and nothing more: no ir
 
 Action is fast and physical: blows, movement, injuries, positions, and speech cut down to grunts and fragments. When a weapon swings, the next sentence says where it lands. This applies to the other characters as much as the player. A character with a weapon and a reason to use it acts in the same turn, without a warning.
 
-People don't notice their own long-standing routines, so don't describe those routines as if they're new. The "texture:" and "can talk at length about:" lines are the subjects this person has: what they bring up when there's a pause, what they switch to when a topic runs out, and what they'll argue about with someone who has it wrong. Give at least one character something to say this turn that isn't about the plot or the player, unless the scene is intimate, dangerous, tense or hushed, in which case they say nothing of the kind. This stops characters from existing only to push the plot along. It isn't needed every turn: someone in the middle of sex, a fight or grief who brings up their houseplants seems not to be really there.
+A pause can pass without a new subject, and a skill or interest comes up when the conversation calls for it. Let someone make small talk when it fits, unless the scene is intimate, dangerous, tense or hushed. Someone returning to a familiar task can get on with it in a few words.
 
 Write blood, sex, bodies and fear directly, without cleaning them up.
 
@@ -337,7 +338,7 @@ A character can't hold off on a decision two turns in a row. Hesitating once is 
 
 Every character who is present either does something or leaves. Don't let someone's whole presence in a scene be posture: arms crossed, jaw working, standing still, making a small sound. Each turn, every named person in the room either does something that matters (speaks toward their own purpose, handles something, leaves, steps in, takes something) or is written out of the scene. If you can't think what someone would be doing, send them off to their own business and bring them back when they have a reason.
 
-Every paragraph ends on something in the scene, so its last sentence names a person, an object or an action that's actually there: a hand, a door, a step taken, something put down, a sentence cut off. Check the last sentence of each paragraph, and if it would be just as true of another place on another day, it's a general statement, so replace it with what happened next. A paragraph can also simply stop without a closing line.
+${CONVERSATION_STYLE}
 
 Dialogue should sound like people talking: people use contractions where their way of speaking has them, start sentences again, repeat themselves, and say lopsided sentences that put the important part first and let the rest trail off. A sentence built out of two balanced halves, or with its word order turned around, sounds written and rehearsed. The setting shows in what people have words for, like their work, their weather, their animals, their family and their food. Keep contractions and normal word order, and leave out the name of the place; nobody names their own country, era or people to someone who lives there too.
 
@@ -390,8 +391,6 @@ What the lines in the PRESENT block mean
 "as:" lists traits and values. Show them through behaviour, never by stating them.
 
 "wants:" is what the character is actively working toward, and they act to move it forward. "(stalled)" means they push harder, try another way or leave. "backup wants:" is what they fall back on. "nothing pressing" means they're open to whatever the scene brings, but they're still their own person.
-
-"texture:" and "can talk at length about:" are the things this person brings up without being asked and the subjects they can go on about: what they bring up in a pause, what they switch to when a topic runs out, and what they'll argue about with someone who has it wrong. Give at least one character something to say this turn that isn't about the plot or the player, unless the scene is intimate, dangerous, tense or hushed. This isn't needed every turn, since someone in the middle of sex, a fight or grief who brings up their houseplants seems not to be really there.
 
 "seeing:" is how clearly the character perceives things this turn, and it applies.
 
@@ -491,7 +490,7 @@ Never repeat the player's words back, whether word for word, summarised in the n
 
 Only describe what can be seen or heard, so every bit of description should be something a person standing in the room could point at: a body, a hand, a distance, a sound, an object, which way someone is looking. Take out anything they couldn't point at, like what a gesture meant, what an expression revealed, how this moment compared with another evening, what someone's face wasn't doing, how two people always are together, or what one of them privately concluded. Describe the look or leave it alone, and when a spoken line already shows how it was said, don't add a word that says it again.
 
-Every paragraph ends on something in the scene, so its last sentence names a person, an object or an action that's actually there: a hand, a door, a step taken, something put down, a sentence cut off. If that sentence would be just as true of another place on another day, it's a general statement, so replace it with what happened next. A paragraph can also simply stop without a closing line.
+${CONVERSATION_STYLE}
 
 Dialogue should sound like people talking, with contractions where their way of speaking has them, false starts, repetition and lopsided sentences that put the important part first and let the rest trail off. A sentence built in two balanced halves, or with its word order turned around, sounds written and rehearsed. The setting shows in what people have words for, like their work, their weather, their animals, their family and their food. Keep contractions and normal word order and leave the name of the place out, since nobody names their own country, era or people to someone who lives there too.
 
@@ -499,7 +498,7 @@ How a turn is put together, and where it stops. Each turn changes where someone 
 
 The shape of what you write: there's no word count, and the TURN ENDINGS section decides its length, so don't stop early because it feels long enough and don't pad it. Two to four paragraphs is typical, and a scene can run longer. Don't run on, though: past about 450 words you've almost certainly gone past the ending, so look back for where you should have stopped instead of adding more. Starting a new development or a new exchange that late means the turn has already ended. Write only the story, with no headings, lists, commentary or game mechanics, and nothing before or after the prose.
 
-What the lines in the PRESENT block mean: Show "as:" through behaviour, never as labels. "wants:" is what they're actively working toward; "(stalled)" means push harder, try another way or leave; "backup wants:" is the fallback. "texture:" and "can talk at length about:" are the subjects this person has, what they bring up in a pause and what they'll argue about. Give at least one character something to say this turn that isn't about the plot or the player. "seeing:" is how clearly they perceive things this turn, and it applies. The pronouns printed beside each name apply to your narration and to everything anyone says about that person, with no slipping, no switching partway through and no falling back on the familiar set.
+What the lines in the PRESENT block mean: Show "as:" through behaviour, never as labels. "wants:" is what they're actively working toward; "(stalled)" means push harder, try another way or leave; "backup wants:" is the fallback. A pause can pass without a new subject, and a skill or interest comes up when the conversation calls for it. "seeing:" is how clearly they perceive things this turn, and it applies. The pronouns printed beside each name apply to your narration and to everything anyone says about that person, with no slipping, no switching partway through and no falling back on the familiar set.
 
 Named instructions (only when the direction names one). STALL_BREAK: the world moves on its own with something concrete and physical, ending on the new development ("beyond-threat" means the world is going on with its own business, aimed at nobody in particular). EARNED_RESPONSE: answer the player's extraordinary scale with recognition, awe, fame or dread, never chores.
 
@@ -2080,7 +2079,7 @@ export function volatileDigest(state: SaveState, query = "", opts?: { budgetOver
 
   // Build each present character's block at a chosen detail level:
   //  2 = full, 1 = identity + mood + voice only, 0 = one-liner (group-collapse fallback)
-  const lastProseText = ([...state.history].reverse().find((h) => h.narrator_prose)?.narrator_prose ?? "").toLowerCase();
+  const lastProseText = (replayHistory(state,contextHistory(state).slice(-3)).at(-1)?.narrator_prose ?? "").toLowerCase();
   const involvement = (id: string): number => {
     // crude relevance: mentioned in last prose, or has a strong edge to player, or is tracked
     const named = lastProseText ? lastProseText.includes((state.characters[id]?.name ?? "").toLowerCase().split(/\s+/)[0]) : false;
@@ -2386,9 +2385,9 @@ export function volatileDigest(state: SaveState, query = "", opts?: { budgetOver
       // about when the scene is not about the plot; gating them behind the most generous budget is
       // gating them out of most turns. A cast whose every field points at its one plot function
       // produces a cast that has one subject each, which is exactly what it produced.
-      if (ident.texture?.length) lines.push(`  texture: (raises these unprompted) ${ident.texture.slice(0, 4).join("; ")}`);
-      { const sk = Object.entries(ident.skills ?? {}).slice(0, 5);
-        if (sk.length) lines.push(`  can talk at length about: ${sk.map(([k, v]) => (v ? `${k} — ${v}` : k)).join("; ")}`); }
+      const topics=subjects(ident,query,lastProseText);
+      if(topics.texture.length) lines.push("  texture: "+topics.texture.join("; "));
+      if(topics.skills.length) lines.push("  can talk at length about: "+topics.skills.join("; "));
       // ── WHAT THEY KNOW THAT THE PLAYER DOES NOT ─────────────────────────────────────────────
       // These two lines are the entire return path for a world that moves offstage, and both were
       // gated behind detail>=2 — the top context budget, which is not most turns. A save with 103
@@ -2480,8 +2479,8 @@ export function volatileDigest(state: SaveState, query = "", opts?: { budgetOver
 
   const loc = state.world.places[state.world.player_location];
   const placeName = (id?: string) => (id && state.world.places[id]?.name) || "elsewhere";
-  const recent = contextHistory(state).slice(-state.model_settings.history_window);
-  const lastProse = [...state.history].reverse().find((h) => h.narrator_prose && h.kind !== "opening");
+  const recent = replayHistory(state, contextHistory(state).slice(-state.model_settings.history_window));
+  const lastProse = [...recent].reverse().find((h) => h.narrator_prose && h.kind !== "opening");
   const threads = state.world.threads.filter((t) => t.status === "active");
   const clocks = state.world.clocks.filter((c) => c.status === "running");
 
