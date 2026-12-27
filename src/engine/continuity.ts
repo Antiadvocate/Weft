@@ -1,3 +1,4 @@
+import { tickPrivate } from "./autonomy";
 /**
  * CONTINUITY — the world does not need you.
  *
@@ -137,6 +138,7 @@ export function simulateForward(state: SaveState, days: number, rng: () => numbe
   }
 
   state.world.current_time = newTime;
+  if(tickPrivate(state))syncPresence(state);
   state.world.scene_started_time = newTime; // a skip always starts a fresh scene on the scene clock
   return report;
 }

@@ -211,7 +211,7 @@ export function mergePhantomPlaces(state: SaveState): string[] {
   // and keep the stub that happened to have someone standing in it. A stub is a stub by its text.
   const AUTHORED_LEN = 250;
   const isPhantom = (p: (typeof places)[number]) =>
-    p.id !== OFFSCENE
+    p.id !== OFFSCENE && !p.site?.parent && (!p.site || p.site.estimated)
     && p.id !== state.world.player_location
     && !visited.has(p.id)
     && !occupied.has(p.id)

@@ -1,6 +1,8 @@
 name: Publish iPhone beta
 on:
   push:
+    branches: [main]
+    paths: ['ios/beta-version']
     tags: ['ios-v*-beta.*']
 
 permissions:
@@ -63,5 +65,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/Weft.ipa --verify-tag --prerelease \
-            --title "Weft for iPhone · $GITHUB_REF_NAME" --notes-file ios/README.md
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          args=(--verify-tag)
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            tag=$(cat ios/beta-version)
+            [[ "$tag" =~ ^ios-v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+            args=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$tag" build/Weft.ipa "${args[@]}" --prerelease \
+            --title "Weft for iPhone · $tag" --notes-file ios/README.md

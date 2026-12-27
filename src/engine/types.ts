@@ -271,6 +271,7 @@ export interface Rumor {
   origin_char: string;
   knowers: string[];         // char_ids who currently hold it
   born_turn: number;
+  learned_at?: Record<string, number>;
   about_char?: string;
   /** About someone hurting or killing someone: whoever hears it is frightened of the one it's about. See fear.ts. */
   violent?: boolean;
@@ -741,6 +742,7 @@ export interface Psyche {
 }
 
 export interface Condition {
+  expires?: Record<string, number>;
   injuries: Injury[];
   conditions: string[];
   condition_age?: Record<string, number>; // turn each condition was added — fuels deterministic decay
@@ -898,7 +900,30 @@ export interface ConsequenceEvent {
   status: "pending" | "fired" | "cancelled";
 }
 
+export type Site = {
+  x: number; y: number; z: number; // metres east, above datum, south
+  kind: "open" | "road" | "water" | "hill" | "building" | "room";
+  parent?: string; door?: "open" | "closed" | "locked"; owner?: string;
+  light?: "dark" | "lit"; noisy?: boolean; links: string[]; estimated?: boolean;
+};
+export type Sense = "sight" | "speech" | "shout" | "landmark" | "private";
+export interface Incident {
+  place: string; quote: string; sense: Sense; canon?: string; recipient?: string;
+  act?: "danger" | "power";
+}
+export interface Observation extends Incident {
+  turn: number; minute: number; witnesses: string[]; distant: string[];
+}
+export interface PrivatePlan {
+  goal: string; suspicion?: string; manner?: string;
+  destination?: string; recipient?: string; report?: string;
+  from?: string; due?: number; arrive?: number;
+}
+
 export interface Place {
+  site?: Site;
+  objects?: { name: string; owner?: string; state?: string }[];
+  standing?: Record<string, number>;
   id: string;
   name: string;
   /** WHAT THIS PLACE IS AND WHOSE IT IS — one sentence, written once, never rewritten by play.
@@ -944,11 +969,13 @@ export interface FocusPhase {
 }
 
 export interface WorldState {
+  observations?: Observation[];
+  plans?: Record<string, PrivatePlan>;
   /** Names whose story this world has ended. A dead or departed character's name is never given to a
    *  newly created person, even after their record is gone. See retireName. */
   retired_names?: string[];
   canon: string[];             // world-altering facts, always in context. Knowledge PROPAGATES: fresh entries carry witness metadata (canon_meta) until news has had time to travel.
-  canon_meta?: Record<string, { turn: number; witnesses: string[] }>; // keyed by lowercase canon text — who was present when the fact entered the world, and when. Fresh + unwitnessed = a character does NOT know it yet. Evicted canon folds into the bible instead of vanishing.
+  canon_meta?: Record<string, { turn: number; witnesses: string[]; local?: boolean }>; // keyed by lowercase canon text — who was present when the fact entered the world, and when. Fresh + unwitnessed = a character does NOT know it yet. Evicted canon folds into the bible instead of vanishing.
   current_turn: number;
   current_time: string;        // "Day 2, 14:30"
   /** Turns before this one are still in `history` — on the page, in the export, in the chapter
@@ -1113,6 +1140,8 @@ export interface ProseCheck {
 }
 
 export interface TurnHistoryEntry {
+  /** Intersection of event audiences allowed to recall a complete scene. */
+  full_witnesses?: string[];
   physical?: {place: string; changes: {quote: string; resolves?: string}[]};
   exchange?: import("./conversation").Exchange;
   narrator?: {selected:string; requested:string; reported?:string};
@@ -1360,6 +1389,12 @@ export interface SaveState {
 // ───────────────────────────── simulator contract ─────────────────────────────
 
 export interface SimulatorDiff {
+  sites?: (Partial<Site> & {place:string; quote:string})[];
+  incidents?: Incident[];
+  companions?: {char_id:string; quote:string}[];
+  plans?: {char_id:string; goal:string; suspicion?:string; manner?:string; destination?:string; minutes?:number; recipient?:string; report?:string}[];
+  effects?: {char_id:string; condition:string; minutes:number; quote:string}[];
+  objects?: {place:string; name:string; owner?:string; state?:string; action:"place"|"consume"|"take"; quote:string}[];
   scene_changes?: {quote: string; resolves?: string}[];
   scene_roles?: {name:string; quote:string; goal?:string; actor_id?:string; age?:number; at_end?:boolean}[];
   travel_quote?: string;

@@ -1,3 +1,4 @@
+import { boundary, evidence } from "./perception";
 /** Small, replayable physical record. Never persist a model's interpretation
  * as evidence. Only keep fragments copied from the accepted scene. */
 import type { SaveState, SimulatorDiff, TurnHistoryEntry } from "./types";
@@ -11,11 +12,11 @@ function verified(prose: string, value: unknown): string | undefined {
   if (quote.length >= 12 && quote.length <= 240 && collapseSpaces(unquoted(prose)).includes(quote)) return quote;
 }
 
-export function physicalRecord(diff: SimulatorDiff, prose: string, place: string): TurnHistoryEntry["physical"] {
+export function physicalRecord(diff: SimulatorDiff, prose: string, place: string, origin=place): TurnHistoryEntry["physical"] {
   const changes: Change[] = [];
   if (Array.isArray(diff.scene_changes)) for (const item of diff.scene_changes) {
     const quote = verified(prose, item?.quote);
-    if (!quote || changes.some(c => c.quote === quote)) continue;
+    if (!quote || changes.some(c => c.quote === quote) || (origin!==place && evidence(prose,quote)<boundary(diff,prose))) continue;
     const resolves = typeof item.resolves === "string" ? item.resolves.slice(0,32) : undefined;
     changes.push({quote, resolves});
     if (changes.length === 3) break;
@@ -42,7 +43,7 @@ export function physicalContext(s: SaveState) {
     }
     // Older saves and thin records lack structured changes. Keep the opening physical beat
     // beside a visible action, never the player's input or private thoughts.
-    if (!h.physical?.changes?.length && h.read?.did && !h.read.thought && h.turn >= s.world.current_turn-3 &&
+    if (!h.read?.leaving?.going && !h.physical?.changes?.length && h.read?.did && !h.read.thought && h.turn >= s.world.current_turn-3 &&
         s.world.present.every(id => h.present?.includes(id))) {
       const quote = verified(h.narrator_prose, sentences(h.narrator_prose)[0]);
       if (quote) recent.push("Earlier scene "+h.turn+" — "+quote);

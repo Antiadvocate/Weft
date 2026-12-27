@@ -368,6 +368,7 @@ export async function runIntentPass(state: SaveState, playerAction: string): Pro
       // fear of the player, which nothing here could see: see engine/fear.ts
       fearLine(state, id),
       `WHY THIS MOMENT MATTERS TO THEM: ${reason}`,
+      state.world.plans?.[id] ? "Your private business, including suspicions which may be wrong. Keep the goal and itinerary to yourself unless sharing serves you. "+JSON.stringify(state.world.plans[id]) : "",
       priorIntentBlock(state, id),
       // THE LOOP THIS PASS CANNOT SEE FROM INSIDE ONE CALL. priorIntentBlock catches a want that
       // repeats in the same WORDS; it cannot catch six rewordings of one question, each derived

@@ -1,3 +1,4 @@
+import { ground } from "./autonomy";
 import { physicalContext, recordingChecks } from "./physical";
 /** A proposal from the writer or recorder is never by itself a change of scene.
  * These checks run on the final prose and the state from BEFORE the change. */
@@ -132,7 +133,7 @@ export function sceneContract(s:SaveState, due?:ConsequenceEvent):string {
   const names=s.world.present.map(id=>s.characters[id]?.name).filter(Boolean);
   const read=s.action_read?.turn===s.world.current_turn ? s.action_read.read : undefined;
   return [
-    physicalContext(s),
+    physicalContext(s), ground(s),
     room ? "Continue at "+room+(names.length ? " with "+names.join(", ") : "")+". Keep that exact place in the scene line until someone actually moves." : "",
     s.world_bible?.absent ? "Check every background detail against what cannot exist here, even when an earlier scene or character card got it wrong." : "",
     "Give a new speaker who offers help, takes action or suffers a lasting consequence a distinct name or role in new=, even if they never introduce themselves. Keep each person's actions with them.",
@@ -147,7 +148,9 @@ export function recordingContract(s:SaveState, due?:ConsequenceEvent):string {
   if(due)pending.unshift(due);
   return [
     worldLaws(s.world_bible),
-    recordingChecks(s),
+    recordingChecks(s), ground(s,true),
+    "Separate changes of place and audience in incidents, in order. Copy short exact quotes. Choose sight, speech, shout, landmark for a large visible change, or private with recipient. For danger or a show of power set act to danger or power and link the matching canon_add line in canon. Anchor each memory to a quote from its incident. Record companions only with a quote naming them moving with the player. A sound alone is never a new person.",
+    "Give new_places and sites for a discovery or changed access. Use absolute coordinates in metres and links to adjacent places. Set kind to open, road, building, hill, water or room. Give a room its parent, door open, closed or locked, owner, light dark or lit, noisy if needed. Include an exact prose quote. Record timed conditions in effects with the same label as condition_add. For objects use place, consume or take with the exact inventory name and owner id. Omit empty arrays.",
     "Write a compact change record. Put scene_summary, elapsed_minutes, physical changes, deaths and event outcomes first. Omit empty fields, examples, unchanged data and speculative details. Limit memories to one short new fact per witness.",
     "Check even incidental people and objects against world rules. Quote violations in prose_check.impossible with the reason. For a change of the player's location give travel_quote, the exact prose showing the move. A more precise name for the same room is no move.",
     "Give each new speaker or victim a scene_roles entry with name (the exact role used in narration), quote (the sentence placing them here) and optional goal. Reuse the role for dialogue, drives and exits. Never borrow another person's id. A single reaction is not a lasting trait. For unexplained events give unexplained.what and only actual witnesses.",

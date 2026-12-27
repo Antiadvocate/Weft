@@ -1,3 +1,6 @@
+import { route } from "./geography";
+import { heard, silenced } from "./autonomy";
+import { absMinutes as localMinute } from "./time";
 /**
  * Social fabric — the world-reacting layer. All deterministic, zero tokens.
  *
@@ -638,7 +641,8 @@ export function diffuseRumors(state: SaveState, rng: () => number = Math.random)
   const byLocation = new Map<string, string[]>();
   for (const [id, c] of Object.entries(state.characters)) {
     if (id === "char_player" || state.world.present.includes(id) || c.status === "dead" || c.status === "departed") continue;
-    const loc = c.location || "loc_elsewhere";
+    const loc=c.location;
+    if(!loc || loc==="loc_offscene")continue;
     const list = byLocation.get(loc) ?? [];
     list.push(id);
     byLocation.set(loc, list);
@@ -703,6 +707,7 @@ export function diffuseRumors(state: SaveState, rng: () => number = Math.random)
       const knowers = group.filter((id) => rumor.knowers.includes(id));
       const naive = group.filter((id) => !rumor.knowers.includes(id) && id !== "char_player");
       for (const k of knowers) {
+        if(silenced(state,k))continue;
         const gk = state.characters[k]?.gregariousness ?? 0.5;
         for (const j of naive) {
           if (rumor.knowers.includes(j)) continue;
@@ -711,6 +716,9 @@ export function diffuseRumors(state: SaveState, rng: () => number = Math.random)
           // less, and carries it less often
           let reach = REMOTE.has(group) ? REMOTE_REACH : 1;
           if (REMOTE.has(group)) {
+            const delay=route(state.world,state.characters[k]?.location??"",state.characters[j]?.location??"");
+            const at=rumor.learned_at?.[k];
+            if(delay!==undefined && at!==undefined && localMinute(state.world.current_time)-at<delay)continue;
             // AND IT CANNOT ARRIVE BEFORE IT COULD HAVE TRAVELLED. `wordCouldReach` has been sitting
             // in knowledge.ts fully written and called by nothing: given two place names and a start
             // time it answers whether word could physically have got there yet, and returns null
@@ -733,6 +741,8 @@ export function diffuseRumors(state: SaveState, rng: () => number = Math.random)
           const p = RUMOR_BASE_P * (rumor.salience / 10) * ((gk + gj) / 2) * spread * reach * bias;
           if (rng() < p) {
             rumor.knowers.push(j);
+            (rumor.learned_at ??= {})[j]=localMinute(state.world.current_time);
+            heard(state,j,rumor.content,subject==="char_player" ? charge : 0);
             // PROVENANCE: record who told whom, where, and when. Without this the knowers list is
             // a set of people who somehow know, with no route — and "how does he know?" has no
             // answer the engine can give.

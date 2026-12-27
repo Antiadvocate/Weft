@@ -6,6 +6,10 @@ Install the experimental Weft.ipa using iLoader and your own Apple signing accou
 2. Open the iPhone app. Set your model key and choose Library → Import a chronicle. Check the selected models in Tuning.
 3. Submit a turn in Play. Allow notifications when prompted. Once the turn starts, switch to another app. Leave Weft in the app switcher. The alert contains no story text.
 
+## World map
+
+In **World → The map**, select a place to inspect sight, hearing, residents and routes. **GM view** shows witnesses for recorded incidents. A new campaign gives the Forge a chance to design its layout. For an existing campaign, check estimated locations before relying on long-distance visibility. Earlier memories remain in the save.
+
 ## Retry a scene
 
 If bookkeeping fails after narration, tap **Retry recording** beneath the error in Play. This reuses the scene and gives the bookkeeper more room to finish. Model calls for recording may still cost money. If it fails again, the button stays available. **Discard scene** asks for confirmation before removing the pending draft.

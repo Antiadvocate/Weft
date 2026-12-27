@@ -1,3 +1,4 @@
+import { absMinutes } from "./time";
 /**
  * FEAR — the feeling the engine had no number for.
  *
@@ -119,6 +120,7 @@ function readAct(state: SaveState, read: ActionRead, present: string[], died: st
       content: `${P}${names.length ? `, to ${names.join(" and ")}` : ""}: ${what}`,
       truth: "true" as const, salience: lethal ? 9 : 7, origin_char: witnesses[0] ?? "char_player",
       knowers: witnesses.filter((w) => !victims.includes(w) || !lethal), born_turn: turn, about_char: "char_player", violent: true,
+      learned_at:Object.fromEntries(witnesses.map(id=>[id,absMinutes(state.world.current_time)])),
     };
     if (rumor.knowers.length) { (state.world.rumors ??= []).push(rumor as any); if (state.world.rumors.length > 40) state.world.rumors = state.world.rumors.slice(-40); }
     log.push({ turn, act: what, victims, lethal, where: String((state.world as any).player_location ?? ""), seen: [...witnesses, ...victims], rumor: rumor.knowers.length ? rumor.id : undefined });
@@ -195,10 +197,15 @@ export function appraiseDanger(state: SaveState, ctx: { action?: string; mode: s
     if (e.fear > floor) e.fear = Math.max(floor, Math.round((e.fear - fade) * 10) / 10);
   }
 
+  const observed=state.world.observations?.filter(o=>o.turn===ctx.turn)??[];
+  const marked=observed.filter(o=>o.act==="danger" || o.act==="power");
+  const audience=marked.length ? [...new Set(marked.flatMap(o=>o.witnesses))] :
+    observed.length || turnRead(state).leaving?.going ? ctx.presentAtStart.filter(id=>state.world.present?.includes(id) && observed.every(o=>o.witnesses.includes(id))) :
+      [...new Set([...ctx.presentAtStart,...(state.world.present??[])])];
   if (ctx.mode !== "think") {
     if ((state.world as any).appraised_turn !== ctx.turn) {
       // nobody read the act before the turn was written (a replay, a test): read it now, whole
-      readAct(state, turnRead(state), [...new Set([...ctx.presentAtStart, ...(state.world.present ?? [])])], ctx.diedThisTurn, ctx.turn, touched);
+      readAct(state, turnRead(state), audience, ctx.diedThisTurn, ctx.turn, touched);
       (state.world as any).appraised_turn = ctx.turn;
     } else {
       // it was read before the turn was written; add what the turn made of it
@@ -211,7 +218,7 @@ export function appraiseDanger(state: SaveState, ctx: { action?: string; mode: s
           for (const w of v.seen.filter((id) => alive(id) && !v.victims.includes(id))) { raise(state, w, 10, `watched ${P} do this, close enough to see it: "${v.act}"`, ctx.turn); touched.add(w); }
         }
         // anyone who came in while it was happening saw it too
-        for (const id of (state.world.present ?? []).filter(alive)) {
+        for (const id of audience.filter(alive)) {
           if (v.seen.includes(id)) continue;
           v.seen.push(id);
           raise(state, id, v.lethal ? 40 : 25, `came in as ${P} did this: "${v.act}"`, ctx.turn);

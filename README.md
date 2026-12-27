@@ -2,6 +2,14 @@
 
 A persistent, social world-simulation engine with an LLM narrator. **This build runs entirely in your browser** — no server, no backend. The engine, the saves, and everything else live on your device; it talks to language models through *your own* OpenRouter key.
 
+## Geography and witnesses
+
+Open **World → The map** to inspect a place. Rotate the relief view, select a building and open Rooms to see its interior. Select another location to check walking time, sight and speech from the player's position. **Place** is a manual correction that moves a person immediately. Use **GM view → Who noticed what** for recent incidents, including witnesses who could only make out a change in the distance.
+
+New worlds ask the Forge for coordinates, roads and rooms. The map marks missing coordinates as estimates. Set positions in metres east, up and south under **Edit position, roads and access**. To create a room manually, create a place under Places, then set its type, enclosing place, position and door on the map. Each link creates a two-way road. Existing saves keep their old memories. Only new scenes record individual audiences.
+
+[How the simulation works](docs/geography.md)
+
 ## Engine map
 
 [Explore the turn loop and source dependencies](https://antiadvocate.github.io/Weft/engine-map.html) or read the [audit and testing notes](docs/engine-audit.md). Every web build generates a standalone copy at `dist/engine-map.html`.
