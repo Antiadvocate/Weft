@@ -21,9 +21,9 @@ const rows = new Map();
 const journal = save.id+"::journal";
 const reset = () => { rows.clear(); rows.set(save.id,JSON.stringify(save)); };
 const saved = () => JSON.parse(rows.get(save.id));
-async function run({resume=false, cancel=false, fail=false}={}) {
+async function run({resume=false, cancel=false, fail=false, truncate=false, decision}={}) {
   const {promise,resolve} = Promise.withResolvers();
-  const models=[], phases=[];
+  const models=[], phases=[], budgets=[];
   let writes = 0;
   const ctx = vm.createContext({
     weftDisk(op,key,value) {
@@ -38,7 +38,9 @@ async function run({resume=false, cancel=false, fail=false}={}) {
     weftEmit(name,value) { if(name==="phase") phases.push(value); },
     weftFinish: resolve, weftTimer(){}, weftCancel(){},
     weftRequest(id,url,headers,body) {
-      const {model,stream} = JSON.parse(body);
+      const {model,stream,max_tokens} = JSON.parse(body);
+      const recording = body.includes("weft_diff") || body.includes("compact JSON");
+      if (recording) budgets.push(max_tokens);
       models.push(model);
       assert.equal(headers.Authorization,"Bearer fixture");
       queueMicrotask(()=>{
@@ -50,16 +52,16 @@ async function run({resume=false, cancel=false, fail=false}={}) {
           ctx.receive(id,"chunk","data: [DONE]\n");
         } else {
           const content=JSON.stringify({scene_summary:"A cart passes.",elapsed_minutes:2});
-          ctx.receive(id,"chunk",JSON.stringify({model,choices:[{message:{content},finish_reason:"stop"}]}));
+          ctx.receive(id,"chunk",JSON.stringify({model,choices:[{message:{content},finish_reason:truncate && recording ? "length" : "stop"}]}));
         }
         ctx.receive(id,"end","");
       });
     },
   });
   vm.runInContext(source,ctx,{filename:"engine.js"});
-  await ctx.startTurn({id:save.id,key:"fixture",action:"I look up.",mode:"do",preflight:true,resume});
+  await ctx.startTurn({id:save.id,key:"fixture",action:"I look up.",mode:"do",preflight:true,resume,decision});
   const result = await promise;
-  return {result,models,phases,writes};
+  return {result,models,phases,writes,budgets};
 }
 reset();
 const ok=await run();
@@ -84,3 +86,55 @@ assert.ok(!recovered.models.includes("deepseek/test"));
 assert.equal(saved().history.length,1);
 assert.equal((await run({resume:true})).result.kind,"none");
 console.log("PASS iOS turn, model routing, stop, failed write, recovery without another narrator call.");
+
+
+// Both readings ran out of room. An explicit retry must reuse the words,
+// even if the UI has been closed or a previous retry failed.
+reset();
+const interrupted=await run({truncate:true});
+assert.equal(interrupted.result.kind,"error");
+assert.equal(interrupted.result.retry.action,"I look up.");
+assert.deepEqual(interrupted.budgets,[3000,3000]);
+assert.equal(saved().history.length,0);
+assert.equal(JSON.parse(rows.get(journal)).prose,scene);
+const held=await run({resume:true});
+assert.equal(held.result.kind,"waiting");
+assert.equal(held.models.length,0);
+const decision={at:held.result.retry.at};
+const second=await run({resume:true,decision,truncate:true});
+assert.equal(second.result.kind,"waiting");
+assert.deepEqual(second.budgets,[6000,6000]);
+assert.ok(!second.models.includes("deepseek/test"));
+assert.equal(saved().history.length,0);
+const retry=await run({resume:true,decision});
+assert.equal(retry.result.kind,"completed");
+assert.ok(!retry.models.includes("deepseek/test"));
+assert.equal(saved().history.length,1);
+assert.equal(saved().history[0].narrator_prose,scene);
+assert.equal(rows.has(journal),false);
+assert.equal((await run({resume:true,decision})).result.kind,"none");
+
+reset();
+const failed=await run({truncate:true});
+const stale=await run({resume:true,decision:{at:failed.result.retry.at-1,discard:true}});
+assert.equal(stale.result.kind,"none");
+assert.ok(rows.has(journal));
+const discarded=await run({resume:true,decision:{at:failed.result.retry.at,discard:true}});
+assert.equal(discarded.result.kind,"discarded");
+assert.equal(discarded.models.length,0);
+assert.equal(saved().history.length,0);
+assert.equal(rows.has(journal),false);
+console.log("PASS iOS failed recording, manual retry, single commit and guarded discard.");
+
+// Beta 2 kept the scene but had no explicit waiting state. On upgrading,
+// an unsuccessful automatic recovery should surface the same decision.
+reset();
+rows.set(journal,JSON.stringify({turn:save.world.current_turn,action:"I look up.",mode:"do",ts:Date.now(),prose:scene}));
+const legacy=await run({resume:true,truncate:true});
+assert.equal(legacy.result.kind,"waiting");
+assert.equal((await run({resume:true})).models.length,0);
+const continued=await run({resume:true,decision:{at:legacy.result.retry.at}});
+assert.equal(continued.result.kind,"completed");
+assert.ok(![...legacy.models,...continued.models].includes("deepseek/test"));
+assert.equal(saved().history.length,1);
+console.log("PASS iOS beta 2 journal recovery.");

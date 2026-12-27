@@ -15,7 +15,7 @@ import { strikeFigures } from "../engine/aphorism";
 import { relevance, pruneEmptyMemories } from "../engine/memory";
 import { buildPreset, PRESET_LIST } from "../engine/presets";
 import { dischargeFiredClocks } from "../engine/pressure";
-import { runTurn, syncPresence, resolvePlace, pruneParseArtifacts, repairStatuses, repairStrandedCast, repairPlaceDescriptions, repairBibleLists, salvageProse } from "../engine/turn";
+import { BookkeepingError, runTurn, syncPresence, resolvePlace, pruneParseArtifacts, repairStatuses, repairStrandedCast, repairPlaceDescriptions, repairBibleLists, salvageProse } from "../engine/turn";
 import { runInterlude, embodyCharacter, condenseForNewChapter, appendBackground } from "../engine/continuity";
 import { runMontage } from "../engine/montage-run";
 import { preflightDirection } from "../engine/montage";
@@ -2236,7 +2236,7 @@ export interface TurnEvents {
   onMeta?: (meta: Record<string, unknown>) => void;
   onRead?: (reads: { faculty: string; line: string }[]) => void;
   onDone?: (save: ClientSave) => void;
-  onError?: (message: string) => void;
+  onError?: (message: string, retry?: RecordingTicket) => void;
   /** The player pressed stop. Not an error: nothing was written, and their words come back. */
   onCancel?: () => void;
 }
@@ -2265,7 +2265,9 @@ export function governorState(s: Pick<SaveState, "telemetry" | "model_settings">
  * records the in-flight turn at two checkpoints (submission; prose-complete). On return,
  * resumePending() finishes the ledger from the exact point of death — only the cheap simulator
  * call re-fires; narrator tokens are never re-bought. */
-interface TurnJournal { revision?: string; turn: number; action: string; mode: string; prose?: string; partial?: boolean; ts: number;
+/** A ticket refers to a single completed draft on this device. */
+export interface RecordingTicket { at: number; action: string }
+interface TurnJournal { failed?: string; read?: ActionRead; revision?: string; turn: number; action: string; mode: string; prose?: string; partial?: boolean; ts: number;
   /** The relay job this turn's narration was handed to, if any. Written BEFORE the request goes
    *  out — it is the only way a cold-booted app can find a completion it already paid for. */
   job?: string }
@@ -2278,21 +2280,42 @@ function writeJournal(id: string, j: TurnJournal): void { try { localStorage.set
 function readJournal(id: string): TurnJournal | null { try { const r = localStorage.getItem(journalKey(id)); return r ? JSON.parse(r) as TurnJournal : null; } catch { return null; } }
 function clearJournal(id: string): void { try { localStorage.removeItem(journalKey(id)); } catch { /* noop */ } }
 
+// A failed model call is different from a crash. Hold a complete scene
+// for the player's decision instead of buying a retry on every tab switch.
+function holdRecording(id: string, j: TurnJournal, message: string): RecordingTicket | undefined {
+  if (j.partial || !j.prose?.trim() || readJournal(id)?.ts !== j.ts) return;
+  writeJournal(id, { ...j, failed: message, job: undefined });
+  const stored = readJournal(id);
+  if (stored?.ts !== j.ts || stored.partial || stored.prose !== j.prose) return;
+  return { at: j.ts, action: j.action };
+}
+
 export type PendingResolution =
   | { kind: "none" }
   | { kind: "restore_action"; action: string }
+  | { kind: "waiting"; message: string; retry: RecordingTicket }
+  | { kind: "discarded" }
   | { kind: "completed"; save: ClientSave; cutShort?: boolean };
 
 /** Finish a turn that died mid-flight. Call on app open / visibility resume. */
-export async function resumePending(id: string, ev?: TurnEvents): Promise<PendingResolution> {
+export async function resumePending(id: string, ev?: TurnEvents, decision?: { at: number; discard?: boolean }): Promise<PendingResolution> {
   if (ios) {
-    const r = await runNative(id, { resume: true }, ev ?? {});
+    const r = await runNative(id, decision ? { resume: true, decision } : { resume: true }, ev ?? {});
+    if (r.kind === "error") throw new Error(r.message ?? "Recording was interrupted.");
     return r.kind === "completed" ? { ...r, save: await api.save(id) } : r;
   }
   const j = readJournal(id);
-  if (!j) return { kind: "none" };
+  if (!j || (decision && decision.at !== j.ts)) return { kind: "none" };
+  if (decision?.discard) {
+    clearJournal(id);
+    if (readJournal(id)) throw new Error("The pending scene could not be discarded.");
+    return {kind:"discarded"};
+  }
   const s = await need(id);
   if ((j.revision && j.revision !== s.story_revision) || s.world.current_turn !== j.turn || Date.now() - j.ts > 24 * 3600e3) { clearJournal(id); return { kind: "none" }; }
+  if (j.failed && !decision && j.prose && !j.partial) {
+    return { kind:"waiting", message:j.failed, retry:{at:j.ts,action:j.action} };
+  }
   // A FRAGMENT IS NOT A SCENE, BUT MOST OF ONE IS.
   //
   // This used to hand the words back whenever the prose was incomplete, and on iOS that was the
@@ -2310,7 +2333,7 @@ export async function resumePending(id: string, ev?: TurnEvents): Promise<Pendin
   // device, so it kept running. Ask for it. A finished completion here means the turn is whole
   // rather than truncated, and nothing was paid for twice.
   let relayed: string | null = null;
-  const relay = j.job ? getRelay() : null;
+  const relay = j.job && (!j.prose || j.partial) ? getRelay() : null;
   if (relay && j.job) {
     try {
       const r = await fetchJob(relay, j.job);
@@ -2329,13 +2352,24 @@ export async function resumePending(id: string, ev?: TurnEvents): Promise<Pendin
     return { kind: "restore_action", action: j.action };
   }
   const gov = governorState(s);
-  await runTurn(s, j.action, {
-    onPhase: (p) => ev?.onPhase?.(p),
-    onDelta: () => { /* prose already seen; history will render it */ },
-    onMeta: (m) => ev?.onMeta?.(m as Record<string, unknown>),
-  }, (j.mode as ActionMode) ?? "do", { eco: gov.eco, proseOverride: prose });
-  if (!await commitCurrent(s, "turn")) return { kind: "none" };
-  clearJournal(id);
+  const mode = (j.mode as ActionMode) ?? "do";
+  if (j.read) setRead(s, j.action, j.read, mode);
+  const before = s.world.current_turn;
+  try {
+    await runTurn(s, j.action, {
+      onPhase: p => ev?.onPhase?.(p === "narrator" ? "simulator" : p),
+      onDelta: () => {},
+      onMeta: m => ev?.onMeta?.(m as Record<string, unknown>),
+    }, mode, { eco: gov.eco, proseOverride: prose, retryRecording: !!decision });
+    if (s.world.current_turn !== before + 1) throw new Error("The scene did not advance the turn.");
+    if (!await commitCurrent(s, "turn")) return { kind: "none" };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Recording was interrupted.";
+    const retry = holdRecording(id, relayed ? {...j,prose,partial:false} : j, message);
+    if (retry) return {kind:"waiting",message,retry};
+    throw e;
+  }
+  if (readJournal(id)?.ts === j.ts) clearJournal(id);
   return { kind: "completed", save: clientView(s), cutShort: !!j.partial && !relayed };
 }
 
@@ -2357,11 +2391,12 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
       if (result.kind === "instruction") ev.onInstruction?.(result.found);
       else if (result.kind === "cancel") ev.onCancel?.();
       else if (result.kind === "completed") ev.onDone?.(await api.save(saveId));
-      else ev.onError?.(result.message ?? "Turn interrupted");
+      else ev.onError?.(result.message ?? "Turn interrupted", result.retry);
     } catch (e: any) { ev.onError?.(e?.message ?? "Turn interrupted"); }
     return;
   }
   let proseJournaled = false;
+  let completedDraft: TurnJournal | undefined;
   try {
     const s = await need(saveId);
     const observe = !!opts?.observe;
@@ -2392,7 +2427,10 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
     await runTurn(s, act, {
       onPhase: (p) => {
         if (!proseJournaled && p !== "pressure" && p !== "narrator" && p !== "eco" && proseAcc) {
-          writeJournal(saveId, { revision: s.story_revision, turn: s.world.current_turn, action: act, mode: observe ? "story" : mode, prose: proseAcc, ts: Date.now(), job });
+          completedDraft = { revision: s.story_revision, turn: startTurn, action: act,
+            mode: observe ? "story" : mode, prose: proseAcc, ts: Date.now(), job,
+            read: s.action_read?.turn === startTurn ? s.action_read.read : undefined };
+          writeJournal(saveId, completedDraft);
           proseJournaled = true;
         }
         ev.onPhase?.(p);
@@ -2414,6 +2452,7 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
           // The first draft and its relay job have both been rejected.
           job = undefined;
           proseJournaled = false;
+          completedDraft = undefined;
           proseAcc = "";
           lastJournaled = 0;
           clearJournal(saveId);
@@ -2464,6 +2503,11 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
     // the words were handed back via onError; a stale journal would restore them a second
     // time on the next app open. Keep the journal only when paid prose is in it (resume path).
     if (!proseJournaled) clearJournal(saveId);
-    ev.onError?.(e?.message ?? "turn failed");
+    const retry = e instanceof BookkeepingError && completedDraft
+      ? holdRecording(saveId, completedDraft, e.message) : undefined;
+    const message = e instanceof BookkeepingError && !retry
+      ? e.message + " No recoverable scene was saved on this device. Send your action again for new narration."
+      : e?.message ?? "turn failed";
+    ev.onError?.(message, retry);
   }
 }

@@ -107,6 +107,8 @@ import { readScene, sceneCutDirective, perceptionGapDirective, screenPrivacyNote
 import { unquoted, clipText, clipTail, overlapRatio, splitSentencesOutsideQuotes, paragraphs, words, between, without, collapseSpaces, hasWords, trimEndOf } from "./text";
 import { clamp } from "./num";
 
+export class BookkeepingError extends Error {}
+
 export interface TurnEvents {
   onPhase: (phase: string) => void;
   onDelta: (text: string) => void;
@@ -1972,7 +1974,7 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   /** Identifies THIS turn's narrator call to the relay, when one is configured. Generated and
    *  journaled by the caller before the turn starts, so an app that gets killed mid-narration can
    *  come back and collect the completion instead of re-buying it. Ignored with no relay. */
-  jobId?: string }): Promise<void> {
+  jobId?: string; retryRecording?: boolean }): Promise<void> {
   const t0 = Date.now();
   // ── STOP ── The two long calls of a turn (narrator, then bookkeeper) can be abandoned. The
   // engine never persists anything itself: the caller reads a fresh SaveState, we mutate that
@@ -3585,7 +3587,10 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // The instinct is to raise it. That is backwards. The cost is GENERATION: three thousand output
     // tokens is a minute or two of decoding no matter how much room is left over, and a bigger
     // budget only lets a verbose diff get longer. Retry with a compact record instead.
-    let res = await complete(simMsgs, simModel, state.model_settings.fallback_model, { schema: SIMULATOR_JSON_SCHEMA, name: "weft_diff" }, 3000, simOpts);
+    // A deliberate retry already exhausted the normal budget. Allow room
+    // to finish the same scene without increasing the cost of every turn.
+    const recordLimit = opts?.retryRecording ? 6000 : 3000;
+    let res = await complete(simMsgs, simModel, state.model_settings.fallback_model, { schema: SIMULATOR_JSON_SCHEMA, name: "weft_diff" }, recordLimit, simOpts);
     countSim(res.usage);
     if (res.truncated) {
       // A parseable prefix may omit the only exit, movement or new witness.
@@ -3596,7 +3601,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         {role:"user",content:[simulatorSchemaHint(),recordingContract(state,verdict.due_consequence),
           simulatorContext(state),bookkeeperAction,"Final scene",bookProse].join("\n")}
       ];
-      res=await complete(concise,simModel,state.model_settings.fallback_model,true,3000,{...simOpts,omitReasoning:true});
+      res=await complete(concise,simModel,state.model_settings.fallback_model,true,recordLimit,simOpts);
       countSim(res.usage);
       const recovered=safeJson<Partial<SimulatorDiff>|null>(res.text,null);
       if(res.truncated || !recovered?.scene_summary || !Number.isFinite(recovered.elapsed_minutes)) {
@@ -3655,8 +3660,8 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   return { diff, simOk, truncatedDiff };
   };
   let { diff, simOk, truncatedDiff } = await bookkeep(prose);
-  if (truncatedDiff) throw new Error("Bookkeeping could not recover a complete record. The world was left unchanged. Retry recording the scene.");
-  if (!simOk) throw new Error("Bookkeeping failed. The world was left unchanged. Retry recording the scene.");
+  if (truncatedDiff) throw new BookkeepingError("Bookkeeping could not finish the record. The world is unchanged.");
+  if (!simOk) throw new BookkeepingError("Bookkeeping failed. The world is unchanged.");
 
   // ══ THE PROSE, AS THE BOOKKEEPER READ IT ══════════════════════════════════════════════════════
   //

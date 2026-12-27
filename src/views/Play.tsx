@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { BookOpen, Eraser, ChevronDown, Feather, ChevronUp, Compass, CornerDownLeft, Crosshair, Globe, Hourglass, Image as ImageIcon, Leaf, Moon, MoreHorizontal, Play as PlayIcon, Plus, RotateCcw, Scale, Sparkles, Square, Utensils, Volume2, VolumeX, X , Ban } from "lucide-react";
 import { speak, stopSpeaking, ttsAvailable } from "../lib/tts";
-import { api, streamTurn, resumePending, governorState, displayProse, type ActionMode, type ClientSave } from "../lib/api";
+import { api, streamTurn, resumePending, governorState, displayProse, type RecordingTicket, type ActionMode, type ClientSave } from "../lib/api";
 import Cast from "./Cast";
 
 import { CastPip, Vitals } from "../lib/charts";
@@ -70,6 +70,12 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
   const [reads, setReads] = useState<{ faculty: string; line: string }[]>([]);
   const [liveProse, setLiveProse] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [recording, setRecording] = useState<RecordingTicket | null>(null);
+  const recovering = useRef(false);
+  const showTurnError = (message: string, retry?: RecordingTicket) => {
+    setError(message);
+    setRecording(retry ?? null);
+  };
   const [rollbackOpen, setRollbackOpen] = useState(false);
   const [rerunning, setRerunning] = useState<number | null>(null);
   const [skipOpen, setSkipOpen] = useState(false);
@@ -200,7 +206,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [liveProse, history.length, phase]);
+  }, [liveProse, history.length, phase, error, recording]);
 
   // a new turn landing shifts every echo index — park the nav back at the live edge
   useEffect(() => { setEchoNav(null); setFlashTurn(null); }, [history.length]);
@@ -293,7 +299,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
   };
 
   const runAction = async (a: string, channel:ActionMode=mode, preflight=false) => {
-    if (!a) return;
+    if (!a || recording || recovering.current) return;
     setAction(""); setError(null); setRunning(true); runningRef.current = true; setProseDone(false); setLiveProse(""); setReads([]); setPhase("pressure");
     setLiveAction(a); // your words go up as a bubble immediately — they anchor the reading while the world works
     let failed = false;
@@ -313,7 +319,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
           // pretending the turn was thrown away
           if (ctrl.signal.aborted) pushToasts(["too late to stop — the turn had already been recorded"]);
         },
-        onError: (msg) => { setError(msg); failed = true; },
+        onError: (msg, retry) => { showTurnError(msg, retry); failed = true; },
         onCancel: () => { cancelled = true; setLiveProse(""); setReads([]); },
       }, { ground, tightness, signal: ctrl.signal });
     } catch (e: any) {
@@ -350,31 +356,58 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [save.id]);
 
-  // ── RESUME A TURN KILLED MID-FLIGHT (iOS suspends backgrounded pages): on open and on
-  // returning to the app, finish any journaled turn — bookkeeping only, no narrator re-buy.
-  useEffect(() => {
-    let busy = false;
-    const tryResume = async () => {
-      // runningRef, not the `running` state: this closure is created once per save and the
-      // state value goes stale — the old check let a resume fire DURING a live turn (clearing
-      // its crash journal, or re-running the simulator against a half-finished turn).
-      if (busy || runningRef.current) return;
-      busy = true;
-      let touched = false;
-      try {
-        const r = await resumePending(save.id, { onPhase: (p) => { touched = true; setRunning(true); setPhase(p ?? "simulator"); } });
-        if (r.kind === "restore_action") { setAction((a) => a || r.action); pushToasts(["that turn never finished — your action is back in the input box"]); }
-        if (r.kind === "completed") {
-          setSave(r.save);
-          pushToasts([r.cutShort
-            ? "that turn was cut short when the app closed — kept what the narrator had written. Roll back if you'd rather re-run it"
-            : "finished recording the interrupted turn"]);
-        }
-      } catch { /* journal stays; next resume retries */ }
-      finally { busy = false; if (touched) { setRunning(false); setPhase(null); } }
+  // A failed recording has no history row yet. The only copy of that
+  // scene is in the turn journal. Resume it without submitting a new action.
+  const recover = async (ticket?: RecordingTicket, discard = false) => {
+    if (recovering.current || runningRef.current) return;
+    if (discard && !window.confirm("Discard this unrecorded scene? This keeps the text in the input box.")) return;
+    recovering.current = true;
+    let touched = false;
+    const progress = (phase = "simulator") => {
+      touched = true;
+      setRunning(true); setPhase(phase); setProseDone(false);
     };
-    void tryResume();
-    const onVis = () => { if (document.visibilityState === "visible") void tryResume(); };
+    if (ticket) progress();
+    try {
+      const r = await resumePending(save.id, {onPhase: progress}, ticket ? {at:ticket.at,discard} : undefined);
+      if (r.kind === "waiting") {
+        showTurnError(r.message,r.retry);
+        if (r.retry.action !== ACT_NOW && !r.retry.action.startsWith("[OBSERVER]")) {
+          setAction(a => a || r.retry.action);
+        }
+      } else if (r.kind === "restore_action") {
+        setRecording(null);
+        setAction(a => a || r.action);
+        pushToasts(["that turn never finished — your action is back in the input box"]);
+      } else if (r.kind === "completed") {
+        setSave(current => current?.id === save.id ? r.save : current);
+        setRecording(null); setError(null); setLiveProse(""); setReads([]);
+        const submitted = ticket?.action ?? r.save.history.at(-1)?.player_action;
+        // An unsent follow-up may share the box with the returned action.
+        if (submitted) setAction(a => a === submitted ? "" :
+          a.startsWith(submitted+"\n") ? a.slice(submitted.length+1) : a);
+        pushToasts([r.cutShort
+          ? "that turn was cut short when the app closed — kept what the narrator had written. Roll back if you'd rather re-run it"
+          : "Finished recording the scene."]);
+        flushPostTurn(r.save);
+      } else if (r.kind === "discarded" || ticket) {
+        setRecording(null); setLiveProse(""); setReads([]);
+        setError(r.kind === "discarded" ? null : "The saved scene expired or the campaign changed. Reopen this save to check the latest turn.");
+      }
+    } catch (e: any) {
+      setError(e?.message ?? "Unable to recover the scene.");
+    } finally {
+      recovering.current = false;
+      if (touched) { setRunning(false); setPhase(null); }
+    }
+  };
+
+  // Crashes still recover automatically. Once the bookkeeper reports a
+  // failure, visibility changes only redisplay the pending decision.
+  useEffect(() => {
+    const tryResume = () => { if (!runningRef.current) void recover(); };
+    tryResume();
+    const onVis = () => { if (document.visibilityState === "visible") tryResume(); };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -382,7 +415,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
 
   const submit = async () => {
     const a = action.trim();
-    if (!a) return;
+    if (!a || recording || recovering.current) return;
     if (running) {
       if (proseDone && !pendingRef.current) { pendingRef.current = a; setHasPending(true); setAction(""); pushToasts(["queued — sends when this turn finishes recording"]); }
       return;
@@ -392,11 +425,11 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
     // was typed first (the turn reuses the same read), and an instruction about the story gets the
     // tools offered before anything is sent. See engine/actionread.ts.
     if (ios) return runAction(a,mode,true);
-    setRunning(true); setPhase("reading");
+    runningRef.current = true; setRunning(true); setPhase("reading");
     let found: StoryInstruction | null = null;
     try { found = instructionFromRead(await api.readAction(save.id, a, mode), a); }
     catch { /* an unread turn is played as typed */ }
-    finally { setRunning(false); setPhase(null); }
+    finally { runningRef.current = false; setRunning(false); setPhase(null); }
     if (found) { setInstr({ action: a, found }); return; }
     await runAction(a);
   };
@@ -518,7 +551,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
   /** Observer: run ONE autonomous turn. You watch; the world and your own character
    *  act on their own. One press = one beat. */
   const runObserve = async () => {
-    if (running || observingRef.current) return;
+    if (running || observingRef.current || recording || recovering.current) return;
     observingRef.current = true; setObserving(true); setError(null);
     setRunning(true); runningRef.current = true; setLiveProse(""); setReads([]); setPhase("pressure");
     const ctrl = new AbortController();
@@ -530,7 +563,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
         onDelta: (t) => setLiveProse((p) => p + t),
         onMeta: (m) => { if ((m as any).restream) setLiveProse(""); if (Array.isArray((m as any).shifts)) pushToasts((m as any).shifts as string[]); },
         onDone: (s) => { setSave(s); setLiveProse(""); setReads([]); setPhase(null); flushPostTurn(s); resolve(); },
-        onError: (msg) => { setError(msg); resolve(); },
+        onError: (msg, retry) => { showTurnError(msg, retry); resolve(); },
         onCancel: () => { setLiveProse(""); setReads([]); pushToasts(["stopped, and that turn wasn't recorded"]); resolve(); },
       }, { observe: true, signal: ctrl.signal }).catch((e) => { setError(e?.message ?? "turn failed"); resolve(); });
     });
@@ -1088,9 +1121,18 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
           )}
         </AnimatePresence>
 
-        {error && (
-          <div className="card p-3 my-3 font-mono text-[12px]" style={{ color: "var(--danger)", borderColor: "rgba(207,90,78,.4)" }}>
-            {error}
+        {(error || recording) && !running && (
+          <div className="card p-3 my-3 text-[13px]" role="alert" style={{ borderColor: "rgba(207,90,78,.4)" }}>
+            {error && <div style={{ color: "var(--danger)" }}>{error}</div>}
+            {recording && <>
+              <p className="my-2" style={{ color: "var(--text-mid)" }}>
+                Weft kept this scene on your device for up to 24 hours. Retrying uses the same narration. Bookkeeping may incur model charges.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button className="btn btn-accent flex-1" onClick={() => void recover(recording)}>Retry recording</button>
+                <button className="btn btn-ghost" onClick={() => void recover(recording,true)}>Discard scene</button>
+              </div>
+            </>}
           </div>
         )}
         </div>
@@ -1185,7 +1227,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
         </div>
       )}
 
-      {pace.ready && !running && !skipping && !hasPending && !action.trim() && (
+      {pace.ready && !recording && !running && !skipping && !hasPending && !action.trim() && (
         <div className="flex flex-wrap px-3 py-1 gap-1.5" aria-label="Conversation options">
           <button type="button" className="chip" onClick={()=>void runAction(ACT_NOW,"do")}>Let them act</button>
           <button type="button" className="chip" onClick={()=>{setMontageMode(false);setSkipOpen(true);}}>Skip ahead</button>
@@ -1301,7 +1343,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
             }}
           />
           <motion.button className="btn btn-accent" style={{ height: 44, width: 46, padding: 0 }} data-tour="play-send"
-            whileTap={{ scale: 0.92 }} onClick={submit} disabled={(running && !proseDone) || !action.trim() || hasPending}
+            whileTap={{ scale: 0.92 }} onClick={submit} disabled={!!recording || (running && !proseDone) || !action.trim() || hasPending}
             aria-label="send">
             <CornerDownLeft size={16} />
           </motion.button>
@@ -1322,7 +1364,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: Rea
               <div className="grab" />
 
               <div className="sheet-cap">the story</div>
-              <button className="sheet-item" disabled={running} onClick={() => { setMenuOpen(false); runObserve(); }}>
+              <button className="sheet-item" disabled={running || !!recording} onClick={() => { setMenuOpen(false); runObserve(); }}>
                 <span className="sheet-ic"><PlayIcon size={15} /></span>
                 <span className="flex-1 min-w-0">
                   <span className="sheet-label block">Watch a turn</span>
