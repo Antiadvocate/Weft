@@ -95,7 +95,11 @@ export function tickPrivate(s:SaveState) {
     if(!p.destination || !p.from || p.due===undefined || now<p.due)continue;
     if(p.arrive===undefined) {
       const walk=route(w,p.from,p.destination,id,c.name);
-      if(walk===undefined || !Number.isFinite(walk))continue;
+      if(walk===undefined || !Number.isFinite(walk)){
+        // Keep the motive, but an impossible errand must not suspend the normal schedule.
+        delete p.destination; delete p.due; delete p.report; delete p.recipient;
+        continue;
+      }
       p.arrive=p.due+walk;
       c.location="loc_offscene";
       moved=true;
@@ -104,6 +108,7 @@ export function tickPrivate(s:SaveState) {
       const dest=placeAt(w,p.destination);
       c.location=dest && Number.isFinite(route(w,p.from,dest.id,id,c.name)) ? dest.id : p.from;
       c.location_since=w.current_time;
+      delete c.offscene_since;
       p.from=c.location; delete p.destination; delete p.arrive;
       moved=true;
     }

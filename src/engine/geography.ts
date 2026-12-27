@@ -117,10 +117,12 @@ export function perceive(w: WorldState, source: string, listener: string, sense:
   const hour = minutesOfDay(w.current_time)/60;
   const dark = a.light === "dark" || (!a.light && (hour < 6 || hour >= 20));
   const sound = sense === "speech" || sense === "shout";
-  if (source === listener) return sound || !dark || a.light !== "dark" ? "near" : undefined;
+  if (source === listener) return sound || a.light !== "dark" ? "near" : undefined;
   if (a.estimated || b.estimated) return;
   const d = metres(a,b);
-  const walls = [a,b].filter(p=>p.door && p.door !== "open").length;
+  // The door to the street stays outside a conversation between a room and its parent.
+  const boundaries = a.parent===listener ? [a] : b.parent===source ? [b] : [a,b];
+  const walls = boundaries.filter(p=>p.door && p.door !== "open").length;
   const weather = key(w.weather);
   if (sound) {
     const range = (sense === "speech" ? 10 : 100) / (a.noisy || b.noisy || weather.includes("storm") ? 3 : 1);

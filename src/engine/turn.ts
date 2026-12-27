@@ -1505,7 +1505,8 @@ export function replanDrives(state: SaveState): void {
     for (const p of pursuers) {
       if (turn - p.since < ARRIVAL_PATIENCE) continue;
       const c = state.characters[p.id];
-      if (!c || !dest) continue;
+      if (!c || !dest || c.held || state.world.plans?.[p.id]?.destination ||
+          route(state.world,c.location??"",dest,p.id,c.name)===Infinity) continue;
       const fromName = state.world.places[c.location ?? ""]?.name ?? "";
       const needed = travelMinutesBetween(state, fromName, destName);
       const elapsed = minutesBetween(state.world.time_at_turn?.[p.since] ?? "", state.world.current_time);
@@ -5827,7 +5828,7 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
   // regex too means a title, a nickname, or a contraction can still slip in behind it. This now
   // fires only when the footer is missing entirely — truncation, or a model that ignored the spec.
   for (const nm of (footerSeen ? [] : unregisteredSpeakers(state, prose, action))) {
-    if (findCharByName(state, nm)) continue;
+    if (noiseOnly(nm) || findCharByName(state, nm)) continue;
     // KEEP WHAT THE PROSE SAID ABOUT THEM. The stub background ("nothing else is established")
     // was actively harmful: it produced a record that LOOKS complete, so nothing ever filled it in,
     // and a character the player had established as a machine ended up with empty traits, no

@@ -1210,7 +1210,12 @@ export const api = {
     if(!p)throw new Error("This place is no longer on the map.");
     const before=p.site;
     setSite(s.world,place,input,true);
-    if(p.site===before)throw new Error("A room cannot contain itself.");
+    if(!p.site || p.site===before)throw new Error("A room cannot contain itself.");
+    if(Array.isArray(input.links)) for(const other of Object.values(s.world.places)){
+      if(!other.site || other===p)continue;
+      other.site.links=other.site.links.filter(id=>id!==p.id);
+      if(p.site.links.includes(other.id))other.site.links.push(p.id);
+    }
     delete s.context_anchor;
     if(!await commitCurrent(s,"turn"))throw new Error("The story changed. Reopen the map.");
     return clientView(s);

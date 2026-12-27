@@ -169,7 +169,7 @@ export default function Relief({save,onSave}:Props){
           <label>Light<select className={field} name="light" defaultValue={a.light??""}><option value="">Daylight</option><option>lit</option><option>dark</option></select></label>
           <label><input type="checkbox" name="noisy" defaultChecked={a.noisy}/> Noisy</label>
           <fieldset className="col-span-2"><legend>Roads</legend>
-            {places.filter(q=>q!==p).map(q=><label key={q.id} className="block py-1"><input type="checkbox" name="links" value={q.id} defaultChecked={a.links.includes(q.id)}/> {q.name}</label>)}
+            {places.filter(q=>q!==p).map(q=><label key={q.id} className="block py-1"><input type="checkbox" name="links" value={q.id} defaultChecked={a.links.includes(q.id)||q.site?.links.includes(p.id)}/> {q.name}</label>)}
           </fieldset>
           <button className="btn btn-accent col-span-2" disabled={busy}>Save position</button>
         </form>

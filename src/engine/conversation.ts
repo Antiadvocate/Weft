@@ -61,8 +61,8 @@ export function heard(h:TurnHistoryEntry) {
 }
 
 export function witnessed(h:TurnHistoryEntry, cast:string[]) {
-  const audience=h.full_witnesses ?? h.present;
-  return !audience || cast.every(id=>audience.includes(id));
+  return cast.every(id=>(!h.present || h.present.includes(id)) &&
+    (!h.full_witnesses || h.full_witnesses.includes(id)));
 }
 
 export function replayHistory(state:SaveState, rows=contextHistory(state)) {
