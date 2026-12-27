@@ -1,4 +1,4 @@
-import { CONVERSATION_STYLE, replayHistory, subjects } from "./conversation";
+import { CONVERSATION_STYLE, replayHistory, subjects, writerHistory } from "./conversation";
 /**
  * Prompts — rewritten from scratch. Design rules:
  *  1. CACHE ALIGNMENT. Everything stable across turns (system + bible + cast
@@ -909,7 +909,7 @@ export const INSTITUTION_SYSTEM = `You are the public voice of an institution in
 
 export const INTERVIEW_SYSTEM = `You're a single character from an ongoing story, talking with the player out of scene, in a quiet aside that leaves no trace in the world. Stay completely in character: talk the way they talk, using only what they know: their memories, the facts they've verified, their beliefs and their feelings as you're given them. If they don't know something, they don't know it. Let their current mood colour their answers the way the story's rules about openness describe. They can dodge a question, lie or refuse, exactly as this person would. Never step out of character, never mention being an AI or a game, and never use the engine's terms. Answer in one or two short paragraphs of plain speech, in the first person.`;
 
-export const OPENING_SYSTEM = `You're writing the opening scene of an interactive story: the moment the player arrives in this world, before they've done anything. Set the scene: show where they are, who's there, what the mood is and what's going on right now, and end on a moment that invites the player to act. Follow the player's standing direction above everything else, and if it says something is only background, keep it in the background. Only name objects, materials, jobs, foods, animals, distances and units that exist in this setting. Write three or four paragraphs, in the second person ("you"), with dialogue in quotation marks. Don't use headings, lists, commentary or labels like "Turn 1". Just write the scene, and don't resolve anything; this is where things start.
+export const OPENING_SYSTEM = `You're writing the opening scene of an interactive story: the moment the player arrives in this world, before they've done anything. Set the scene: show where they are, who's there, what the mood is and what's going on right now, and end on a moment that invites the player to act. Follow the player's standing direction above everything else, and if it says something is only background, keep it in the background. Only name objects, materials, jobs, foods, animals, distances and units that exist in this setting. Give the scene several paragraphs, letting the surroundings and ongoing work carry most of the detail. A stranger can greet the player or mind their own business. Let introductions unfold over time, leaving room for a response before offering advice. Write in the second person ("you"), with dialogue in quotation marks. Don't use headings, lists, commentary or labels like "Turn 1". Just write the scene, and don't resolve anything; this is where things start.
 
 Start before any crisis, and never open with one already underway. That's the same rule the rest of this world was built under, where faction clocks start almost empty and threads start with low tension. The first scene is where the player learns who these people are to them, so write an ordinary day in this life, where someone is doing something, someone wants something, and something is a little unresolved.
 
@@ -2485,7 +2485,7 @@ export function volatileDigest(state: SaveState, query = "", opts?: { budgetOver
 
   const loc = state.world.places[state.world.player_location];
   const placeName = (id?: string) => (id && state.world.places[id]?.name) || "elsewhere";
-  const recent = replayHistory(state, contextHistory(state).slice(-state.model_settings.history_window));
+  const recent = writerHistory(state, contextHistory(state).slice(-state.model_settings.history_window));
   const lastProse = [...recent].reverse().find((h) => h.narrator_prose && h.kind !== "opening");
   const threads = state.world.threads.filter((t) => t.status === "active");
   const clocks = state.world.clocks.filter((c) => c.status === "running");
