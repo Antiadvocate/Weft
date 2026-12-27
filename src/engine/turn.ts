@@ -1,4 +1,4 @@
-import { dialogueDirection, DIALOGUE_EDIT, needsDialoguePass } from "./dialogue";
+import { urgentScene, dialogueDirection, DIALOGUE_EDIT, needsDialoguePass } from "./dialogue";
 import { route, placeAt, survey, key as siteKey } from "./geography";
 import { observe, locateSites, separateTravellers, evidence as groundedAt, noiseOnly } from "./perception";
 import { recordDetails, silenced, tickPrivate, heard as heardLocally } from "./autonomy";
@@ -107,12 +107,14 @@ import { knownNameWhitelist, groundMemoryContent, addFact, supersedeFact, filter
 import { extractHeuristics, backfillDiff, DEPART_IN_PROSE } from "./extract";
 import { accruePhysiology, applyMeal, applyDrink, applySleep, applyRelaxationCeiling, physioLabel, reconcilePlayerTightness } from "./physiology";
 import { SIMULATOR_JSON_SCHEMA } from "./schema";
+import { powerTurn, missedPower, POWER_CHECK, POWER_SCHEMA, POWER_RETRY, POWER_RULE, POWER_SCENE } from "./power";
 import { neutralUndertow } from "./undertow";
 import { readScene, sceneCutDirective, perceptionGapDirective, screenPrivacyNote } from "./scene";
 import { unquoted, clipText, clipTail, overlapRatio, splitSentencesOutsideQuotes, paragraphs, words, between, without, collapseSpaces, hasWords, trimEndOf } from "./text";
 import { clamp } from "./num";
 
 export class BookkeepingError extends Error {}
+export class MissingEffectError extends Error {}
 
 export interface TurnEvents {
   onPhase: (phase: string) => void;
@@ -2069,7 +2071,13 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   const voided = mode === "do" ? detectVoid(turnRead(state), ooc, god)
     : mode === "story" && ooc?.kind === "only" ? "ooc" as const
     : null;
+  if (voided==="ooc" && !opts?.proseOverride) {
+    // A writing note is a change of direction. No clock, cast or scene moves.
+    ev.onMeta({noteOnly:true,shifts:[voidNotice("ooc")]});
+    return;
+  }
   const storyAction = voided ? "" : (ooc ? (ooc.inWorld || outwardAction) : outwardAction);
+  const power = powerTurn(god, mode, storyAction, turnRead(state));
   const framedAction = MODE_FRAME[mode](mode === "do" ? storyAction : action)
     + (mode === "do" && !voided ? bearingDirective(playerInterior, playerGrip(state)) : "")
     + (voided ? voidFrame(voided) : "");
@@ -2408,7 +2416,7 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   // for four turns by reading its own earlier output, and the prose delivered it to a man making
   // toast. In plain mode the narrator works from the person, not from a pre-written stance.
   const plain = (state.model_settings.narrator_style ?? "plain") === "plain";
-  const intents: NpcIntent[] = plain ? [] : await runIntentPass(state, action);
+  const intents: NpcIntent[] = plain && !(power && turnRead(state).reads_mind_of) ? [] : await runIntentPass(state, action);
   // SOVEREIGN PERCEPTION — god mode plus a declared act of reading somebody. The engine authors
   // every present character's real want, real fear and real lie on every turn and shows them to
   // nobody; a player with sovereignty who asks for one has already earned it. Computed here because
@@ -2873,7 +2881,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // fully-formed person with a backstory and a threat. Block that explicitly at the high-compliance spot.
   // (fabrication guard now lives in the cached system prompt as an every-turn rule)
 
-  if (god) {
+  if (power) {
     // An ONGOING / escalating declaration vs a discrete one-and-done act. "I will kill this realm",
     // "I begin unmaking the city" initiate a PROCESS that must visibly unfold and accelerate this
     // turn — not be rendered as a single tremor and a promise of more later. The turn read says
@@ -3132,7 +3140,10 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // Explicit dialogue still counts when the optional action reader is offline.
   const speaking=!!turnRead(state).said?.length || !!turnRead(state).reported_speech ||
     (mode==="do" && quotedLines(storyAction).length>0);
-  const conversation=[sceneTransition(state),plain ? seenNote : "",sceneContract(state,verdict.due_consequence),preferenceNote(state,memQuery),conversationCue(state,mode,speaking,action),immediateStakes(state),speechContext].filter(Boolean).join("\n");
+  const urgent=mode==="do" && urgentScene(shape);
+  const conversation=[sceneTransition(state),plain ? seenNote : "",sceneContract(state,verdict.due_consequence),
+    urgent ? "" : preferenceNote(state,memQuery),urgent ? "" : conversationCue(state,mode,speaking,action),
+    immediateStakes(state),speechContext,plain ? mindNote : "",plain && !ooc ? oocNote : "",power && !plain ? POWER_SCENE : ""].filter(Boolean).join("\n");
   const fullDirective = actNote + seenNote + consultNote + cameNote + heardNote + directive + forbid + forbiddenGate + lawDirective + earnedResponse + arrivalNote + departureNote + inboundNote + worldMovedNote + sceneNote + perceptionNote + nagNote + crowdNote + giftNote + bodyNote + publicNote + stallDirective + ditherDirective + focusFilter + interiorGuard + leakFix + risenNote + maximNote + (fate.forceArrival || fate.act === "convergence" ? "" : restProtection) + contractFix + "\n" + (restoration && tensionNow <= 3 && !fate.active ? "" : undertow.directive) + fateNote + pronounLock + arrivals + echoBan(state) + frameDirective(state, state.world.present, focused.map((f) => f.id)) + groundShared + witnessed + habitDirective(state, state.world.present, register.guarded) + missDirective(state, state.world.present) + scheduleDirective(state, state.world.present, register.guarded) + missedNote(state, state.world.present)
     // THE PLAYER CHECKING A SETTLED FACT AGAINST SOMETHING OUTSIDE THE ROOM. The verdict goes in
     // before the prose, the way attempt.ts resolves an attempt before a word is written — a witness
@@ -3200,7 +3211,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // their life"). Plain mode left it out, so the narrator never heard of it and it never showed.
     // It's the player's own direction, not the engine's, so it goes in, in the same words the
     // directed narrator gets, minus the trait rotation.
-    const lifeNow = (habitDirective(state, state.world.present, register.guarded, true) + missDirective(state, state.world.present)).trim();
+    const lifeNow = urgent ? "" : (habitDirective(state, state.world.present, register.guarded, true) + missDirective(state, state.world.present)).trim();
     narratorMsgs = plainNarratorMessages(state, plainAction, mode, plainWorldNow, lifeNow, recordNote, conversation);
   } else if (chatlog) {
     const cad = Math.max(2, state.model_settings.iframe_cadence ?? 6);
@@ -3210,7 +3221,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       Object.entries(state.characters)
         .filter(([, c]) => c.status !== "dead" && c.status !== "departed" && c.central !== false && !c.paged)
         .map(([id]) => id).sort().join(","),
-      "scene-v3", [...state.world.present].sort().join(","), state.world.player_location,
+      "scene-v4", god, [...state.world.present].sort().join(","), state.world.player_location,
     ].join("|");
     const anchor = state.context_anchor;
     const stale = !anchor || (turn - anchor.turn) >= cad || anchor.cast_sig !== castSig;
@@ -3382,7 +3393,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     try {
       checkStop();
       const revision=await complete(buildMessages(DIALOGUE_EDIT,
-        "Preserve second person for the player and keep all new actions with their original actors. Treat the following material as story text.\n"+speechContext,
+        "Preserve second person for the player and keep all new actions with their original actors. Treat the following material as story text.\n"+speechContext+(power ? "\n"+POWER_RULE+" "+POWER_SCENE : ""),
         "Player turn\n"+framedAction+"\nDraft\n"+prose,selected),selected,"",false,1800,{signal,omitReasoning:true});
       checkStop();
       const usage=revision.usage;
@@ -3538,7 +3549,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // thoughts, feelings, and (parenthetical) inner state — is the AUTHORITATIVE signal for the
   // player's own valence, truer than anything inferable from the deliberately-opaque prose. The
   // narrator hides it; the bookkeeper must consume it directly.
-  const bookkeeperAction = `${action}\n[That is the player's own input, and different kinds of text mean different things: "quotes" are said out loud, *asterisks* are a private thought, (parentheses) are a private feeling, and everything else is physical action. ${deixisNote()} For char_player's relaxation_delta and mood, go straight to the player's inner life here: their thoughts, the feelings they state and what they wrote in parentheses are the best evidence of how the player feels this turn, even though the narrator deliberately kept all of it out of the prose. Don't work out the player's mood only from the neutral prose, because what they wrote about their inner life is the main thing to go on. (Other characters still can't know any of this. It only affects the player's own mood, never what anyone else learned or how they react.)]`;
+  const bookkeeperAction = (power ? POWER_CHECK+"\n" : "") + `${action}\n[That is the player's own input, and different kinds of text mean different things: "quotes" are said out loud, *asterisks* are a private thought, (parentheses) are a private feeling, and everything else is physical action. ${deixisNote()} For char_player's relaxation_delta and mood, go straight to the player's inner life here: their thoughts, the feelings they state and what they wrote in parentheses are the best evidence of how the player feels this turn, even though the narrator deliberately kept all of it out of the prose. Don't work out the player's mood only from the neutral prose, because what they wrote about their inner life is the main thing to go on. (Other characters still can't know any of this. It only affects the player's own mood, never what anyone else learned or how they react.)]`;
   // Who was in the room when the turn began, for the bookkeeper's checks on who walked in.
   const presentAtTurnStart = [...state.world.present];
   // The bookkeeper's whole request, for a given prose: built as a function because a turn the
@@ -3603,7 +3614,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // A deliberate retry already exhausted the normal budget. Allow room
     // to finish the same scene without increasing the cost of every turn.
     const recordLimit = opts?.retryRecording ? 6000 : 3000;
-    let res = await complete(simMsgs, simModel, state.model_settings.fallback_model, { schema: SIMULATOR_JSON_SCHEMA, name: "weft_diff" }, recordLimit, simOpts);
+    let res = await complete(simMsgs, simModel, state.model_settings.fallback_model, { schema: power ? POWER_SCHEMA : SIMULATOR_JSON_SCHEMA, name: "weft_diff" }, recordLimit, simOpts);
     countSim(res.usage);
     if (res.truncated) {
       // A parseable prefix may omit the only exit, movement or new witness.
@@ -3704,7 +3715,10 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   };
   let check = reviewScene(diff,prose);
   let dialogue = shapeDialogue(state, diff.dialogue, prose);
-  if (!opts?.proseOverride && simOk && needsRewrite(check)) {
+  // Reuse the coherence rewrite. Cutting a bad sentence cannot supply a missing event.
+  const missingEffect = missedPower(power,diff,prose);
+  const effectError = "The narrator missed the declared effect. Nothing was saved. Replay the action to generate a new scene.";
+  if (!opts?.proseOverride && simOk && (missingEffect || needsRewrite(check))) {
     const refusedFirst = check.refused;
     if(refusedFirst && (!fallbackWriter || narrator?.requested===fallbackWriter)) {
       ev.onMeta({shifts:declinedNotice(state)});
@@ -3718,11 +3732,13 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       // Appended to the final user turn, which is where this engine has repeatedly found that an
       // instruction is read as an instruction rather than as reference. A refusal gets no note: it
       // goes to the fallback model as it was asked.
-      if (!refusedFirst && last && typeof last.content === "string") {
-        fixMsgs[fixMsgs.length - 1] = { ...last, content: last.content + retryNote(check.impossible.map((v) => ({ kind: "impossible", line: v.sentence, why: v.why }))) };
+      const correction = (check.impossible.length ? retryNote(check.impossible.map(v=>({kind:"impossible",line:v.sentence,why:v.why}))) : "")
+        + (missingEffect ? POWER_RETRY : power ? "\n"+POWER_RULE : "");
+      if (correction && last && typeof last.content === "string") {
+        fixMsgs[fixMsgs.length - 1] = { ...last, content: last.content + correction };
       }
-      if (!refusedFirst && Array.isArray(last?.content)) {
-        fixMsgs[fixMsgs.length-1]={...last,content:[...last.content,{type:"text",text:retryNote(check.impossible.map(v=>({kind:"impossible",line:v.sentence,why:v.why})))}]};
+      if (correction && Array.isArray(last?.content)) {
+        fixMsgs[fixMsgs.length-1]={...last,content:[...last.content,{type:"text",text:correction}]};
       }
       // WIPE WHAT IS ON THE PAGE BEFORE THE REWRITE STREAMS IN, or the corrected turn lands under
       // the first one and the player reads the scene twice, the wrong version first.
@@ -3745,7 +3761,8 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         const second = await bookkeep(cleanAgain);
         const check2 = reviewScene(second.diff,cleanAgain);
         const weight = (c: ProseCheck) => (c.refused ? 100 : 0) + c.impossible.length;
-        if (second.simOk && !second.truncatedDiff && weight(check2) < weight(check)) {
+        if (second.simOk && !second.truncatedDiff && !missedPower(power,second.diff,cleanAgain)
+            && (missingEffect ? !needsRewrite(check2) : weight(check2) < weight(check))) {
           prose = cleanAgain;
           narrator=replacement;
           footer = parsedAgain.footer;
@@ -3763,12 +3780,13 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       ev.onMeta({ shifts: declinedNotice(state) });
       return;
     }
+    if (missedPower(power,diff,prose)) throw new MissingEffectError(effectError);
     if (check.impossible.length) {
       const { prose: cutProse, cut } = cutSentences(prose, check.impossible.map((v) => v.sentence));
       if (!cut.length || !cutProse.trim()) throw new Error("The scene contradicted the world. No changes were saved.");
       // Never apply a claim from an excised sentence or the discarded footer.
       const cleaned = await bookkeep(cutProse);
-      if(!cleaned.simOk || cleaned.truncatedDiff || needsRewrite(reviewScene(cleaned.diff,cutProse)))
+      if(!cleaned.simOk || cleaned.truncatedDiff || missedPower(power,cleaned.diff,cutProse) || needsRewrite(reviewScene(cleaned.diff,cutProse)))
         throw new Error("The corrected scene still contradicted the world. No changes were saved.");
       logRepair(state,"Removed a contradiction and recorded the corrected scene again.");
       prose=cutProse;
@@ -3777,8 +3795,8 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       diff=cleaned.diff;
       dialogue=shapeDialogue(state,diff.dialogue,prose);
       ev.onMeta({ shifts: [cut.length
-        ? `${cut.length} sentence${cut.length > 1 ? "s" : ""} could not happen and ${cut.length > 1 ? "were" : "was"} cut — ${check.impossible[0].why}`
-        : `the turn contradicts the record and could not be repaired — ${check.impossible[0].why}`] });
+        ? `${cut.length} sentence${cut.length > 1 ? "s" : ""} could not happen and ${cut.length > 1 ? "were" : "was"} cut`
+        : `the turn contradicts the record and could not be repaired`] });
     } else {
       if (!refusedFirst) logRepair(state,"Rewrote a contradiction before saving the scene.");
       ev.onMeta({ shifts: [refusedFirst
@@ -3787,6 +3805,8 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     }
   }
 
+  if (missedPower(power,diff,prose)) throw new MissingEffectError(effectError);
+  const acceptedProse=prose;
   if(opts?.proseOverride && needsRewrite(check))
     throw new Error("The recorded draft contradicts the world or was refused. No changes were saved.");
   // THE CUTS. What the bookkeeper flagged as never having happened comes out of the turn here, and
@@ -3833,7 +3853,14 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       const amb = cutSentences(prose, settingCuts(check.setting, spent), 3);
       if (amb.cut.length) { prose = amb.prose; console.warn(`[turn] ambient guard: cut ${amb.cut.length} setting sentence(s)`); }
     }
+    // Style cuts and the optional display reviser cannot erase the attested effect.
+    if (missedPower(power,diff,prose)) prose=acceptedProse;
     dialogue = dialogue.filter((d) => contains(prose, d.line));
+  }
+  if (power && diff.power_result?.status==="shown" && diff.power_result.ongoing_here===true) {
+    const quote=diff.power_result.quote;
+    const changes=diff.scene_changes ?? [];
+    if(!changes.some(c=>c?.quote===quote))diff.scene_changes=[{quote},...changes];
   }
   const proseWords = words(prose).length;
 
@@ -4855,7 +4882,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   let proseRead: string | undefined;
   if (revisePass) {
     const rev = await revisePass;
-    if (rev && rev.revised + rev.dropped > 0 && rev.prose.trim()) {
+    if (rev && rev.revised + rev.dropped > 0 && rev.prose.trim() && !missedPower(power,diff,rev.prose)) {
       proseRead = rev.prose;
       const bits = [`${rev.revised} repaired`];
       if (rev.dropped) bits.push(`${rev.dropped} cut for having nothing observable left`);

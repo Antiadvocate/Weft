@@ -40,12 +40,16 @@ export function lecture(prose:string,need:ReplyNeed,cast:number) {
   const volume=cast>1 ? longest : count;
   if (volume<40) return false;
   const chain=reasons>=3 || forecasts>=2 || (questions>=3 && reasons+forecasts>=1);
-  return (volume>=40 && rehearsing) || (volume>=90 && chain) || (volume>=155 && (questions>=2 || forecasts>0)) ||
+  // A single uninterrupted speech or a long sequence of short speeches
+  // can bury the scene even without any explicit advice or predictions.
+  const dump=volume>=170 && (longest>=110 || (cast<=1 && quotedLines(prose).length>=4));
+  return dump || (volume>=40 && rehearsing) || (volume>=90 && chain) || (volume>=155 && (questions>=2 || forecasts>0)) ||
     (need!=="ordinary" && volume>=55 && (chain || forecasts>0 || questions>=2));
 }
 
 export function needsDialoguePass(prose:string,action:string,read:ActionRead,mode:ActionMode,cast:number) {
   if ((mode!=="do" && mode!=="say") || read.consults?.source || read.reads_mind_of) return false;
+  if (urgentScene(read) && speechLoad(prose).longest>=45) return true;
   return lecture(prose,replyNeed(action,read),cast);
 }
 
@@ -72,9 +76,14 @@ export const DIALOGUE_EDIT = [
   "Return only the revised scene and its footer."
 ].join(" ");
 
+export function urgentScene(read:ActionRead) {
+  return !!(read.harms?.length || read.register?.dangerous || read.threatens?.length);
+}
+
 export function dialogueDirection(s:SaveState,action:string,read:ActionRead,mode:ActionMode) {
   if(mode==="think" || mode==="story")return "";
   const need=replyNeed(action,read);
+  if (mode==="do" && urgentScene(read)) return "Let immediate danger interrupt ordinary conversation. Attend to the person most affected first. Give them a chance to react physically before anyone discusses what happened. Someone who speaks now has an urgent reason to speak and may get only a few words out. Leave explanations and ordinary errands until there is a believable chance to resume them.";
   const recent=contextHistory(s).slice(-3);
   const present=s.world.present;
   const flooded=recent.some(h=>h.present?.some(id=>present.includes(id)) &&
@@ -92,7 +101,7 @@ export function dialogueDirection(s:SaveState,action:string,read:ActionRead,mode
       (p.mood_set_turn??-10)>=Math.max(s.world.current_turn-3,s.world.context_from_turn??0);
   }).map(id=>s.characters[id]?.name).filter(Boolean);
   if(affected.length)cues.push("Let the recent shift in mood affect a choice by "+affected.join(", ")+". Consider what they were willing to do earlier and whether they would still do it. Keep the reason private and let the player notice the difference. Avoid repeating the initial reaction.");
-  if(read.shows_power || read.register?.dangerous || read.threatens?.length || read.harms?.length)
+  if(read.shows_power || read.power_effect)
     cues.push("Let what just happened interrupt ordinary plans. A witness may abandon a task, take a risk or respond to the practical danger, according to their own stakes. Leave the consequences in place after the immediate danger passes.");
   const departure=recent.slice().reverse().find(h=>h.read?.leaving?.going);
   const trip=read.leaving?.going ? read.leaving : departure?.read?.leaving;

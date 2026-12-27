@@ -6,6 +6,10 @@ Install the experimental Weft.ipa using iLoader and your own Apple signing accou
 2. Open the iPhone app. Set your model key and choose Library → Import a chronicle. Check the selected models in Tuning.
 3. Submit a turn in Play. Allow notifications when prompted. Once the turn starts, switch to another app. Leave Weft in the app switcher. The alert contains no story text.
 
+## God mode
+
+In Do, include the effect you want along with the gesture, or use a gesture whose effect the story has already established. Say remains speech and Think stays private. Weft checks declared results before saving and can ask for a corrected scene once, which adds time and model cost. If the correction also fails, replay the action. You can keep your current save. Previously recorded scenes stay as written.
+
 ## Conversations
 
 People can keep their intentions private and act on them. When you want someone to tell a long story or explain a process, ask them directly. Ordinary scenes can still run several paragraphs. If Weft detects an unsolicited speech, it can ask your selected narrator for one shorter draft before recording the scene. This may add time and model cost. Retrying the recording reuses the existing scene.
