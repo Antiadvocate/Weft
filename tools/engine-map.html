@@ -1,0 +1,121 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weft · Engine atlas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4eb;color:#163a39;font:15px/1.5 system-ui,sans-serif}
+main,header>div{max-width:1380px;margin:auto;padding:24px 4vw}header{background:#103432;color:#f6f4eb}
+header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font:normal clamp(30px,4vw,50px) Georgia,serif;letter-spacing:-1.6px}h2{font:normal 26px Georgia,serif;letter-spacing:-.4px}
+small,label,.tag{font:600 11px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.15px;color:#577270}header small{color:#a2d6bc}
+#stats{display:flex;gap:24px}#stats b{display:block;font:28px Georgia,serif}
+main{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(340px,1fr);gap:32px}
+button,input,select{font:inherit;color:inherit;border:1px solid #d3d9cb;border-radius:7px;background:#fffef9;padding:9px 12px;cursor:pointer}
+button:hover,a:hover{color:#9f472d;border-color:#bd7351}button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #d6784c;outline-offset:2px}
+#grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:44px 32px;padding:20px 0 12px;position:relative}
+.node{position:relative;text-align:left;padding:15px 14px;box-shadow:0 3px 0 #1534340b}
+.node[aria-pressed=true]{background:#145650;color:white;border-color:#145650}
+.node[aria-pressed=true] small{color:#bbefca}
+.node strong{display:block;line-height:1.2;font:normal 21px Georgia,serif;margin:6px 0}
+.node span{font-size:13px;display:block;line-height:1.4}
+.node:after{position:absolute;top:42%;right:-27px;content:"→";font:23px monospace;color:#548579}
+.node:nth-child(3):after{content:"↓";top:calc(100% + 7px);right:47%}
+.node:nth-child(4){grid-column:3;grid-row:2}.node:nth-child(5){grid-column:2;grid-row:2}.node:nth-child(6){grid-column:1;grid-row:2}
+.node:nth-child(4):after,.node:nth-child(5):after{content:"←";left:-27px;right:auto}.node:nth-child(6):after{content:none}
+#loop{padding:8px 12px;background:#e4ecdf;border-radius:5px;color:#295548;font-size:13px}
+#checks{margin-top:18px;border-top:1px solid #d3d9cb;padding-top:18px}
+#checks p,aside p{margin:10px 0;color:#425d57;font-size:14px}
+.note{margin:13px 0;background:#f4e4d6;padding:12px 15px;border-left:3px solid #b65832;color:#69321e;font-size:14px}
+#routes{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+#routes button{font-size:13px}#routes button[aria-pressed=true]{background:#145650;color:white}
+#files,.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button,#files button{font:12px ui-monospace,monospace;padding:6px 8px;overflow-wrap:anywhere}
+button.active{background:#d4ebdc;border-color:#62987e}
+aside{background:#fffef9;border:1px solid #d2d7c9;border-radius:12px;padding:20px;min-width:0;align-self:start}
+input,select{width:100%;margin:6px 0 0;min-width:0}input{cursor:text}
+article{overflow-wrap:anywhere}article h2{margin:20px 0 3px}article a{color:#1f7260;font:13px ui-monospace,monospace}
+details{padding:10px 0;border-top:1px solid #dde2d6}summary{cursor:pointer;font-weight:600;font-size:14px}
+.chips{margin-top:9px;max-height:176px;overflow:auto}
+.chips a{border:1px solid #dde2d6;border-radius:4px;padding:3px 5px;text-decoration:none}
+footer{font-size:12px;color:#5f7065;margin:18px 0}#back{font-size:12px;padding:5px 8px}
+@media(max-width:960px){main{grid-template-columns:1fr}#stats{gap:15px}#stats b{font-size:22px}}
+@media(max-width:580px){#grid{grid-template-columns:1fr;gap:23px;padding-top:12px}.node:nth-child(n){grid-column:auto;grid-row:auto;padding:10px 12px}.node strong{display:inline;margin-left:10px;font-size:18px}.node:nth-child(n):after{content:"↓";left:49%;right:auto;top:100%;font-size:17px}.node:last-child:after{content:none}.node span{margin-top:3px}main{padding-top:16px;gap:14px}header>div{padding:15px 4vw}.row{gap:5px}#stats small{font-size:10px}#stats{gap:10px}aside{padding:14px}}
+</style>
+<header><div><div><small>Weft &nbsp; / &nbsp; Engineering</small><h1>Inside the world engine</h1></div><div id="stats"></div></div></header>
+<main><section><div class="row"><h2>One turn through Weft</h2><small>Select a stage to trace it</small></div>
+<div id="grid"></div><div id="loop">↻ &nbsp; The next turn reads the accepted scene, current occupants, memories and unfinished events.</div>
+<div id="checks"></div><div id="files"></div><br>
+<small>Other paths through the engine</small><div id="routes"></div>
+<footer>The turn diagram follows the code by hand. The file explorer uses the TypeScript syntax tree. Counts include local imports, re-exports and lazy imports. Five platform connections are annotated separately. Write sites cover direct changes through s, state or save. Aliased writes and native code need manual review. Source links open GitHub main.</footer></section>
+<aside id="explorer"><div class="row"><h2>File explorer</h2><button id="back">← Previous</button></div><p>Search by file, function, tracked call or state field.</p>
+<input id="search" type="search" aria-label="Search code index" placeholder="Try memory, world.present or runTurn"><select id="pick" aria-label="Choose module"></select><article id="detail"></article></aside></main>
+<script>
+const {modules,stats}=/*GRAPH*/;
+const $=id=>document.getElementById(id);
+const stages=[
+["Enter","Player","Read the action and open a recovery journal.","Play collects a move, speech, observation or private thought. The API opens the campaign and checks old state before asking the action reader to separate the channels.","The saved turn number and story revision protect against resuming a different branch at the same turn.", "Play.tsx api.ts actionread.ts instruction.ts reconcile.ts"],
+["Plan","Simulation","Choose pressures, witnesses and likely outcomes.","The engine takes a snapshot, considers what is due and builds a prompt from the current cast, their goals, physical limits and knowledge.","A missing danger flag can coexist with a clear description of an attack. The narrator also sees the outward action and recent injuries.","turn.ts pressure.ts intent.ts reaction.ts conversation.ts fate.ts witness.ts memory.ts knowledge.ts"],
+["Narrate","Model","Stream the scene and parse its closing roster.","The selected writer receives the scene constraints, character context and recent prose. The transport records requested and reported model names. Streamed text is provisional.","A retry clears the rejected stream and its relay reference before the next draft starts.","llm.ts prompts.ts turn.ts physical.ts reviser.ts relay.ts ModelPicker.tsx"],
+["Check","Bookkeeper","Compare the draft with the world and retry conflicts.","The bookkeeper proposes changes. Its existing review can request one rewrite. If a contradiction survives, Weft can cut the passage and record the remaining text again. An unsuccessful check stops the commit.","Both passes now receive recent physical evidence. Only quotes from accepted narration survive. The model still has to recognize a contradiction.","physical.ts resolution.ts schema.ts prosecheck.ts coerce.ts turn.ts integrity.ts"],
+["Apply","Simulation","Update people, places, time and consequences.","The engine binds roles, resolves travel and exits, applies facts, updates memories, simulates offstage activity and appends history.","An offstage marker carries no travel time. A previous occupant can regain a shortened title only with supporting evidence. A wound update uses the existing injury ID.","turn.ts reconcile.ts resolution.ts places.ts exit.ts offstage.ts facts.ts schedule.ts commitments.ts"],
+["Commit","Storage","Save the accepted turn and refresh the screen.","The API commits the campaign through IndexedDB or the native disk bridge. Optional work can finish later. Each 25th committed turn can create a rolling checkpoint.","Version checks reject stale work. Rollback keeps the active save ID, even if a snapshot came from a different copy.","store.ts api.ts state.ts Play.tsx ios.ts Engine.swift"],
+["Import & rollback","","","An import gets its own save ID. A rollback restores a snapshot and keeps the active campaign identity. Repair runs before import cleanup can discard an important role.","For supported legacy errors, Weft preserves a local pre-repair checkpoint. The settings screen can copy it to a separate campaign.","reconcile.ts state.ts api.ts store.ts Settings.tsx Library.tsx"],
+["Time skips","","","Montage and interlude have separate simulation paths. They share the campaign store and do not take every step of a narrated turn.","A time skip clears short-lived scene evidence. Conflicting writes stop a stale time skip from replacing a new branch.","montage-run.ts montage.ts continuity.ts offstage.ts time.ts api.ts"],
+["Background work","","","After a turn, Play can request portraits of the scene, character details, place descriptions and updated appearance scores. These calls may finish out of order.","Optional results compete for one version. Stale results are discarded. A new turn may supersede optional work.","Play.tsx api.ts store.ts placedesc.ts sketch.ts diffusion.ts"],
+["iPhone & relay","","","The native shell runs the shared engine in JavaScriptCore. The web relay can keep a narration request alive and send a push. The web client still has to complete bookkeeping.","Bridge edges are manually annotated. An operating system interruption can still require resuming the turn.","ios.ts App.swift Engine.swift engine.js relay.ts index.ts push.ts sw.js"],
+["Authoring & world","","","Forge seeds cast, places, laws and schedules. The library and editors use the same API as play. The journal and chronicle read history.","Hand edits and corrections outrank physical excerpts. Audit utilities outside the entry graph do not run automatically.","Forge.tsx World.tsx Cast.tsx Journal.tsx Chronicle.tsx api.ts state.ts audit.ts"]
+];
+const short=f=>f.split("/").at(-1), by=f=>modules.find(m=>m.file===f), stack=[];
+let current;
+for (const [value,label] of [[stats.engine,"Engine files"],[stats.modules,"Total files"],[stats.links,"Code links"],[stats.cycles.length,"Static cycles"]])$("stats").innerHTML+='<div><b>'+value+'</b><small>'+label+'</small></div>';
+function button(parent,title,action,active=false){
+ const b=document.createElement("button"); b.textContent=title; b.onclick=action;if(active)b.className="active";parent.append(b);return b;
+}
+function filter(){
+ const q=$("search").value.trim().toLowerCase();
+ const found=modules.filter(m=>[m.file,...m.symbols.flat(),...m.writes.flat(),...m.calls.flat()].join(" ").toLowerCase().includes(q));
+ $("pick").replaceChildren(...found.map(m=>new Option(m.file,m.file)));
+ if(!found.length){$("pick").add(new Option("No matching files",""));return;}
+ if(q)inspect(found[0].file,false);else $("pick").value=current;
+}
+function openFile(file,save=true){
+ $("search").value="";filter();inspect(file,save);
+}
+function inspect(file,save){
+ if(!file)return;
+ if(current&&save&&current!==file)stack.push(current);
+ current=file;$("pick").value=file;$("back").disabled=!stack.length;
+ const m=by(file),target=$("detail"),url="https://github.com/Antiadvocate/Weft/blob/main/"+file;
+ target.innerHTML='<h2>'+short(file)+'</h2><a href="'+url+'" target="_blank" rel="noopener">'+file+' ↗</a><p>'+m.lines.toLocaleString()+' lines · '+m.writes.length+' direct write sites</p>';
+ const groups=[
+ ["Imports & connections",m.links,true],
+ ["Used by",modules.flatMap(x=>x.links.filter(([d])=>d===file).map(([,k])=>[x.file,k])),true],
+ ["Calls to key operations",m.calls],["Direct state changes",m.writes],["Exported functions",m.symbols]];
+ for(const [title,items,linked] of groups){
+   if(!items.length)continue;
+   const d=document.createElement("details");d.open=!!linked||title.startsWith("Calls");
+   d.innerHTML="<summary>"+title+" · "+items.length+"</summary><div class=chips></div>";target.append(d);
+   for(const [a,b] of items){
+    if(linked)button(d.lastChild,short(a)+(b==="import"?"":" · "+b),()=>openFile(a)).title=a;
+    else{const link=document.createElement("a");link.href=url+"#L"+b;link.target="_blank";link.rel="noopener";link.textContent=a+" · "+b;d.lastChild.append(link);}
+   }
+ }
+ if(stats.unseen.includes(file))target.insertAdjacentHTML("beforeend","<p>This file has no import path from the scanned application entry points.</p>");
+ if(file.endsWith(".swift"))target.insertAdjacentHTML("beforeend","<p>Native bridge only. Follow the source link to inspect Swift.</p>");
+ for(const b of $("files").children)b.classList.toggle("active",b.title===file);
+}
+function select(i){
+ const [name,,,desc,note,files]=stages[i];
+ document.querySelectorAll(".stage").forEach((b,j)=>b.setAttribute("aria-pressed",j===i));
+ $("checks").innerHTML='<h2>'+name+'</h2><p>'+desc+'</p><div class="note">'+note+'</div>';
+ $("files").replaceChildren();
+ const list=files.split(" ").map(f=>modules.find(m=>short(m.file)===f).file);
+ for(const f of list)button($("files"),short(f),()=>{openFile(f);if(innerWidth<=960)$("explorer").scrollIntoView()}).title=f;
+ openFile(list[0]);
+}
+stages.forEach(([title,tag,description],i)=>{
+ const b=button(i<6?$("grid"):$("routes"),title,()=>{select(i);if(innerWidth<=580)$("checks").scrollIntoView()});
+ b.className="stage";
+ if(i<6){b.classList.add("node");b.innerHTML='<small>0'+(i+1)+' · '+tag+'</small><strong>'+title+'</strong><span>'+description+'</span>';}
+});
+$("search").oninput=filter;$("pick").onchange=e=>inspect(e.target.value,true);
+$("back").onclick=()=>{if(stack.length)openFile(stack.pop(),false)};
+select(3);
+</script></html>

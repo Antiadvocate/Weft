@@ -31,7 +31,7 @@ import { relevance } from "./memory";
 import { clipText, collapseSpaces, isDigit, isLetter, isSpace, isWordChar, trimEndOf, without } from "./text";
 import { turnRead, type ActionRead } from "./actionread";
 import { doorFromVoice } from "./coerce";
-import { playerSaysAnswered, deixisNote } from "./turn";
+import { playerSaysAnswered, deixisNote } from "./conversation";
 
 export interface NpcIntent {
   char_id: string;

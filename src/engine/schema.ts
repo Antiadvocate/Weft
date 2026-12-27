@@ -14,6 +14,7 @@ const str = { type: "string" }, num = { type: "number" }, strA = A({ type: "stri
 export const SIMULATOR_JSON_SCHEMA: object = S({
   scene_summary: str,
   elapsed_minutes: num,
+  scene_changes: A(S({quote:str,resolves:str},["quote"])),
   scene_roles: A(S({name:str,quote:str,goal:str,actor_id:str,age:num,at_end:{type:"boolean"}},["name","quote"])),
   travel_quote: str,
   event_outcomes: A(S({id:str, outcome:{type:"string",enum:["occurred","cancelled"]},quote:str},["id","outcome","quote"])),
@@ -23,7 +24,7 @@ export const SIMULATOR_JSON_SCHEMA: object = S({
   locations: A(S({ char_id: str, place: str, said: str }, ["char_id", "place", "said"])),
   money: str,
   present: strA,
-  facts: A(S({ char_id: str, field: { type: "string", enum: ["fatigue","hunger","thirst","slept","condition_add","condition_remove","inventory_add","inventory_remove","wearing_add","wearing_remove","injury","injury_remove"] }, value: str }, ["char_id", "field", "value"])),
+  facts: A(S({ char_id: str, injury_id: str, field: { type: "string", enum: ["fatigue","hunger","thirst","slept","condition_add","condition_remove","inventory_add","inventory_remove","wearing_add","wearing_remove","injury","injury_remove"] }, value: str }, ["char_id", "field", "value"])),
   psyche: A(S({ char_id: str, relaxation_delta: num, mood: str, states_add: strA, states_remove: strA }, ["char_id"])),
   edges: A(S({ from: str, to: str, warmth_delta: num, trust_delta: num, power_delta: num, attraction_delta: num, fear_delta: num, note: str, roles_set: strA }, ["from", "to"])),
   stations: A(S({ char_id: str, place: str, rank: num }, ["char_id", "rank"])),

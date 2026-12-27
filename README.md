@@ -2,6 +2,10 @@
 
 A persistent, social world-simulation engine with an LLM narrator. **This build runs entirely in your browser** — no server, no backend. The engine, the saves, and everything else live on your device; it talks to language models through *your own* OpenRouter key.
 
+## Engine map
+
+[Explore the turn loop and source dependencies](https://antiadvocate.github.io/Weft/engine-map.html) or read the [audit and testing notes](docs/engine-audit.md). Every web build generates a standalone copy at `dist/engine-map.html`.
+
 ## iPhone app
 
 For local background turns and completion alerts, see [Weft for iOS](ios/README.md). The browser edition and the app have independent storage. Move a campaign by exporting and importing a chronicle.

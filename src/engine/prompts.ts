@@ -757,7 +757,7 @@ export function simulatorSchemaHint(): string {
 "traits":[{"char_id":"","label":"","origin":"","behavioral_impact":"","intensity":3}],
 "appearance":[{"char_id":"","value":"how they look right now, or a one-sentence permanent change","permanent":false}],
 "drives_update":[{"char_id":"","goal":"","progress":0,"blocker":"","priority":1}],
-"scene_roles":[{"name":"","quote":""}],"event_outcomes":[{"id":"","outcome":"occurred","quote":""}],"travel_quote":"",
+"scene_changes":[{"quote":"","resolves":""}],"scene_roles":[{"name":"","quote":""}],"event_outcomes":[{"id":"","outcome":"occurred","quote":""}],"travel_quote":"",
 "unexplained":{"what":"","witnesses":[]},
 "canon_add":["a public fact that changes the world and that everyone now knows"],
 "track":["the char_id of someone to keep following over the long run"],

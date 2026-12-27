@@ -1,6 +1,9 @@
+import { returningRole, placeReturning, logRepair } from "./reconcile";
+import { physicalRecord } from "./physical";
 import { sceneActor, immediateStakes, attestedRoles, sceneContract, recordingContract, enforceWorld, resolveTravel, resolveEvents, living, exactActor } from "./resolution";
 import { narratorFallback } from "../llm";
-import { sceneTransition, conversationCue, exchange, heard, preferenceNote, replayHistory } from "./conversation";
+export { playerSaysAnswered, deixisNote } from "./conversation";
+import { playerSaysAnswered, deixisNote, sceneTransition, conversationCue, exchange, heard, preferenceNote, replayHistory } from "./conversation";
 /**
  * The turn loop. Per turn:
  *   0. pushSnapshot (rollback ring)
@@ -734,6 +737,11 @@ export function pruneParseArtifacts(state: SaveState): string[] {
   for (const [id, c] of Object.entries(state.characters)) {
     if (id === "char_player") continue;
     if (isPersonName(c.name)) continue;
+    // Named roles may be lowercase. An active participant attested by
+    // narration or a patient with injuries is not a stray footer fragment.
+    if (state.condition[id]?.injuries?.length ||
+        (state.world.present.includes(id) && words(c.name).length >= 2 &&
+         contextHistory(state).slice(-3).some(h => h.present?.includes(id) && hasWords(unquoted(h.narrator_prose), c.name)))) continue;
     // The `auto` test used to gate on the INCOMPLETE RECORD marker, which the sketch-completion
     // pass overwrites the moment it fleshes a record out — so a phantom that had been given a
     // backstory stopped looking auto-registered and became permanently unremovable. The name is
@@ -1576,12 +1584,6 @@ export function nagDirective(names: string[]): string {
  * was satisfied several turns ago. Treat it as authoritative, because it is: no character in the
  * scene has better information about whether the player has answered than the player does.
  */
-/** Did the player just say, in whatever words, that they have already answered this? */
-export function playerSaysAnswered(read: ActionRead | unknown): boolean {
-  // as the small model read the turn; a bare string carries no reading
-  return typeof read === "object" && read !== null && !!(read as ActionRead).already_answered;
-}
-
 export function answeredDirective(read: ActionRead): string {
   if (!playerSaysAnswered(read)) return "";
   // Written flat on purpose. A directive in an epigram teaches the narrator an epigram: the
@@ -1770,24 +1772,6 @@ function emptyDiff(): SimulatorDiff {
     traits: [], threads_update: [], rumors_new: [], consequences_new: [], clocks_advance: [],
     new_characters: [], new_places: [], offscreen: [],
   };
-}
-
-/**
- * WHO "I" AND "YOU" POINT AT INSIDE THE PLAYER'S SPEECH.
- *
- * The channel note below is thorough about WHICH channel a span belongs to and says nothing about
- * whose mouth its pronouns are anchored in. A player typed, aloud, that he was not a fan of the dish
- * himself but thought his companion would enjoy it since she had never had it — and she answered
- * that he kept saying HE had never had it, and then pushed it away. The referents were swapped, and
- * the character spent her turn arguing with a line nobody spoke and catching the player in a
- * contradiction he had not made.
- *
- * It is not a hard inference; nothing had ever stated it. Every pass that reads the player's raw
- * input needs it, and the intent pass most of all, because it runs on the cheap model and its output
- * is the stance the narrator then plays.
- */
-export function deixisNote(addressee?: string): string {
-  return `Inside anything the player says in quotes, the pronouns belong to the player: I, me, my, mine and myself mean the player, and you and your mean the person the player is talking to${addressee ? `, which right now is ${addressee}` : ""}, so you and your never mean the player. Work out who each pronoun refers to that way before anyone reacts, because if a character answers as though the player said something about themselves that they actually said about the listener, it puts words in the player's mouth that they never said.`;
 }
 
 /**
@@ -3572,7 +3556,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     if (u.cost!==undefined) simUsage.cost=(simUsage.cost ?? 0)+u.cost;
   }
   const vitalityOf = (d: Partial<SimulatorDiff>): number =>
-    (d.character_exits?.length ?? 0) + (d.event_outcomes?.length ?? 0) + (d.scene_roles?.length ?? 0) +
+    (d.scene_changes?.length ?? 0) + (d.character_exits?.length ?? 0) + (d.event_outcomes?.length ?? 0) + (d.scene_roles?.length ?? 0) +
     (d.consequences_new?.length ?? 0) + (d.unexplained?.what ? 1 : 0) +
     (d.memories?.length ?? 0) + (d.facts?.length ?? 0) + ((d as any).facts_learned?.length ?? 0) +
     (d.offscreen?.length ?? 0) + (d.new_characters?.length ?? 0) + (d.canon_add?.length ?? 0) +
@@ -3732,7 +3716,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         const second = await bookkeep(cleanAgain);
         const check2 = shapeCheck(state, second.diff.prose_check, cleanAgain);
         const weight = (c: ProseCheck) => (c.refused ? 100 : 0) + c.impossible.length;
-        if (second.simOk && weight(check2) < weight(check)) {
+        if (second.simOk && !second.truncatedDiff && weight(check2) < weight(check)) {
           prose = cleanAgain;
           narrator=replacement;
           footer = parsedAgain.footer;
@@ -3757,14 +3741,17 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       const cleaned = await bookkeep(cutProse);
       if(!cleaned.simOk || cleaned.truncatedDiff || needsRewrite(shapeCheck(state,cleaned.diff.prose_check,cutProse)))
         throw new Error("The corrected scene still contradicted the world. No changes were saved.");
+      logRepair(state,"Removed a contradiction and recorded the corrected scene again.");
       prose=cutProse;
       footer=null;
+      check=shapeCheck(state,cleaned.diff.prose_check,cutProse);
       diff=cleaned.diff;
       dialogue=shapeDialogue(state,diff.dialogue,prose);
       ev.onMeta({ shifts: [cut.length
         ? `${cut.length} sentence${cut.length > 1 ? "s" : ""} could not happen and ${cut.length > 1 ? "were" : "was"} cut — ${check.impossible[0].why}`
         : `the turn contradicts the record and could not be repaired — ${check.impossible[0].why}`] });
     } else {
+      if (!refusedFirst) logRepair(state,"Rewrote a contradiction before saving the scene.");
       ev.onMeta({ shifts: [refusedFirst
         ? "the narrator model declined this turn, so it was written again on the fallback model"
         : "the turn was rewritten, because the first version described things that couldn't have happened"] });
@@ -3891,6 +3878,15 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   for (const role of attestedRoles(diff,prose)) {
     if (nameIsRetired(state,role.name)) continue;
     let id=sceneActor(state,role.name,role.actor_id);
+    if ((!id || state.characters[id]?.location === OFFSCENE) && role.atEnd) {
+      const prior = contextHistory(state).at(-1);
+      const returning = prior?.turn === turn-1 && returningRole(state,role.name,prior);
+      if (returning && (!id || id === returning)) {
+        placeReturning(state,returning);
+        id = returning;
+        logRepair(state,"Matched "+role.name+" to "+state.characters[id].name+" from the previous scene.");
+      }
+    }
     if (!id) {
       id=registerCharacter(state,{name:role.name,age:role.age,central:false,provisional:true,
         location:state.world.player_location,background:"INCOMPLETE RECORD — "+role.quote});
@@ -3905,7 +3901,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     }
     if(role.goal)(diff.drives_update ??= []).push({char_id:id,goal:role.goal,priority:2,progress:0});
   }
-  for (const row of [...(diff.character_exits ?? []),...(diff.drives_update ?? []),...(diff.locations ?? [])]) {
+  for (const row of [...(diff.character_exits ?? []),...(diff.drives_update ?? []),...(diff.locations ?? []),...(diff.facts ?? []),...(diff.psyche ?? []),...(diff.memories ?? [])]) {
     if(row)row.char_id=exactActor(state,row.char_id) ?? row.char_id;
   }
   for (const d of diff.dialogue ?? []) if(d)d.who=exactActor(state,d.who) ?? d.who;
@@ -4261,7 +4257,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   let placed=false;
   for(const id of atEnd){
     const c=state.characters[id];
-    if(!living(state,id) || c.held || c.location===state.world.player_location)continue;
+    if(!living(state,id) || c.held || c.location!==OFFSCENE)continue;
     c.location=state.world.player_location;
     c.location_since=state.world.current_time;
     delete (c as {offscene_since?:number}).offscene_since;
@@ -4858,6 +4854,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   for (const old of state.history.slice(0, -KEEP_FINDINGS)) { delete old.faults; delete old.dialogue; }
   state.history.push({
     turn, player_action: action, action_mode: mode, narrator_prose: prose,
+    physical: physicalRecord(diff, prose, state.world.player_location),
     narrator, exchange: exchange(mode,speaking,presentDuringTurn,prevLocation,diff),
     ...(thisRead !== EMPTY_READ ? { read: thisRead } : {}),
     ...(hasFindings(check) ? { faults: check } : {}),
@@ -6140,7 +6137,7 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
         // for them to have got from there to here. Unknown stamp means an unmoved character standing
         // where the forge put them, and that is not the case this guard is for — let it through.
         const sinceStamp = c.location_since;
-        if (sinceStamp && fromPid && fromPid !== pid) {
+        if (sinceStamp && fromPid && fromPid !== OFFSCENE && pid !== OFFSCENE && fromPid !== pid) {
           const needed = travelMinutesBetween(state, state.world.places[fromPid]?.name ?? "", state.world.places[pid]?.name ?? "");
           const have = minutesBetween(sinceStamp, state.world.current_time);
           if (needed > 0 && have >= 0 && have < needed) {
@@ -6436,6 +6433,11 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
         break;
       }
       case "injury": {
+        if (f.injury_id) {
+          const existing = c.injuries.find(i => i.id === f.injury_id);
+          if (existing && f.value.trim()) existing.functional_impact = f.value.trim();
+          break; // a stale reference cannot create an extra wound
+        }
         if (!f.value) break;
         // THE SAME HURT TWICE IS ONE HURT. Nothing deduped injuries the way inventory is deduped, so
         // a beat the bookkeeper recorded on three separate turns became three separate wounds: one

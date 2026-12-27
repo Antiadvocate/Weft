@@ -6,6 +6,12 @@ Install the experimental Weft.ipa using iLoader and your own Apple signing accou
 2. Open the iPhone app. Set your model key and choose Library → Import a chronicle. Check the selected models in Tuning.
 3. Submit a turn in Play. Allow notifications when prompted. Once the turn starts, switch to another app. Leave Weft in the app switcher. The alert contains no story text.
 
+## Continuity update
+
+Open an existing campaign or import a chronicle. Weft checks for supported false death records and duplicate roles. Look in Tuning → Data for the repair history and the option to copy the local pre-repair checkpoint. New scenes carry recent physical changes into narration and bookkeeping. Recovery discards rejected drafts, and stale background work cannot overwrite a newly committed turn.
+
+[Engine map](https://antiadvocate.github.io/Weft/engine-map.html) · [Audit and limits](https://github.com/Antiadvocate/Weft/blob/main/docs/engine-audit.md)
+
 ## What runs while you are away
 
 Play and observer turns run the shared engine in JavaScriptCore on a serial queue. The app starts with the action read, then runs narration, bookkeeping, drive and voice updates and an atomic write to Application Support. A local notification reports success only after the save commits while the app is inactive. The optional web relay is unused. Model requests go to the configured endpoints. The web UI stores its own settings and credentials in app-local WebKit storage. The app has no access to Safari's saves or credentials.

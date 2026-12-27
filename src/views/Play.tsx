@@ -41,7 +41,7 @@ const MODES: { id: ActionMode; label: string }[] = [
 
 interface Tip { name: string; x: number; y: number }
 
-export default function Play({ save, setSave }: { save: ClientSave; setSave: (s: ClientSave) => void }) {
+export default function Play({ save, setSave }: { save: ClientSave; setSave: React.Dispatch<React.SetStateAction<ClientSave | null>> }) {
   const draftKey = `weft-draft-${save.id}`;
   const [action, setAction] = useState(() => localStorage.getItem(draftKey) ?? "");
   const [focused, setFocused] = useState(false);
@@ -237,12 +237,17 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
   /** After a turn commits, if any character's on-sight appearance changed, re-score their
    *  intrinsic beauty in the background (one small AI call per changed character) and fold the
    *  updated save back in. Silent and non-blocking — a stale beauty for one turn is harmless. */
+  const showEnrichment = (before: ClientSave, fresh: ClientSave) => {
+    if (!runningRef.current) setSave(current =>
+      current?.id === before.id && current.story_revision === before.story_revision &&
+      fresh.story_revision === before.story_revision ? fresh : current);
+  };
   const flushBeautyRescore = async (s: ClientSave) => {
     if (!s.pending_beauty_rescore?.length) return;
     try {
       await api.rescoreBeauty(s.id);
       const fresh = await api.save(s.id);
-      if (fresh) setSave(fresh);
+      if (fresh) showEnrichment(s, fresh);
     } catch { /* non-critical; will retry on the next appearance change */ }
   };
 
@@ -258,7 +263,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
     if (!hollow) return;
     try {
       const fresh = await api.completeSketches(s.id);
-      if (fresh) setSave(fresh);
+      if (fresh) showEnrichment(s, fresh);
     } catch { /* non-critical; retried after the next turn */ }
   };
 
@@ -270,11 +275,22 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
     if (!places.some((p) => p.id !== "loc_offscene" && (!String(p.description_facts ?? "").trim() || p.stale_note))) return;
     try {
       const fresh = await api.describePlaces(s.id);
-      if (fresh) setSave(fresh);
+      if (fresh) showEnrichment(s, fresh);
     } catch { /* non-critical; retried after the next turn */ }
   };
 
-  const flushPostTurn = (s: ClientSave) => { void flushBeautyRescore(s); void flushSketches(s); void flushPlaceDescriptions(s); void flushIllustration(s); };
+  // Avoid buying several results against the same revision. The first
+  // request may overlap the next turn, so also check before starting another.
+  const latestSave = useRef(save);
+  latestSave.current = save;
+  const flushPostTurn = async (s: ClientSave) => {
+    // onDone fires just before streamTurn returns and releases runningRef.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    for (const work of [flushBeautyRescore, flushSketches, flushPlaceDescriptions, flushIllustration]) {
+      if (runningRef.current || latestSave.current.id !== s.id) break;
+      await work(s);
+    }
+  };
 
   const runAction = async (a: string, channel:ActionMode=mode, preflight=false) => {
     if (!a) return;
@@ -551,7 +567,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
     illustratingRef.current = true; setIllustrating(true);
     try {
       const { save: after } = await api.illustrate(s.id, last.turn);
-      if (!runningRef.current) setSave(after);
+      showEnrichment(s, after);
     } catch { /* the turn stands whether or not it got a picture */ }
     finally { illustratingRef.current = false; setIllustrating(false); }
   };

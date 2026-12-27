@@ -1,19 +1,27 @@
 /** IndexedDB save store. Plain JSON values; comfortably holds image data URLs. */
 import type { SaveState } from "./engine/types";
 import { enforceWorld } from "./engine/resolution";
-import { sanitize } from "./engine/state";
+import { sanitize, uid } from "./engine/state";
 
 import { disk, ios } from "./ios";
 
 const native = () => !!(ios || globalThis.weftDisk);
+// Native writes go through the same queue as the read/compare/write pair.
+// The app owns the disk exclusively while its background engine runs.
+let pending: Promise<unknown> = Promise.resolve();
+function serial<T>(work: () => Promise<T>) {
+  const next = pending.then(work, work);
+  pending = next.catch(() => {});
+  return next;
+}
 const read = async (id: string): Promise<SaveState | undefined> => native()
   ? JSON.parse(await disk("get", id) || "null")
   : tx("readonly", store => store.get(id));
 const write = (s: SaveState) => native()
-  ? disk("put", s.id, JSON.stringify(s))
+  ? serial(() => disk("put", s.id, JSON.stringify(s)))
   : tx("readwrite", store => store.put(s));
 const remove = (id: string) => native()
-  ? disk("delete", id)
+  ? serial(() => disk("delete", id))
   : tx("readwrite", store => store.delete(id));
 
 const DB = "weft";
@@ -62,6 +70,7 @@ function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest):
  */
 export async function putSave(s: SaveState): Promise<void> {
   enforceWorld(s);
+  s.revision = s.story_revision = uid("rev");
   s.updated_at = new Date().toISOString();
   try {
     await write(s);
@@ -70,6 +79,44 @@ export async function putSave(s: SaveState): Promise<void> {
     console.warn("[store] save held a value structured clone refused — falling back to a JSON scrub");
     await tx("readwrite", (store) => store.put(JSON.parse(JSON.stringify(s))));
   }
+}
+
+/** Optional work loses to any edit. A paid turn may supersede optional
+ * enrichment, but never a rollback, deletion, edit or another committed turn. */
+export async function commitCurrent(s: SaveState, kind: "background" | "turn"): Promise<boolean> {
+  const field = kind === "turn" ? "story_revision" : "revision";
+  const expected = s[field];
+  const matches = (old?: SaveState) => !!old && old[field] === expected;
+  enforceWorld(s);
+  s.revision = uid("rev");
+  if (kind === "turn") s.story_revision = s.revision;
+  s.updated_at = new Date().toISOString();
+  if (native()) return serial(async () => {
+    if (!matches(await read(s.id))) return false;
+    await disk("put", s.id, JSON.stringify(s));
+    return true;
+  });
+  const db = await open();
+  return new Promise<boolean>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    db.close();
+    const store = tx.objectStore(STORE);
+    const get = store.get(s.id);
+    let written = false;
+    tx.oncomplete = () => resolve(written);
+    tx.onabort = () => reject(tx.error ?? new Error("Save transaction aborted"));
+    get.onsuccess = () => {
+      if (!matches(get.result)) return;
+      try {
+        try { store.put(s); }
+        catch (err) {
+          if (!(err instanceof DOMException) || err.name !== "DataCloneError") throw err;
+          store.put(JSON.parse(JSON.stringify(s)));
+        }
+        written = true;
+      } catch (err) { tx.abort(); reject(err); }
+    };
+  });
 }
 
 export async function getSave(id: string): Promise<SaveState | null> {
@@ -84,6 +131,7 @@ export async function deleteSave(id: string): Promise<void> {
   // used to orphan them in IndexedDB forever
   await remove(`${id}::recovery`).catch(() => {});
   await remove(`${id}::backup`).catch(() => {});
+  await remove(id+"_continuity::backup").catch(() => {});
 }
 
 export async function listSaves(): Promise<{ id: string; name: string; updated_at: string; turn: number; world_name: string }[]> {
