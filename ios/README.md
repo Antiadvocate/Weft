@@ -1,0 +1,21 @@
+# Weft for iPhone
+
+Install the experimental Weft.ipa using iLoader and your own Apple signing account. The app requires iOS 17 or newer. **Use iOS 26 or later for long background turns.** Keep the same app identifier when updating and export your saves before reinstalling or changing signing accounts.
+
+1. In the browser version go to Tuning → Data and export your chronicle to Files.
+2. Open the iPhone app. Set your model key and choose Library → Import a chronicle. Check the selected models in Tuning.
+3. Submit a turn in Play. Allow notifications when prompted. Once the turn starts, switch to another app. Leave Weft in the app switcher. The alert contains no story text.
+
+## What runs while you are away
+
+Play and observer turns run the shared engine in JavaScriptCore on a serial queue. The app starts with the action read, then runs narration, bookkeeping, drive and voice updates and an atomic write to Application Support. A local notification reports success only after the save commits while the app is inactive. The optional web relay is unused. Model requests go to the configured endpoints. The web UI stores its own settings and credentials in app-local WebKit storage. The app has no access to Safari's saves or credentials.
+
+On iOS 26 the app requests a user-initiated continued processing task. When iOS cannot grant it, and on earlier systems, only the ordinary brief grace period is available. System resource limits, network outages, cancellation and force-quitting can interrupt a turn. Reopen the chronicle to recover from the local journal. Recovery can require another model call. The journal can restore an unsent action or salvage a partial scene if a stream was interrupted. Local alerts depend on notification permissions and Focus. They can be changed in iOS Settings.
+
+Optional illustrations, additional character sketches, map descriptions, world generation, time skips, and automatic follow-up turns still depend on the interface being active. A story-edit request waits for your choice.
+
+## Build and test
+
+With Xcode 26, Node 24 and dependencies installed via npm ci, run `bash ios/build.sh` from the repository root. The script builds the local UI and standalone engine, exercises scripted model responses, compiles the arm64 app and checks the resulting build/Weft.ipa. The GitHub Actions workflow also produces a downloadable archive. Sign the IPA when sideloading.
+
+For a device check, import a copy of a chronicle and note the current turn. Submit an action, switch apps during generation, wait for the saved notification, then verify the turn advanced once with the recorded history. Repeat while switching during bookkeeping. Test cancellation separately and check that it produces no saved alert. Do not force-quit to test normal app switching.

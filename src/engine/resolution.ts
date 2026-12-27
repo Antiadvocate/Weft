@@ -1,7 +1,7 @@
 /** A proposal from the writer or recorder is never by itself a change of scene.
  * These checks run on the final prose and the state from BEFORE the change. */
 import type { SaveState, SimulatorDiff, WorldBible, ConsequenceEvent } from "./types";
-import { collapseSpaces, unquoted, hasWords } from "./text";
+import { collapseSpaces, unquoted, hasWords, words, paragraphs } from "./text";
 
 export function worldLaws(b?: Partial<WorldBible>): string {
   if (!b) return "";
@@ -85,6 +85,47 @@ export function resolveTravel(s:SaveState, diff:SimulatorDiff, prose:string, shi
   shifts.push("The scene stayed at "+name+" because no travel was shown.");
 }
 
+/** A shortened title can refer back to one person in this room. Never use
+ * this for offstage lookups, proper names or two interchangeable guards. */
+export function sceneActor(s:SaveState, name:string, actor?:string) {
+  const exact=exactActor(s,name);
+  if(exact)return exact;
+  const present=s.world.present.filter(id=>id!=="char_player" && living(s,id));
+  if(actor && present.includes(actor))return actor;
+  const parts=(v:string)=>words(key(v)).filter(w=>w!=="the");
+  const title=parts(name);
+  if(title.length<2)return;
+  const matching=present.filter(id=>{
+    const label=parts(s.characters[id].name);
+    if(label.length<=title.length || label.at(-1)!==title.at(-1))return false;
+    return title.every(w=>label.includes(w));
+  });
+  return matching.length===1 ? matching[0] : undefined;
+}
+
+/** The reader sometimes describes a dangerous act correctly in did and
+ * leaves every optional tag empty. Give the narrator a second source of
+ * evidence, including injuries still being treated in the current scene. */
+export function immediateStakes(s:SaveState):string {
+  const read=s.action_read?.turn===s.world.current_turn && s.action_read.mode!=="think" ? s.action_read.read : undefined;
+  const witnesses=s.world.present.filter(id=>living(s,id));
+  const current=witnesses.flatMap(id=>{
+    const c=s.condition?.[id];
+    const injuries=(c?.injuries??[]).filter(i=>i.turn!==undefined && i.turn>=s.world.current_turn-3);
+    const shaken=(c?.psyche?.relaxation??0)<=-6;
+    if(!injuries.length && !shaken)return [];
+    return [s.characters[id].name+" — "+[...injuries.map(i=>i.functional_impact||i.type),shaken ? c.psyche.mood : ""].filter(Boolean).join(", ")];
+  });
+  const urgent=read?.register?.dangerous || read?.harms?.length || read?.threatens?.length || current.length;
+  if(!urgent && !read?.did && !read?.shows_power)return "";
+  return [
+    read?.did ? "Visible action: "+read.did : "",
+    ...current,
+    "Judge the physical stakes from the act itself even when it accompanies a question. Preserve changes to bodies and objects until something changes them again.",
+    urgent ? "If anyone is still in danger, let that interrupt routine duties, social rituals and unfinished questions. Show what each witness actually manages to do with the time and options available. Someone can seek cover, help, flee, comply or resist for a concrete reason. Carry that response into the next moment. Advance a consequence before returning to ordinary conversation." : "If this act changes what is safe or possible, let the witnesses change their plans on the page before resuming ordinary business."
+  ].filter(Boolean).join("\n");
+}
+
 export function sceneContract(s:SaveState, due?:ConsequenceEvent):string {
   const room=s.world.places[s.world.player_location]?.name;
   const names=s.world.present.map(id=>s.characters[id]?.name).filter(Boolean);
@@ -107,6 +148,7 @@ export function recordingContract(s:SaveState, due?:ConsequenceEvent):string {
     "Write a compact change record. Put scene_summary, elapsed_minutes, physical changes, deaths and event outcomes first. Omit empty fields, examples, unchanged data and speculative details. Limit memories to one short new fact per witness.",
     "Check even incidental people and objects against world rules. Quote violations in prose_check.impossible with the reason. For a change of the player's location give travel_quote, the exact prose showing the move. A more precise name for the same room is no move.",
     "Give each new speaker or victim a scene_roles entry with name (the exact role used in narration), quote (the sentence placing them here) and optional goal. Reuse the role for dialogue, drives and exits. Never borrow another person's id. A single reaction is not a lasting trait. For unexplained events give unexplained.what and only actual witnesses.",
+    "Use actor_id for a known person even when the wording of a role changes. Give the stated age when known. Set at_end true only for someone physically with the player at the end, with a supporting quote from the final scene. Omit people merely mentioned. Keep a living person who runs an errand alive. An ongoing injury is the same wound unless there was a second injury.",
     "On consequences_new, requires_actor names the person who must personally act. source_char only caused the event. For pending events return event_outcomes with id, outcome (occurred or cancelled), and quote copied from the prose showing completion or impossibility. An intention or reminder leaves it pending.",
     ...pending.map(e=>e.id+" "+(e.id===due?.id?"due":"pending")+" "+e.description)
   ].join("\n");
@@ -132,6 +174,9 @@ export function attestedRoles(diff:SimulatorDiff,prose:string) {
   return diff.scene_roles.filter(r=>r && typeof r.name==="string" && key(r.name).length>=3 &&
     r.name.length<=80 && attested(prose,r.quote) && hasWords(key(r.quote),key(r.name)))
     .slice(0,8).map(r=>({name:r.name.trim(),quote:r.quote.slice(0,300),
+      actor_id:typeof r.actor_id==="string" ? r.actor_id : undefined,
+      age:typeof r.age==="number" && r.age>=0 && r.age<=200 ? r.age : undefined,
+      atEnd:r.at_end===true && attested(paragraphs(prose).slice(-2).join(" "),r.quote),
       goal:typeof r.goal==="string" ? r.goal.trim().slice(0,180) : ""}));
 }
 

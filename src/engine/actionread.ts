@@ -169,7 +169,7 @@ export const ACTION_READ_SCHEMA: object = S({
   public_act: { type: "string", enum: ["none", "boon", "works", "harm", "mass_harm"] },
   ending_stance: { type: "string", enum: ["", "holds", "retracts"] },
   reported_speech: bool, declared_minutes: num,
-});
+}, ["did","harms","threatens","shows_power","register"]);
 
 const SYSTEM = `You read one turn of an interactive story, meaning what the player typed for their character, and say what it means as fields the game can act on, without writing any of the story yourself.
 
@@ -316,7 +316,7 @@ export function shapeRead(state: SaveState, g: any): ActionRead {
     reads_mind_of: ids(state, [g.reads_mind_of])[0] ?? "",
     disputes_past: !!g.disputes_past,
     private_screen: !!g.private_screen,
-    register: { intimate: !!g.register?.intimate, dangerous: !!g.register?.dangerous, hushed: !!g.register?.hushed },
+    register: { intimate: !!g.register?.intimate, dangerous: !!g.register?.dangerous || (Array.isArray(g.harms) && g.harms.some((h:any) => !!h?.what)) || ids(state,g.threatens,true).length>0 || g.attempt?.stakes==="dangerous", hushed: !!g.register?.hushed },
     open_call: g.open_call === "room" || g.open_call === "broadcast" ? g.open_call : "none",
     public_act: ["boon", "works", "harm", "mass_harm"].includes(g.public_act) ? g.public_act : "none",
     ending_stance: g.ending_stance === "holds" || g.ending_stance === "retracts" ? g.ending_stance : "",
@@ -351,7 +351,7 @@ export async function readAction(state: SaveState, action: string, mode = "do", 
   let read: ActionRead = { ...EMPTY_READ };
   try {
     const model = state.model_settings.simulator_model;
-    const out = await complete(buildMessages(SYSTEM, ctx, "Read the turn. Reply with the JSON only.", model), model, state.model_settings.fallback_model, { schema: ACTION_READ_SCHEMA, name: "action_read" }, 900, { signal });
+    const out = await complete(buildMessages(SYSTEM, ctx, "Read the turn. Check did and said against harms, threatens, shows_power and register.dangerous before returning JSON. An actual attack belongs in harms even if the outcome is uncertain. Set kills only for a declared death. A threat can accompany an attack. Danger to bystanders counts even if the player cannot be hurt. Use ids or someone for unknown victims. Keep thoughts private.", model), model, state.model_settings.fallback_model, { schema: ACTION_READ_SCHEMA, name: "action_read" }, 900, { signal });
     read = shapeRead(state, safeJson<any>(out.text, null));
   } catch (e: any) {
     if (e instanceof Cancelled) throw e;

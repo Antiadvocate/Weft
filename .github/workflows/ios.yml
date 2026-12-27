@@ -1,0 +1,26 @@
+name: Weft for iOS
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', 'src/**', 'public/**', 'index.html', 'package*.json', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: bash ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weft-iOS
+          path: build/Weft.ipa
+          if-no-files-found: error

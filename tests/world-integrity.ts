@@ -136,3 +136,44 @@ try{
   }
 }finally{globalThis.fetch=original;}
 console.log("PASS travel, private continuity, event evidence, witnesses, roles, terminal state, recovery");
+
+// A fast errand is a departure. An unrelated death or dialogue cannot change that.
+for (const line of [
+  "Warden is gone before the last word is out.",
+  "Warden vanishes through the gate. Clerk is dead.",
+  "Warden is gone. Clerk is dead.",
+  'Clerk says, "Warden is dead." Warden takes a seat.',
+  "Warden's coat was gone. Clerk's phone is dead.",
+]) {
+  const s = fixture();
+  applyDiff(s,stub(),"I watch.",line,true);
+  assert.notEqual(s.characters.char_a.status,"dead",line);
+  if(line.includes("Clerk is dead."))assert.equal(s.characters.char_b.status,"dead");
+}
+for(const line of ["Warden's head is gone.","Warden is dead.","Warden was erased."]){
+  const s = fixture();
+  applyDiff(s,stub(),"I watch.",line,true);
+  assert.equal(s.characters.char_a.status,"dead",line);
+}
+
+{
+  const { sceneActor, immediateStakes, attestedRoles } = await import("../src/engine/resolution");
+  const s=fixture();
+  s.characters.char_a.name="Senior bridge keeper";
+  assert.equal(sceneActor(s,"the senior keeper"),"char_a");
+  s.characters.char_b.name="Senior canal keeper";
+  assert.equal(sceneActor(s,"the senior keeper"),undefined);
+  assert.equal(sceneActor(s,"the senior keeper","char_a"),"char_a");
+  assert.equal(sceneActor(s,"the senior keeper","char_c"),undefined);
+  const prose="A courier runs away.\n\nYou arrive at the bridge.\n\nThe keeper stops you.";
+  const d={...stub(),scene_roles:[{name:"courier",quote:"A courier runs away.",at_end:true},{name:"keeper",quote:"The keeper stops you.",at_end:true}]};
+  assert.deepEqual(attestedRoles(d,prose).map(r=>r.atEnd),[false,true]);
+  s.condition.char_a.injuries.push({id:"i",type:"arm wound",functional_impact:"cannot lift the gate",turn:1,permanent:false,cause:"fall"});
+  assert.match(immediateStakes(s),/cannot lift the gate/);
+  s.world.present=[];
+  setRead(s,"I wait.",{did:"The river overflows."});
+  assert.doesNotMatch(immediateStakes(s),/cannot lift the gate/);
+  assert.match(immediateStakes(s),/river overflows/);
+  setRead(s,"I wait.",{did:"secret"},"think");
+  assert.equal(immediateStakes(s),"");
+}

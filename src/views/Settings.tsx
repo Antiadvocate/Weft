@@ -1,3 +1,4 @@
+import { ios } from "../ios";
 import React, { useState } from "react";
 import { beatCooldown } from "../engine/pressure";
 import { ModelPicker, loadLocalModels } from "./ModelPicker";
@@ -927,7 +928,11 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
         });
       }} />
       <LocalImages />
-      <BackgroundTurns />
+      {ios ? <section className="card p-4 space-y-3">
+        <h3>Background turns</h3>
+        <p className="text-sm">You can switch apps while Weft writes and records your turn. iOS 26 can grant extra time. If iOS interrupts, reopen the chronicle to recover. Keep Weft open in the app switcher.</p>
+        <button className="btn btn-ghost w-full" onClick={() => ios!.postMessage({op:"notifications"})}>Turn alerts in iOS Settings</button>
+      </section> : <BackgroundTurns />}
       <div className="card p-4" data-tour="set-models">
         <div className="font-mono text-[10px] uppercase tracking-widest mb-1" style={{ color: "var(--text-lo)" }}>Models (OpenRouter ids, or local/…)</div>
         <ModelPicker label="Narrator — the voice" value={draft.narrator_model} onChange={setM("narrator_model")} />
@@ -1163,6 +1168,11 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
       <button className="btn btn-ghost w-full" style={{ height: 46 }} onClick={async () => {
         const { name, json } = await api.exportSave(save.id);
         const filename = `${name}.weaver.json`;
+        if (ios) {
+          try { await ios.postMessage({ op: "export", filename, json }); }
+          catch { alert("Couldn't export this save. Try Copy save instead."); }
+          return;
+        }
         // 1) iOS/modern: native share sheet with a real file (Save to Files, AirDrop, Messages…)
         try {
           const file = new File([json], filename, { type: "application/json" });
