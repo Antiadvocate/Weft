@@ -1,3 +1,4 @@
+import { instructionFromRead, type StoryInstruction } from "../engine/instruction";
 import { ios, runNative } from "../ios";
 import { narratorFallback } from "../llm";
 /** The engine, in your browser. Mirrors the old server API exactly so the views
@@ -2193,6 +2194,7 @@ export function scrubImported<T>(value: T, dropped = { keys: 0, images: 0 }, dep
 }
 
 export interface TurnEvents {
+  onInstruction?: (found:StoryInstruction)=>void;
   onPhase?: (phase: string) => void;
   onDelta?: (text: string) => void;
   onMeta?: (meta: Record<string, unknown>) => void;
@@ -2315,8 +2317,9 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
   if (ios) {
     try {
       const { signal, ...options } = opts ?? {};
-      const result = await runNative(saveId, { action, mode, options }, ev, signal);
-      if (result.kind === "cancel") ev.onCancel?.();
+      const result = await runNative(saveId, { action, mode, options, preflight: !!ev.onInstruction }, ev, signal);
+      if (result.kind === "instruction") ev.onInstruction?.(result.found);
+      else if (result.kind === "cancel") ev.onCancel?.();
       else if (result.kind === "completed") ev.onDone?.(await api.save(saveId));
       else ev.onError?.(result.message ?? "Turn interrupted");
     } catch (e: any) { ev.onError?.(e?.message ?? "Turn interrupted"); }
@@ -2342,6 +2345,11 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
     // people known only by their job get the name their own record gives them (engine/sketch.ts)
     for (const n of adoptProperNames(s)) console.info(`[cast] ${n}`);
     writeJournal(saveId, { turn: s.world.current_turn, action: act, mode: observe ? "story" : mode, ts: Date.now(), job });
+    if (ev.onInstruction && !observe) {
+      ev.onPhase?.("reading");
+      const found = instructionFromRead(await readAction(s, act, mode, opts?.signal), act);
+      if (found) { clearJournal(saveId); ev.onInstruction(found); return; }
+    }
     let proseAcc = "";
     let lastJournaled = 0;
     await runTurn(s, act, {

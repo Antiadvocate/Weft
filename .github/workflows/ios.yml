@@ -1,7 +1,7 @@
 name: Weft for iOS
 on:
   push:
-    branches: [main, ios-background-turns]
+    branches: [main]
     paths: ['ios/**', 'src/**', 'public/**', 'index.html', 'package*.json', '.github/workflows/ios.yml']
   workflow_dispatch:
 

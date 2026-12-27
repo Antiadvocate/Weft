@@ -1,3 +1,4 @@
+import { ios } from "../ios";
 import { ACT_NOW, conversationPace } from "../engine/conversation";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -275,7 +276,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
 
   const flushPostTurn = (s: ClientSave) => { void flushBeautyRescore(s); void flushSketches(s); void flushPlaceDescriptions(s); void flushIllustration(s); };
 
-  const runAction = async (a: string, channel:ActionMode=mode) => {
+  const runAction = async (a: string, channel:ActionMode=mode, preflight=false) => {
     if (!a) return;
     setAction(""); setError(null); setRunning(true); runningRef.current = true; setProseDone(false); setLiveProse(""); setReads([]); setPhase("pressure");
     setLiveAction(a); // your words go up as a bubble immediately — they anchor the reading while the world works
@@ -285,6 +286,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
     cancelRef.current = ctrl;
     try {
       await streamTurn(save.id, a, channel, {
+        onInstruction: preflight ? (found) => { failed=true; setInstr({action:a,found}); } : undefined,
         onPhase: (p) => { setPhase(p); if (p && p !== "reading" && p !== "pressure" && p !== "narrator" && p !== "eco") setProseDone(true); },
         onRead: setReads,
         onDelta: (t) => setLiveProse((p) => p + t),
@@ -373,6 +375,7 @@ export default function Play({ save, setSave }: { save: ClientSave; setSave: (s:
     // as Rabi's action and was played as him reading email in a towel. The small model reads what
     // was typed first (the turn reuses the same read), and an instruction about the story gets the
     // tools offered before anything is sent. See engine/actionread.ts.
+    if (ios) return runAction(a,mode,true);
     setRunning(true); setPhase("reading");
     let found: StoryInstruction | null = null;
     try { found = instructionFromRead(await api.readAction(save.id, a, mode), a); }

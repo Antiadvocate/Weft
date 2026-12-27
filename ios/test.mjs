@@ -57,7 +57,7 @@ async function run({resume=false, cancel=false, fail=false}={}) {
     },
   });
   vm.runInContext(source,ctx,{filename:"engine.js"});
-  await ctx.startTurn({id:save.id,key:"fixture",action:"I look up.",mode:"do",resume});
+  await ctx.startTurn({id:save.id,key:"fixture",action:"I look up.",mode:"do",preflight:true,resume});
   const result = await promise;
   return {result,models,phases,writes};
 }

@@ -79,6 +79,7 @@ export async function getSave(id: string): Promise<SaveState | null> {
 
 export async function deleteSave(id: string): Promise<void> {
   await remove(id);
+  if (native()) await remove(id+"::journal");
   // side rows (recovery/backup) carry full state copies incl. image data — deleting the save
   // used to orphan them in IndexedDB forever
   await remove(`${id}::recovery`).catch(() => {});

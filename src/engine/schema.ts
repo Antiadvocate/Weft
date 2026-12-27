@@ -14,7 +14,7 @@ const str = { type: "string" }, num = { type: "number" }, strA = A({ type: "stri
 export const SIMULATOR_JSON_SCHEMA: object = S({
   scene_summary: str,
   elapsed_minutes: num,
-  scene_roles: A(S({name:str,quote:str,goal:str},["name","quote"])),
+  scene_roles: A(S({name:str,quote:str,goal:str,actor_id:str,age:num,at_end:{type:"boolean"}},["name","quote"])),
   travel_quote: str,
   event_outcomes: A(S({id:str, outcome:{type:"string",enum:["occurred","cancelled"]},quote:str},["id","outcome","quote"])),
   unexplained: S({what:str,witnesses:strA},["what","witnesses"]),

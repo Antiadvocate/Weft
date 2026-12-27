@@ -1,4 +1,4 @@
-import { attestedRoles, sceneContract, recordingContract, enforceWorld, resolveTravel, resolveEvents, living, exactActor } from "./resolution";
+import { sceneActor, immediateStakes, attestedRoles, sceneContract, recordingContract, enforceWorld, resolveTravel, resolveEvents, living, exactActor } from "./resolution";
 import { narratorFallback } from "../llm";
 import { sceneTransition, conversationCue, exchange, heard, preferenceNote, replayHistory } from "./conversation";
 /**
@@ -101,7 +101,7 @@ import { accruePhysiology, applyMeal, applyDrink, applySleep, applyRelaxationCei
 import { SIMULATOR_JSON_SCHEMA } from "./schema";
 import { neutralUndertow } from "./undertow";
 import { readScene, sceneCutDirective, perceptionGapDirective, screenPrivacyNote } from "./scene";
-import { clipText, clipTail, overlapRatio, splitSentencesOutsideQuotes, paragraphs, words, between, without, collapseSpaces, hasWords, trimEndOf } from "./text";
+import { unquoted, clipText, clipTail, overlapRatio, splitSentencesOutsideQuotes, paragraphs, words, between, without, collapseSpaces, hasWords, trimEndOf } from "./text";
 import { clamp } from "./num";
 
 export interface TurnEvents {
@@ -1598,6 +1598,17 @@ export const DEFAULT_TRAVEL_MIN = 24 * 60;
 /** Violence that leaves no body. A detector built on bodies going still cannot see an annihilation,
  *  which is the entire register a player with god mode reaches for. See the forced-death detector. */
 const ERASURE = /\b(erased|unmade|obliterated|annihilated|wiped (out|from existence)|removed from existence|ceased to exist|no longer exists?|is not there any\s?more|simply is not there|disintegrat\w+|is gone\b|are gone\b|was gone\b|were gone\b)/i;
+
+/** Departing and dying have different consequences. Require a direct link
+ * to the person even when another sentence describes actual violence. */
+function namedDeath(narration: string, name: string): boolean {
+  const first = words(name)[0];
+  if (!first || ["a","an","the"].includes(first.toLowerCase())) return false;
+  const who = first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${who}\\b\\s+(?:is dead|lies dead|falls dead|dies|died|is killed|was killed|stops breathing|stopped breathing|ceased to exist|no longer exists|(?:is |was )?(?:erased|unmade|obliterated|annihilated|disintegrated))\\b`, "i").test(narration)
+    || new RegExp(`\\b${who}[’']s head (?:is|was) gone\\b`, "i").test(narration)
+    || new RegExp(`\\b(?:killed|slew|erased|unmade|obliterated|annihilated|removed from existence)\\s+${who}\\b(?![’'])`, "i").test(narration);
+}
 
 /** Two places the player is known to have walked between directly, when the clock stamps for the
  *  trip have already scrolled out of the window. Adjacency is the fact worth keeping; the exact
@@ -3161,7 +3172,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // Explicit dialogue still counts when the optional action reader is offline.
   const speaking=!!turnRead(state).said?.length || !!turnRead(state).reported_speech ||
     (mode==="do" && quotedLines(storyAction).length>0);
-  const conversation=[sceneTransition(state),plain ? seenNote : "",sceneContract(state,verdict.due_consequence),preferenceNote(state,memQuery),conversationCue(state,mode,speaking,action)].filter(Boolean).join("\n");
+  const conversation=[sceneTransition(state),plain ? seenNote : "",sceneContract(state,verdict.due_consequence),preferenceNote(state,memQuery),conversationCue(state,mode,speaking,action),immediateStakes(state)].filter(Boolean).join("\n");
   const fullDirective = actNote + seenNote + consultNote + cameNote + heardNote + directive + forbid + forbiddenGate + lawDirective + earnedResponse + arrivalNote + departureNote + inboundNote + worldMovedNote + sceneNote + perceptionNote + nagNote + crowdNote + giftNote + bodyNote + publicNote + stallDirective + ditherDirective + focusFilter + interiorGuard + leakFix + risenNote + maximNote + (fate.forceArrival || fate.act === "convergence" ? "" : restProtection) + contractFix + "\n" + (restoration && tensionNow <= 3 && !fate.active ? "" : undertow.directive) + fateNote + pronounLock + arrivals + echoBan(state) + frameDirective(state, state.world.present, focused.map((f) => f.id)) + groundShared + witnessed + habitDirective(state, state.world.present, register.guarded) + missDirective(state, state.world.present) + scheduleDirective(state, state.world.present, register.guarded) + missedNote(state, state.world.present)
     // THE PLAYER CHECKING A SETTLED FACT AGAINST SOMETHING OUTSIDE THE ROOM. The verdict goes in
     // before the prose, the way attempt.ts resolves an attempt before a word is written — a witness
@@ -3876,16 +3887,22 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // Bind named roles before exits, witness checks and dialogue attribution.
   // The footer can fill in other people but cannot give one person's speech
   // or plans to a different member of the cast with a similar title.
+  const atEnd = new Set<string>();
   for (const role of attestedRoles(diff,prose)) {
     if (nameIsRetired(state,role.name)) continue;
-    let id=exactActor(state,role.name);
+    let id=sceneActor(state,role.name,role.actor_id);
     if (!id) {
-      id=registerCharacter(state,{name:role.name,central:false,provisional:true,
+      id=registerCharacter(state,{name:role.name,age:role.age,central:false,provisional:true,
         location:state.world.player_location,background:"INCOMPLETE RECORD — "+role.quote});
       state.world.present.push(id);
       arrivalShifts.push(role.name+" entered the story.");
     }
     if(!state.world.present.includes(id) || !living(state,id) || id==="char_player")continue;
+    if(role.atEnd)atEnd.add(id);
+    const actor=state.characters[id];
+    if(actor.name!==role.name && !actor.aliases?.includes(role.name)){
+      actor.aliases=[...(actor.aliases??[]),role.name];
+    }
     if(role.goal)(diff.drives_update ??= []).push({char_id:id,goal:role.goal,priority:2,progress:0});
   }
   for (const row of [...(diff.character_exits ?? []),...(diff.drives_update ?? []),...(diff.locations ?? [])]) {
@@ -4141,11 +4158,11 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // it. Otherwise the claim is left as just that — a claim — and the character stays alive until the
     // world actually resolves them.
     diff.character_exits = (diff.character_exits ?? []).filter((e) => {
-      if (e.kind === "dead") {
+      if (normalizeStatus(e.kind) === "dead") {
         const present = state.world.present.includes(e.char_id);
-        if (present) return true;
         const name = state.characters[e.char_id]?.name;
-        const depicted = DEPART_IN_PROSE(prose, name); // reuse: was their leaving/end actually shown?
+        if (present && !DEPART_IN_PROSE(prose, name)) return true;
+        const depicted = !!name && namedDeath(unquoted(prose), name);
         if (!depicted) { vetoed++; console.warn(`[turn] death clamp: refused to kill off-scene ${name} on a dialogue claim alone`); }
         return depicted;
       }
@@ -4203,12 +4220,12 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // live in dialogue, but it does not become a recorded fact that later turns treat as true.
   {
     const assertsDeath = (text: string): string | null => {
-      const m = text?.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)('s)?\b[^.]*\b(is dead|is gone|died|was killed|killed|dead on the|corpse|body)\b/);
+      const m = text?.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)('s)?\b[^.]*\b(is dead|died|was killed|killed|dead on the|corpse|body)\b/);
       return m ? m[1] : null;
     };
     const livingByName = (name: string) => Object.entries(state.characters).find(([, c]) =>
       c.status !== "dead" && c.status !== "departed" && (c.name.toLowerCase() === name.toLowerCase() || c.name.toLowerCase().startsWith(name.toLowerCase() + " ")));
-    const deathDepicted = (name: string) => DEPART_IN_PROSE(prose, name);
+    const deathDepicted = (name: string) => namedDeath(unquoted(prose), name);
     let falseDeath = 0;
     const scrubDeath = (text: string): boolean => {
       const who = text ? assertsDeath(text) : null;
@@ -4239,6 +4256,18 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   const presentBeforeDiff = [...(state.world.present ?? [])];
   const aliveBeforeDiff = new Set(Object.entries(state.characters).filter(([, c]) => c && c.status !== "dead").map(([id]) => id));
   let shifts = applyDiff(state, diff, action, prose, !!footer);
+  // An arrival belongs to the resolved destination. Attest against the
+  // closing scene so a speaker at the origin cannot follow by accident.
+  let placed=false;
+  for(const id of atEnd){
+    const c=state.characters[id];
+    if(!living(state,id) || c.held || c.location===state.world.player_location)continue;
+    c.location=state.world.player_location;
+    c.location_since=state.world.current_time;
+    delete (c as {offscene_since?:number}).offscene_since;
+    placed=true;
+  }
+  if(placed)syncPresence(state);
   // Resolve roles introduced by the footer or recorder on this very turn.
   dialogue = shapeDialogue(state,diff.dialogue,prose);
   // SOMEBODY ELSE HAS THEM. An arrest the player wrote, or the prose showed, holds whoever is gone
@@ -6214,41 +6243,21 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
   {
     const alreadyExiting = new Set((diff.character_exits ?? []).map((e) => resolveId(state, e.char_id)).filter(Boolean));
     const god = !!state.world_bible.god_mode;
-    const proseLc = prose.toLowerCase();
+    const proseLc = unquoted(prose).toLowerCase();
+    const killedNow = turnRead(state).harms.filter(h => h.kills);
     // a clear killing blow depicted this turn (the player shooting/stabbing, or the body going still/dead)
-    const lethalDepicted = /\b(shot (him|her|them|it) in the head|head (jerks?|snaps?) back|blows? (his|her|their) (head|brains)|goes (instantly|limp|still)|body (sags|slumps|drops|goes still|goes limp)|lifeless|dead(?:,| |\.)|killed (him|her|them)|throat (opens|cut)|stops? breathing|crumples? (dead|lifeless)|collapses? dead)\b/i.test(proseLc)
+    const lethalDepicted = /\b(died|dead|was killed|is killed|shot (him|her|them|it) in the head|head (jerks?|snaps?) back|blows? (his|her|their) (head|brains)|goes (instantly|limp|still)|body (sags|slumps|drops|goes still|goes limp)|lifeless|dead(?:,| |\.)|killed (him|her|them)|throat (opens|cut)|stops? breathing|crumples? (dead|lifeless)|collapses? dead)\b/i.test(proseLc)
       // ...and the register that leaves no body at all.
       || ERASURE.test(proseLc);
-    if (lethalDepicted) {
+    if (lethalDepicted || (god && killedNow.length) || proseLc.includes(" dies")) {
       for (const pid of [...state.world.present]) {
         if (pid === "char_player" || alreadyExiting.has(pid)) continue;
         const c = state.characters[pid];
         if (!c || c.status === "dead" || c.status === "departed") continue;
         const name = c.name;
-        // require the death to be attributable to THIS character: their name near a death verb, OR the
-        // player's action this turn targeted them and the prose shows a body going still.
-        const firstName = name.split(/\s+/)[0]?.toLowerCase() ?? name.toLowerCase();
-        const esc = firstName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        // Tightened: the death word must sit CLOSE to the name (<=25 chars, not 60), and we exclude the
-        // common false positive where an inanimate object of theirs is what's "dead"/"still" — "Mara's
-        // phone is dead", "his radio went still", "her lamp died". Without this, an object dying marks
-        // the person dead. We also drop the bare "still/limp" verbs from the name-adjacency test (too
-        // easy to hit in intimacy or collapse-from-exhaustion); those only count in the explicit
-        // player-killed branch below.
-        const inanimate = new RegExp(`\\b${esc}('s|s')?\\s+\\w{0,3}\\s*(phone|radio|signal|light|lamp|lantern|torch|fire|engine|battery|line|comm|screen|candle|voice|hope|eyes?|smile|arm|leg|hand)\\b`, "i").test(prose);
-        const named = !inanimate && (
-          new RegExp(`\\b${esc}\\b[^.!?]{0,25}\\b(is dead|lies dead|dies|died|is killed|was killed|lifeless|stops breathing|stopped breathing)\\b`, "i").test(prose)
-          || new RegExp(`\\b(shot|stabbed?|killed?|struck down|put (a|the) (round|bullet|blade) (in|through))\\b[^.!?]{0,25}\\b${esc}\\b`, "i").test(prose)
-          // erasure, in either order: "Drea's head is gone", "the flesh is not there anymore",
-          // "erased Mara", "Mara simply was not there any more".
-          || new RegExp(`\\b${esc}('s|s')?\\b[^.!?]{0,40}\\b(is|are|was|were|simply)?\\s*(gone|erased|unmade|obliterated|annihilated|vanished|disintegrated|no longer (exists?|there)|not there any\\s?more)\\b`, "i").test(prose)
-          || new RegExp(`\\b(erase[ds]?|unmade|unmake|obliterate[ds]?|annihilate[ds]?|wipe[ds]? (out|from existence)|remove[ds]? from existence)\\b[^.!?]{0,25}\\b${esc}\\b`, "i").test(prose)
-        );
-        // THE DECLARATION IS THE EVIDENCE IN GOD MODE. See the header above.
-        const killedNow = turnRead(state).harms.filter((h) => h.kills);
-        const declaredKill = god && killedNow.some((h) => h.who.includes(pid));
-        // the stranger case: unnamed present target + player action was an explicit kill + a body goes still
-        const playerKilled = killedNow.length > 0;
+        const named = namedDeath(proseLc, name);
+        const playerKilled = killedNow.some(h => h.who.includes(pid));
+        const declaredKill = god && playerKilled;
         const bodyStill = /\b(goes (instantly|limp|still)|body (sags|slumps|goes still|goes limp)|head jerks? back|lifeless|crumples? (dead|to the ground))\b/i.test(proseLc);
         if (named || declaredKill || (playerKilled && bodyStill)) {
           (diff.character_exits ??= []).push({ char_id: pid, kind: "dead", note: declaredKill && !named ? "declared dead by the player in god mode; the prose did not carry it" : "killed onscreen (recovered by forced-death detector — bookkeeper missed the exit)" });

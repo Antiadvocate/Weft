@@ -82,7 +82,7 @@ Object.assign(globalThis, {
       weftRequest(id, url, headers, body);
     });
   },
-  async startTurn({ id, key, endpoint, action, mode, options, resume }) {
+  async startTurn({ id, key, endpoint, action, mode, options, resume, preflight }) {
     const journal = "weft:journal:" + id;
     globalThis.localStorage = {
       getItem(k) {
@@ -98,6 +98,7 @@ Object.assign(globalThis, {
       onMeta: m => weftEmit("meta", m),
       onRead: r => weftEmit("read", r),
       onDelta: t => weftEmit("delta", t),
+      onInstruction: preflight ? found => weftFinish({kind:"instruction",found}) : undefined,
       onDone: () => weftFinish({kind:"completed"}),
       onError: message => weftFinish({kind:"error", message}),
       onCancel: () => weftFinish({kind:"cancel"}),

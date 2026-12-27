@@ -31,7 +31,7 @@ if (ios) globalThis.weftEvent = (token, name, payload) => {
 };
 
 export async function runNative(id: string, request: Message, events: TurnEvents, signal?: AbortSignal) {
-  const token = crypto.randomUUID();
+  const token = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
   listeners.set(token, events);
   const cancel = () => { void ios!.postMessage({ op: "cancel", token }).catch(() => {}); };
   try {

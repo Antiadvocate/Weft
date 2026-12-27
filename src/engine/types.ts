@@ -1354,7 +1354,7 @@ export interface SaveState {
 // ───────────────────────────── simulator contract ─────────────────────────────
 
 export interface SimulatorDiff {
-  scene_roles?: {name:string; quote:string; goal?:string}[];
+  scene_roles?: {name:string; quote:string; goal?:string; actor_id?:string; age?:number; at_end?:boolean}[];
   travel_quote?: string;
   event_outcomes?: {id:string; outcome:"occurred"|"cancelled"; quote:string}[];
   scene_summary: string;

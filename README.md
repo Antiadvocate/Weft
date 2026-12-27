@@ -2,6 +2,10 @@
 
 A persistent, social world-simulation engine with an LLM narrator. **This build runs entirely in your browser** — no server, no backend. The engine, the saves, and everything else live on your device; it talks to language models through *your own* OpenRouter key.
 
+## iPhone app
+
+For local background turns and completion alerts, see [Weft for iOS](ios/README.md). The browser edition and the app have independent storage. Move a campaign by exporting and importing a chronicle.
+
 ## Deploy it to your repo (the easy way)
 
 1. Create a new GitHub repository and upload these files (or push this folder to it).
