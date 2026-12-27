@@ -68,6 +68,8 @@ export interface ActionRead {
   changes_place: { place: string; what: string }[];
   /** Anything the player does that this world's rules don't allow them to do. */
   beyond_the_world: string;
+  /** Stated effect of a power used now. Empty for mere speech or intent. */
+  power_effect?: string;
   /** How much the player's own private feeling carries this turn (0 to 1), and which way it moves them. */
   inner: { charge: number; direction: -1 | 0 | 1 };
   /** Something tried that could fail and cost them: how risky, whether it's physical, what it calls on and what it's aimed at. */
@@ -162,7 +164,7 @@ export const ACTION_READ_SCHEMA: object = S({
   reply_need: { type:"string", enum:["ordinary","detail","act","delegate","brief"] },
   already_answered: bool, passive: bool, addresses: strA, insults: strA, ongoing: bool, summons: bool,
   changes_place: A(S({ place: str, what: str })),
-  beyond_the_world: str,
+  beyond_the_world: str, power_effect: str,
   inner: S({ charge: num, direction: num }),
   attempt: S({ stakes: { type: "string", enum: ["none", "risky", "dangerous"] }, physical: bool, domains: A({ type: "string", enum: DOMAINS }), uses: A({ type: "string", enum: USES }), target: str }),
   consults: S({ source: str, question: str }),
@@ -180,6 +182,8 @@ const SYSTEM = `You read one turn of an interactive story, meaning what the play
 The player's character is named below, along with the people in the scene and the others the story knows, each with an id, and the places the story knows, each with an id. Whenever a field asks for people or a place, give ids from those lists. When the player means someone by a pronoun, a title, a description or a misspelling ("her", "the old man", "isolade"), work out who from the list and the end of the last scene, and give that person's id. Someone harmed or given something who isn't on the list goes in as "someone", or "everyone" for a whole crowd or village.
 
 Read it the way a careful person would, because a sentence can say the opposite of the words in it ("I haven't found a reason to make you go away" sends nobody away) and a figure of speech is a way of talking ("I crush her in a hug" harms nobody, and "I kill time" kills nobody). Words inside quotation marks are said aloud unless the player is plainly thinking them, and words between asterisks, or plainly private, are thoughts. Something only threatened or shown is a threat or a show of power, and harm is what the player actually does to someone. A line aimed at the game, the narrator or the AI ("stop narrating", "you're a terrible writer", "change the story so that...") goes in to_the_game, in_world keeps the rest of what they typed exactly as typed, and if it asks for the story itself to change, story_change says what to take out and what's now true. An act that's only there to make a point about the writing ("I kill myself because you're a terrible writer") goes in to_the_game whole, with in_world left empty. Leaving means setting off from where they are now, this turn, and carrying on with a trip already under way counts. Leave every field empty, false or [] when the turn has nothing of that kind, which is most of them on most turns.
+
+A complaint addressed only to the narrator belongs entirely in to_the_game, leaving in_world, did and said empty. For a mixed message retain only the playable part in in_world. Keep an unquoted action separate from speech even when it declares an unusual effect.
 
 For reply_need, use detail for an invitation to tell a story, teach, reason at length or give a full explanation. Use delegate when they leave a decision to someone else, act when they want someone to do or show something, brief when they push back on advice or ask for less talk, and ordinary otherwise. The length of the player's message says nothing about the answer they want.
 
@@ -219,6 +223,7 @@ function worldRules(state: SaveState): string {
   const rules = [b.technology_level, b.magic_rules, b.forbidden, b.absent].map((x) => clipText(String(x ?? ""), 300)).filter(Boolean);
   const laws = [...(state.world?.canon ?? []), ...((state.world?.norms ?? []) as any[]).map((n) => n?.rule)].map((x) => clipText(String(x ?? ""), 200)).filter(Boolean).slice(0, 12);
   return [
+    b.god_mode ? "God mode is on, so for a performed act, keep its declared result in did even when the setting normally forbids it. When a power is used, put its immediate effect in power_effect and include any harm in harms. A threat, wish, boast, thought or gesture without an established effect declares no result." : "",
     rules.length ? `THE WORLD'S RULES${b.god_mode ? " (the player is sovereign here, so nothing is beyond them)" : ""}:\n${rules.map((r) => `- ${r}`).join("\n")}` : "",
     laws.length ? `ITS LAWS AND CUSTOMS:\n${laws.map((l) => `- ${l}`).join("\n")}` : "",
   ].filter(Boolean).join("\n\n");
@@ -305,6 +310,7 @@ export function shapeRead(state: SaveState, g: any): ActionRead {
     summons: !!g.summons,
     changes_place: (Array.isArray(g.changes_place) ? g.changes_place : []).map((c: any) => ({ place: placeId(state, c?.place), what: text(c?.what, 200) })).filter((c: { place: string; what: string }) => c.place && c.what).slice(0, 3),
     beyond_the_world: text(g.beyond_the_world, 300),
+    power_effect: text(g.power_effect, 300),
     inner: { charge: clamp01(g.inner?.charge), direction: g.inner?.direction > 0 ? 1 : g.inner?.direction < 0 ? -1 : 0 },
     attempt: {
       stakes: g.attempt?.stakes === "risky" || g.attempt?.stakes === "dangerous" ? g.attempt.stakes : "none",

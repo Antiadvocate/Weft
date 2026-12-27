@@ -17,7 +17,7 @@ import { strikeFigures } from "../engine/aphorism";
 import { relevance, pruneEmptyMemories } from "../engine/memory";
 import { buildPreset, PRESET_LIST } from "../engine/presets";
 import { dischargeFiredClocks } from "../engine/pressure";
-import { BookkeepingError, runTurn, syncPresence, resolvePlace, pruneParseArtifacts, repairStatuses, repairStrandedCast, repairPlaceDescriptions, repairBibleLists, salvageProse } from "../engine/turn";
+import { BookkeepingError, MissingEffectError, runTurn, syncPresence, resolvePlace, pruneParseArtifacts, repairStatuses, repairStrandedCast, repairPlaceDescriptions, repairBibleLists, salvageProse } from "../engine/turn";
 import { runInterlude, embodyCharacter, condenseForNewChapter, appendBackground } from "../engine/continuity";
 import { runMontage } from "../engine/montage-run";
 import { preflightDirection } from "../engine/montage";
@@ -2467,6 +2467,7 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
       const found = instructionFromRead(await readAction(s, act, mode, opts?.signal), act);
       if (found) { clearJournal(saveId); ev.onInstruction(found); return; }
     }
+    let noteOnly=false;
     let proseAcc = "";
     let lastJournaled = 0;
     await runTurn(s, act, {
@@ -2493,6 +2494,7 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
         ev.onDelta?.(t);
       },
       onMeta: (m) => {
+        if ("noteOnly" in m && m.noteOnly) noteOnly=true;
         if ("restream" in m && m.restream) {
           // The first draft and its relay job have both been rejected.
           job = undefined;
@@ -2509,6 +2511,11 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
     }, observe ? "story" : mode, { ...opts, eco: gov.eco, signal: opts?.signal, jobId: job });
     if (s.world.current_turn === startTurn) {
       clearJournal(saveId);
+      if(noteOnly) {
+        if(!await commitCurrent(s,"turn")) throw new Error("The campaign changed. Reopen it before adding this note.");
+        ev.onDone?.(clientView(s));
+        return;
+      }
       ev.onError?.("The narrator returned no usable scene. Nothing was saved.");
       return;
     }
@@ -2547,7 +2554,8 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
     if (isCancel(e)) { clearJournal(saveId); ev.onCancel?.(); return; }
     // the words were handed back via onError; a stale journal would restore them a second
     // time on the next app open. Keep the journal only when paid prose is in it (resume path).
-    if (!proseJournaled) clearJournal(saveId);
+    if (!proseJournaled || e instanceof MissingEffectError) clearJournal(saveId);
+    if (e instanceof MissingEffectError) ev.onMeta?.({restream:true});
     const retry = e instanceof BookkeepingError && completedDraft
       ? holdRecording(saveId, completedDraft, e.message) : undefined;
     const message = e instanceof BookkeepingError && !retry

@@ -9,6 +9,7 @@ export function worldLaws(b?: Partial<WorldBible>): string {
   if (!b) return "";
   const lines = [b.absent, b.forbidden, b.magic_rules, b.cultures_and_languages].filter(Boolean);
   return lines.length ? [
+    b.god_mode ? "These rules describe the ordinary world, while God mode allows the player's declared acts and their consequences to override them." :
     "World rules apply to every person, crowd, title, example, memory and background event. Follow explicit exceptions for visitors. Ignore conflicting incidental details on older cards.",
     ...lines
   ].join("\n") : "";
@@ -138,7 +139,7 @@ export function sceneContract(s:SaveState, due?:ConsequenceEvent):string {
     s.world_bible?.absent ? "Check every background detail against what cannot exist here, even when an earlier scene or character card got it wrong." : "",
     "Give a new speaker who offers help, takes action or suffers a lasting consequence a distinct name or role in new=, even if they never introduce themselves. Keep each person's actions with them.",
     "When a dangerous or inexplicable act happens, let each witness respond to the immediate risk according to what they know and want. Interrupt ordinary business when safety or understanding comes first. A single reaction need not become a permanent trait.",
-    read?.shows_power || read?.harms?.length ? "Show the immediate physical result and how it changes the choices of people who can see it. Respect the world's limits and any cost or visible trace of using power." : "",
+    !s.world_bible?.god_mode && (read?.shows_power || read?.harms?.length) ? "Show the immediate physical result and how it changes the choices of people who can see it. Respect the world's limits and any cost or visible trace of using power." : "",
     due ? "A scheduled event is due if still possible. Show what actually happens or what prevents it. People elsewhere only learn of it through a believable channel. "+due.description : ""
   ].filter(Boolean).join("\n");
 }
@@ -152,7 +153,7 @@ export function recordingContract(s:SaveState, due?:ConsequenceEvent):string {
     "Separate changes of place and audience in incidents, in order. Copy short exact quotes. Choose sight, speech, shout, landmark for a large visible change, or private with recipient. For danger or a show of power set act to danger or power and link the matching canon_add line in canon. Anchor each memory to a quote from its incident. Record companions only with a quote naming them moving with the player. A sound alone is never a new person.",
     "Give new_places and sites for a discovery or changed access. Use absolute coordinates in metres and links to adjacent places. Set kind to open, road, building, hill, water or room. Give a room its parent, door open, closed or locked, owner, light dark or lit, noisy if needed. Include an exact prose quote. Record timed conditions in effects with the same label as condition_add. For objects use place, consume or take with the exact inventory name and owner id. Omit empty arrays.",
     "Write a compact change record. Put scene_summary, elapsed_minutes, physical changes, deaths and event outcomes first. Omit empty fields, examples, unchanged data and speculative details. Limit memories to one short new fact per witness.",
-    "Check even incidental people and objects against world rules. Quote violations in prose_check.impossible with the reason. For a change of the player's location give travel_quote, the exact prose showing the move. A more precise name for the same room is no move.",
+    (s.world_bible?.god_mode ? "Apply world rules only outside the declared effect of the player's powers. " : "Check even incidental people and objects against world rules. ") + "When you find a violation, quote it in prose_check.impossible with the reason. For a change of the player's location give travel_quote, the exact prose showing the move. A more precise name for the same room is no move.",
     "Give each new speaker or victim a scene_roles entry with name (the exact role used in narration), quote (the sentence placing them here) and optional goal. Reuse the role for dialogue, drives and exits. Never borrow another person's id. A single reaction is not a lasting trait. For unexplained events give unexplained.what and only actual witnesses.",
     "Use actor_id for a known person even when the wording of a role changes. Give the stated age when known. Set at_end true only for someone physically with the player at the end, with a supporting quote from the final scene. Omit people merely mentioned. Keep a living person who runs an errand alive. An ongoing injury is the same wound unless there was a second injury.",
     "On consequences_new, requires_actor names the person who must personally act. source_char only caused the event. For pending events return event_outcomes with id, outcome (occurred or cancelled), and quote copied from the prose showing completion or impossibility. An intention or reminder leaves it pending.",

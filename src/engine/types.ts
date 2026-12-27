@@ -1395,6 +1395,7 @@ export interface SimulatorDiff {
   plans?: {char_id:string; goal:string; suspicion?:string; manner?:string; destination?:string; minutes?:number; recipient?:string; report?:string}[];
   effects?: {char_id:string; condition:string; minutes:number; quote:string}[];
   objects?: {place:string; name:string; owner?:string; state?:string; action:"place"|"consume"|"take"; quote:string}[];
+  power_result?: {status:"none"|"shown"|"missing"; quote:string; ongoing_here?:boolean};
   scene_changes?: {quote: string; resolves?: string}[];
   scene_roles?: {name:string; quote:string; goal?:string; actor_id?:string; age?:number; at_end?:boolean}[];
   travel_quote?: string;

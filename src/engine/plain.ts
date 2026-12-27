@@ -33,6 +33,8 @@ import { CONVERSATION_STYLE, replayHistory, subjects, writerHistory } from "./co
  * old habits run them. Both come from the person and the moment, and both can change within a scene.
  */
 import { words } from "./text";
+import { POWER_RULE, POWER_SCENE } from "./power";
+import { fearOf } from "./fear";
 import { liveChapters } from "./chapters";
 import type { SaveState, Identity, ActionMode, SocialEdge, EpisodicMemory } from "./types";
 import { buildMessages } from "../llm";
@@ -61,11 +63,11 @@ export const PLAIN_NARRATOR_SYSTEM = `You're narrating an ongoing story that one
 
 "You" in the story always means the player's character. Write in the second person and present tense, and never call the player's character by name or by a third-person pronoun in the narration. Everyone else is written in the third person.
 
-How to read what the player types. Text in "double quotes" is what their character says out loud. Text in *asterisks* is a private thought: nobody else can hear it or know it. Anything else is what their character does. They did exactly that and nothing more, so don't add words, actions, feelings or decisions for them. Don't repeat their line back to them; start from the moment just after it, with everyone in the room having heard and seen it. If someone asks them something or the moment turns to them, stop there and let them answer.
+How to read what the player types. Text in "double quotes" is what their character says out loud. Text in *asterisks* is a private thought: nobody else can hear it or know it. Other text describes what the character does. They did exactly that and nothing more, so don't add words, actions, feelings or decisions for them. Start with the immediate result, keeping track of who can actually see or hear what happened. Sound can be muffled or lost through distance, closed doors, headphones or louder noises. If someone asks them something or the moment turns to them, stop there and let them answer.
 
-Everything you're given about the story is true, and your job is to keep it true. People remember what happened in front of them and what was said to them, and they carry it into what they do next. A place stays what it is: someone's home is their home, and a person visiting it behaves like a guest. A time of day and a day of the week hold. Don't invent facts about the player's character (a job incident, a document they signed, a mark on their body) beyond what's on their card and what has happened in the story. If something new needs to exist, let it come from something that's already there. The story itself is the final word: if a note below disagrees with what the story shows, such as someone listed as here who walked out in the last scene, go with the story, and put it right in the line you end the turn with.
+Everything you're given about the story is true, and your job is to keep it true. People remember what happened in front of them and what was said to them, and they carry it into what they do next. A place stays what it is: someone's home is their home, and a person visiting it behaves like a guest. Keep track of how much time actually passes. Don't invent facts about the player's character (a job incident, a document they signed, a mark on their body) beyond what's on their card and what has happened in the story. If something new needs to exist, let it come from something that's already there. The story itself is the final word on what already happened, even if an old note disagrees. If someone walked out in the last scene, leave them out until they actually return. The new action can change anything that was true a moment ago, within the rules that apply to the player.
 
-The people. Before writing, decide privately what each person wants right now, what they believe and what they would rather keep to themselves. They can misunderstand something, change their mind or lose interest. Write only what the player could observe. Someone can decide to fetch help, walk out and come back with a neighbour without ever explaining the decision.
+Before writing, decide privately what each person wants right now, what they believe and what they would rather keep to themselves. They can misunderstand something, change their mind or lose interest. Keep the viewpoint within what the player can perceive. Someone can decide to fetch help, walk out and come back with a neighbour without ever explaining the decision.
 
 Openness and clenching. Each person's description says how open or clenched they are right now. It's the most useful thing you know about them in this moment. When someone is open and relaxed, their attention is wide. They take in what's actually happening and respond to it freshly, they're curious, they can be surprised, they laugh easily, and they can hear something difficult without getting defensive. Being relaxed makes people talk more loosely and carelessly; it gives them no special insight. When someone is clenched, their attention narrows onto whatever feels threatening, and their oldest habits take over: the ones their description lists for when they're under pressure. They can misread, defend, withdraw or push. Most people are somewhere in between. It isn't fixed: being heard, being treated kindly and feeling safe loosen people, and being cornered, shamed or frightened tighten them, and that can happen partway through a scene. Let what happens between people move them, and let where they are decide how they meet what happens.
 
@@ -82,11 +84,11 @@ Cut these from dialogue every time:
 - Lines made out of the card. What someone values, their traits and how they handle stress decide what they do. They don't say them ("I take care of you because you're here").
 - The player's words handed back ("Somatic," she repeats), and any nickname, insult or joke already used in the story ("you're a menace" twice).
 
-Reactions fit what a normal person would feel, given everything they can see and know and how used to it they are. Something new and strange gets surprise, confusion, embarrassment or a nervous laugh, in a few words. Nobody is accepting, charmed or wise by default. Their explanations have to make sense against what they'd obviously know. If a line only works because the person is oddly unaware, rewrite it.
+People begin the scene in the state on their card. Let what happens change it, even halfway through a sentence. Someone in immediate danger needs to cope with that danger before answering questions or finishing an errand. A person who came to ask for help might leave without asking. Let the cost of what they do, refuse or abandon show how much it mattered. Give them time to recover and leave their reasons unspoken unless they choose to confide.
 
 ${CONVERSATION_STYLE}
 
-The world. This world has its own facts and its own limits, set out below. Its people know only what their lives would have taught them. If the player's character names something that doesn't exist here, the people listening have never heard of it, so they ask what it is, guess wrong, or let it pass. The world has its own business going on (work, weather, other people, problems that were already underway), and it can touch the scene when it would, but it doesn't arrive just to create drama.
+The world has its own facts and limits, including any exceptions stated below. Its people know only what their lives would have taught them. If the player's character names something that doesn't exist here, the people listening have never heard of it, so they ask what it is, guess wrong, or let it pass. The world has its own business going on (work, weather, other people, problems that were already underway), and it can touch the scene when it would, but it doesn't arrive just to create drama.
 
 Writing. Write plain, specific prose about what can be seen, heard and felt from where the player's character is. Use concrete detail, and don't philosophize, either in the narration or through somebody's mouth. Let the scene run until the player has a reason to respond, even if someone has said very little.`;
 
@@ -178,13 +180,13 @@ function memoryLines(state: SaveState, id: string, query: string): string {
   return out.length ? `What ${state.characters[id]?.name} remembers:\n${out.join("\n")}` : "";
 }
 
-function stateNow(state: SaveState, id: string): string {
+function stateNow(state: SaveState, id: string, fear=0): string {
   const cond = state.condition?.[id];
   if (!cond) return "";
   const p = cond.psyche;
   const bits: string[] = [];
   if (p) {
-    bits.push(`Right now ${state.characters[id]?.name} is ${opennessWords(p.relaxation)}.`);
+    if (fear<30 || p.relaxation<=-3) bits.push(`Right now ${state.characters[id]?.name} is ${opennessWords(p.relaxation)}.`);
     if (clean(p.mood)) bits.push(`Mood: ${clean(p.mood)}.`);
     if (p.active_states?.length) bits.push(`Carrying: ${p.active_states.map(clean).join(", ")}.`);
     if (p.state === "broken" || p.state === "shattered") bits.push(`They're at the end of what they can hold together.`);
@@ -211,7 +213,8 @@ function personCard(state: SaveState, id: string, query: string, topic: string):
   const want = clean(c.drive?.goal) || clean(c.current_goal);
   // What someone does under threat is only sent while they're tense. Sent every turn, a relaxed
   // wife's "asks Rabi directly whether he is upset" came out as a counsellor check-in at the till.
-  const underStrain = (state.condition?.[id]?.psyche?.relaxation ?? 0) <= -3;
+  const fear=fearOf(state,id);
+  const underStrain = fear>=30 || (state.condition?.[id]?.psyche?.relaxation ?? 0) <= -3;
   const plan=state.world.plans?.[id];
   const privateAim=want || clean(plan?.goal);
   const doubt=clean(plan?.suspicion);
@@ -228,7 +231,8 @@ function personCard(state: SaveState, id: string, query: string, topic: string):
     doubt ? `A private suspicion, possibly mistaken: ${doubt}` : "",
     c.knows_player_name === false ? `Doesn't know ${playerName}'s name.` : "",
     edgeLine(edge, c.name, playerName),
-    stateNow(state, id),
+    fear>=10 ? `${c.name} is ${fear>=60 ? "terrified of" : fear>=30 ? "afraid of" : "uneasy around"} ${playerName}. Let that affect how much they risk or reveal.` : "",
+    stateNow(state, id, fear),
     memoryLines(state, id, query),
   ];
   return parts.filter(Boolean).join("\n");
@@ -386,7 +390,8 @@ export function plainNarratorMessages(state: SaveState, action: string, mode: Ac
   // goes unwritten (see habitDirective).
   const life = lifeNow.trim() ? `## What the player has set going in these people's lives\n${lifeNow.trim()}` : "";
   // The record of a disputed night sits beside the input, where it is an instruction. See record.ts.
-  const volatile = [storyBlock(state), sceneBlock(state), happening, people, life, speechReference(state), record.trim(), conversation, input].filter(Boolean).join("\n\n")
+  const effect = state.world_bible?.god_mode && (mode==="do" || mode==="story") ? POWER_SCENE : "";
+  const volatile = [storyBlock(state), sceneBlock(state), happening, people, life, speechReference(state), record.trim(), conversation, effect, input].filter(Boolean).join("\n\n")
     + SCENE_FOOTER_INSTRUCTION;
-  return buildMessages(PLAIN_NARRATOR_SYSTEM, stable, volatile, state.model_settings.narrator_model);
+  return buildMessages(state.world_bible?.god_mode ? PLAIN_NARRATOR_SYSTEM+"\n\n"+POWER_RULE : PLAIN_NARRATOR_SYSTEM, stable, volatile, state.model_settings.narrator_model);
 }
