@@ -30,8 +30,13 @@ export function exactActor(s:SaveState, ref:unknown):string|undefined {
   const label=key(ref);
   if (!label) return;
   const title=(v:unknown)=>key(v).startsWith("the ") ? key(v).slice(4) : key(v);
-  const matches=Object.entries(s.characters).filter(([id,c])=>
-    key(id)===label || title(c.name)===title(label) || c.aliases?.some(a=>title(a)===title(label)));
+  const roster=Object.entries(s.characters);
+  const named=roster.filter(([,c])=>title(c.name)===title(label));
+  if(named.length) return named.length===1 ? named[0][0] : undefined;
+  // A job title attached to someone in another city is not evidence that the
+  // next person doing that job is them. Physical presence outranks a nickname.
+  const matches=roster.filter(([id,c])=>s.world.present.includes(id) &&
+    c.aliases?.some(a=>title(a)===title(label)));
   return matches.length===1 ? matches[0][0] : undefined;
 }
 

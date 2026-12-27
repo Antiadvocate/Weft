@@ -1421,8 +1421,8 @@ export function replanDrives(state: SaveState): void {
   for (const t of state.telemetry) for (const pid of t.present) lastSeen.set(pid, t.turn);
   const nameToId = new Map<string, string>();
   for (const [id, c] of Object.entries(state.characters)) {
-    const first = c.name.split(/\s+/)[0]?.toLowerCase();
-    if (first && first.length >= 3) nameToId.set(first, id);
+    const name=c.name.trim().toLowerCase();
+    if(name.length>=3)nameToId.set(name,id);
   }
   const playerFirst = state.characters["char_player"]?.name.split(/\s+/)[0]?.toLowerCase() ?? "";
   for (const [id, c] of Object.entries(state.characters)) {
@@ -1437,8 +1437,11 @@ export function replanDrives(state: SaveState): void {
     if (d.progress >= 100) { rotate("complete"); continue; }
     // find a referenced person in the goal text
     let targetId: string | undefined;
-    for (const [first, tid] of nameToId) if (tid !== id && g.includes(first)) { targetId = tid; break; }
-    if (playerFirst && g.includes(playerFirst)) targetId = "char_player";
+    // Only a full name or a recorded identity can retire a goal. Sharing
+    // the first word of a job title does not make two people the same actor.
+    if (d.about && state.characters[d.about]) targetId=d.about;
+    else for (const [name, tid] of nameToId) if (tid!==id && hasWords(g,name)) {targetId=tid;break;}
+    if (!targetId && playerFirst && hasWords(g,playerFirst)) targetId = "char_player";
     if (/\bthe player\b/.test(g)) targetId = "char_player";
     if (!targetId) continue;
     const target = state.characters[targetId];
@@ -3948,8 +3951,10 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // belongs to someone who already exists — which is the specific case regex can never get
     // right, because "Headmaster" and "Professor Dumbledore" look nothing alike.
     for (const a of footer.aliases) {
-      const id = findChar(a.of) ?? findChar(a.alias);
-      if (!id) continue;
+      const id = findChar(a.of);
+      if (!id || !state.world.present.includes(id) || !hasWords(prose,a.alias)) continue;
+      const owner=exactActor(state,a.alias);
+      if(owner && owner!==id) continue;
       const c = state.characters[id];
       const have = new Set((c.aliases ?? []).map((x) => x.toLowerCase()));
       if (!have.has(a.alias.toLowerCase()) && a.alias.toLowerCase() !== c.name.toLowerCase()) {
@@ -6759,6 +6764,9 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
     const id = resolveId(state, al?.id ?? "");
     const a = (al?.alias ?? "").trim();
     if (!id || !state.characters[id] || a.length < 3 || a.length > 40) continue;
+    if ((!presentAtStart.has(id) && !state.world.present.includes(id)) || !hasWords(prose,a)) continue;
+    const owner=exactActor(state,a);
+    if(owner && owner!==id)continue;
     const lower = a.toLowerCase();
     const taken = Object.entries(state.characters).some(([oid, oc]) =>
       (oid !== id && oc.name.toLowerCase() === lower) || (oid !== id && oc.aliases?.some((x) => x.toLowerCase() === lower)));

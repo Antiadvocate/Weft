@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { registerCharacter, newSave, sanitize } from "../src/engine/state";
-import { runTurn, applyDiff, syncPresence } from "../src/engine/turn";
+import { runTurn, applyDiff, syncPresence, replanDrives } from "../src/engine/turn";
 import { sceneTransition } from "../src/engine/conversation";
 import { worldDigest } from "../src/engine/offstage";
 import { recordRecall } from "../src/engine/record";
@@ -83,10 +83,19 @@ const pending=(id:string):ConsequenceEvent=>({id,description:"The bell rings.",s
   assert.equal(one.status,"pending");
   assert.equal(two.status,"fired");
 }
+{
+  const s=fixture();
+  s.characters.char_a.name="Miller’s assistant";
+  s.characters.char_a.status="dead";
+  s.characters.char_c.drive={goal:"Keep the miller’s accounts safe",priority:1,progress:0,updated_turn:1};
+  replanDrives(s);
+  assert.equal(s.characters.char_c.drive?.goal,"Keep the miller’s accounts safe");
+}
 const original=globalThis.fetch;
 try{
   for(const fail of [false,true]){
     const s=fixture();
+    s.characters.char_c.aliases=["The potter"];
     const due=pending("a");
     s.world.consequences.push(due);
     let tries=0;
@@ -115,6 +124,7 @@ try{
       assert.equal(s.characters.char_a.drive,undefined);
       const actor=Object.values(s.characters).find(c=>c.name==="potter");
       assert.ok(actor);
+      assert.notEqual(actor.character_id,"char_c");
       assert.equal(actor.drive?.goal,"Help Jo inside");
       assert.equal(s.history.at(-1)?.dialogue?.[0].who,actor.character_id);
       assert.equal(s.history.at(-1)?.bookkeeping,"ok");
