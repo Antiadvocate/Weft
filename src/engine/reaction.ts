@@ -180,7 +180,7 @@ export function reactionDirective(state: SaveState, action: string, mode: Action
     .map((id) => state.characters[id]?.name)
     .filter(Boolean) as string[];
 
-  const who = present.length
+  const who = state.action_read?.read?.leaving?.going ? "The people here witness only what happens before you leave. Establish the new audience on arrival." : present.length
     ? `${present.join(", ")} ${present.length === 1 ? "is" : "are"} in the room and ${present.length === 1 ? "saw" : "each saw"} it.`
     : `Nobody is here to see it, so the world's response is the place itself and whatever it does in reply.`;
 
@@ -242,6 +242,7 @@ export function applyUnexplained(
   state: SaveState,
   un: { what?: string; witnesses?: string[] } | undefined,
   turn: number,
+  possible = state.world.present,
 ): string[] {
   const what = String(un?.what ?? "").trim();
   if (!what) return [];
@@ -267,7 +268,7 @@ export function applyUnexplained(
   const ids = claimed
     .map((w) => byName.get(String(w).toLowerCase().trim()))
     .filter(Boolean) as string[];
-  for (const id of state.world.present ?? []) {
+  for (const id of possible ?? []) {
     if (claimed.length && !ids.includes(id)) continue;
     const mem = state.memory[id];
     if (!mem) continue;

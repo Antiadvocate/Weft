@@ -1,3 +1,5 @@
+import { survey } from "./geography";
+import { expire } from "./autonomy";
 import { enforceWorld } from "./resolution";
 /** Save-state lifecycle (browser): init, sanitize, snapshot ring. Persistence lives in src/store.ts. */
 import { factGate, factOverlap } from "./facts";
@@ -663,6 +665,8 @@ export function sanitize(state: SaveState): SaveState {
     state.travel_log.push({ turn: state.world.current_turn ?? 0, place: state.world.player_location });
   }
   enforceWorld(state);
+  survey(state.world);
+  expire(state);
   return state;
 }
 
@@ -679,12 +683,12 @@ function wordSet(x: string): Set<string> {
   return new Set(x.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 3));
 }
 
-export function addCanon(state: SaveState, line: string): boolean {
+export function addCanon(state: SaveState, line: string, audience?:string[]): boolean {
   const l = clipText(line, 260);
   if (!l || state.world.canon.some((x) => x.toLowerCase() === l.toLowerCase())) return false;
   state.world.canon.push(l);
   state.world.canon_meta ??= {};
-  state.world.canon_meta[l.toLowerCase()] = { turn: state.world.current_turn, witnesses: ["char_player", ...state.world.present] };
+  state.world.canon_meta[l.toLowerCase()] = { turn: state.world.current_turn, witnesses: ["char_player", ...(audience ?? state.world.present)], local:audience ? true : undefined };
   while (state.world.canon.length > 20) {
     const evicted = state.world.canon.shift()!;
     delete state.world.canon_meta[evicted.toLowerCase()];

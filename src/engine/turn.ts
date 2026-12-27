@@ -1,3 +1,7 @@
+import { route, placeAt, survey, key as siteKey } from "./geography";
+import { observe, locateSites, separateTravellers, evidence as groundedAt, noiseOnly } from "./perception";
+import { recordDetails, tickPrivate, heard } from "./autonomy";
+import { absMinutes } from "./time";
 import { returningRole, placeReturning, logRepair } from "./reconcile";
 import { physicalRecord } from "./physical";
 import { sceneActor, immediateStakes, attestedRoles, sceneContract, recordingContract, enforceWorld, resolveTravel, resolveEvents, living, exactActor } from "./resolution";
@@ -1663,6 +1667,8 @@ export function travelMinutesBetween(state: SaveState, from: string, to: string)
     const f = String(d.from).trim().toLowerCase(), t = String(d.to).trim().toLowerCase();
     if ((f === a && t === b) || (f === b && t === a)) return Math.max(0, d.minutes);
   }
+  const mapped = route(state.world,from,to);
+  if (mapped !== undefined && Number.isFinite(mapped)) return mapped;
   // 2. OBSERVED TRAVEL. The player has been walking this map for the whole game and every step is
   //    logged with the turn it happened on; the clock is stamped per turn. A direct A→B step in
   //    that log is a measurement of the distance, so take the shortest one ever recorded — the
@@ -2066,6 +2072,7 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
     + (mode === "do" && !voided ? bearingDirective(playerInterior, playerGrip(state)) : "")
     + (voided ? voidFrame(voided) : "");
   const turn = state.world.current_turn;
+  survey(state.world);
   setLLMPrefs({
     routeByPrice: !!state.model_settings.route_by_price,
     narratorReasoning: !!state.model_settings.narrator_reasoning,              // undefined = off (the cheap default)
@@ -2501,45 +2508,7 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   const remembered = rememberPowerTier(tier, state.power_witnessed, state.world.current_turn);
   state.power_witnessed = remembered.memory;
   const standingTier = remembered.tier;
-  // WITNESS STAMP — when the player wields genuinely impossible power in front of others, that
-  // witnessing durably rewrites how each present character relates to them. Stamp an active_state so
-  // the reorientation PERSISTS across later turns (not just the turn of the act): a character who saw
-  // a planet-scale teleport keeps reacting as someone who saw it, even turns afterward, until it
-  // decays. This is what stops the incoherent "wounded peer scolds the god" beat — their standing
-  // state now says otherwise.
-  //
-  // Runs in god mode too, now. It used to be skipped there ("the whole world already knows the
-  // frame") because god mode pinned the tier high on every turn, which would have stamped every
-  // present character as shaken on every turn forever. The tier is earned again, so the stamp only
-  // fires on turns where something impossible was actually seen — which is exactly when a god-mode
-  // player wants their witnesses to remember it.
-  //
-  // The stamp is also no longer fear-only. What witnessing overwhelming power rewrites is the
-  // SCALE of the relationship, not its sign: someone who loves the player and watches them unmake
-  // a wall is exalted, not shaken, and writing them as shaken is how a devoted companion drifts
-  // into terror over a few turns. The stamp reads their standing edge and records what they
-  // actually felt. All variants keep the "impossible power" substring so the filter below still
-  // replaces a stale stamp rather than stacking a second one.
-  if (tier === "mythic" || tier === "cosmic") {
-    for (const wid of state.world.present) {
-      if (wid === "char_player") continue;
-      const wc = state.condition[wid];
-      if (!wc) continue;
-      const we = state.world.edges.find((x) => x.from === wid && x.to === "char_player");
-      const bond = bondStrength(we);
-      const witnessState =
-        bond >= 25
-          ? (tier === "cosmic" ? "thrilled by the player's impossible power, and proud to be on their side" : "moved and unsettled by the player's impossible power")
-          : bond <= -15
-          ? (tier === "cosmic" ? "terrified by the player's impossible power" : "shaken by the player's impossible power")
-          : (tier === "cosmic" ? "awestruck by the player's impossible power" : "shaken by the player's impossible power");
-      // replace any prior witness-stamp so the freshest reading holds, and re-age it
-      wc.psyche.active_states = wc.psyche.active_states.filter((s) => !/impossible power/.test(s));
-      wc.psyche.active_states.push(witnessState);
-      (wc.psyche.state_ages ??= {})[witnessState] = state.world.current_turn;
-      if (wc.psyche.active_states.length > 5) wc.psyche.active_states = wc.psyche.active_states.slice(-5);
-    }
-  }
+  // Wait for the accepted scene to determine who witnessed the feat.
   // THE BEAT COMES OUT OF HERE AND GOES LAST. See beatDirective in engine/pressure.ts: this block
   // is the fifth of about forty in fullDirective, and the one sentence naming what the world does
   // this turn was being read as reference rather than as an instruction. Everything else the
@@ -3881,7 +3850,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // or plans to a different member of the cast with a similar title.
   const atEnd = new Set<string>();
   for (const role of attestedRoles(diff,prose)) {
-    if (nameIsRetired(state,role.name)) continue;
+    if (noiseOnly(role.name) || nameIsRetired(state,role.name)) continue;
     let id=sceneActor(state,role.name,role.actor_id);
     if ((!id || state.characters[id]?.location === OFFSCENE) && role.atEnd) {
       const prior = contextHistory(state).at(-1);
@@ -3910,7 +3879,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     if(row)row.char_id=exactActor(state,row.char_id) ?? row.char_id;
   }
   for (const d of diff.dialogue ?? []) if(d)d.who=exactActor(state,d.who) ?? d.who;
-
+  const recordedMoves = [...(diff.locations ?? [])];
   // ── THE NARRATOR'S FOOTER WINS ── it wrote the scene; it knows where the scene is and who walked
   // in or out. The simulator only reads prose and guesses, so when the two disagree the footer is
   // right. When the narrator gives a footer we rebuild the movement diff from it entirely, which
@@ -3980,7 +3949,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       }
     }
     for (const c of footer.created) {
-      if (findChar(c.name) || nameIsRetired(state,c.name)) continue;
+      if (noiseOnly(c.name) || findChar(c.name) || nameIsRetired(state,c.name)) continue;
       if (/^(i'?d|he'?ll|she'?ll|that'?s|don'?t|it'?s)$/i.test(c.name)) continue;
       const id = registerCharacter(state, {
         name: c.name, central: false, provisional: true,
@@ -4089,40 +4058,11 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     if (add.length) diff.locations = [...(diff.locations ?? []), ...add];
   }
 
-  // ── TRAVELLING COMPANIONS ── the player's move is applied unconditionally from the footer, but
-  // everyone else's needs either a footer `entered` line or a quoted simulator move. Nobody
-  // "enters" when they were already walking beside you, so a companion who guides the player
-  // somewhere gets left standing in the last location while the camera goes on without them.
-  // Presence is derived from co-location, so they then vanish from a scene they are visibly IN —
-  // speaking, named, addressed by other characters — which is how Muirenn walked Anki to the
-  // village and ceased to exist on arrival.
-  //
-  // Deliberately narrow. Only someone who (a) was present last turn, (b) has no other movement
-  // recorded this turn, and (c) is still named in this turn's prose comes along. A companion who
-  // was written as staying behind won't be in the prose and won't be dragged.
-  {
-    const destName = diff.player_location;
-    const destPid = destName ? resolvePlace(state, destName, { keepIfUnknown: true, noCreate: true }) : state.world.player_location;
-    if (destName && destPid !== state.world.player_location) {
-      const moved = new Set((diff.locations ?? []).map((l) => l.char_id));
-      const hay = prose.toLowerCase();
-      for (const cid of state.world.present) {
-        if (cid === "char_player" || moved.has(cid)) continue;
-        const c = state.characters[cid];
-        if (!c || c.status === "dead" || c.status === "departed") continue;
-        const first = c.name.split(/\s+/)[0]?.toLowerCase() ?? "";
-        if (first.length < 3 || !hay.includes(first)) continue;
-        // Named because they were LEFT BEHIND isn't coming along: "the garden where you left Emily",
-        // "her voice comes across the garden". See AWAY.
-        if (onlySeenFromAfar(prose, [c.name, c.name.split(/\s+/)[0]].filter((h) => h && h.length >= 3))) {
-          console.info(`[places] ${c.name} is only seen from a distance in the prose — left where they were`);
-          continue;
-        }
-        (diff.locations ??= []).push({ char_id: cid, place: destName, said: "narrator: travelled with the player" });
-        console.info(`[places] ${c.name} was still in the scene on arrival — brought along to "${destName}"`);
-      }
-    }
-  }
+  // A name alone is never evidence of travelling together.
+  diff.companions = (diff.companions ?? []).filter(r => {
+    const c = state.characters[r?.char_id];
+    return !!c && !onlySeenFromAfar(prose, [c.name, words(c.name)[0]].filter(Boolean));
+  });
 
   // ── MOVEMENT NEEDS EVIDENCE ── every location change must quote the prose that describes it. The
   // simulator invents moves the narrator never wrote: a character speaking in this very turn gets
@@ -4175,6 +4115,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   }
 
   resolveTravel(state,diff,prose,arrivalShifts);
+  separateTravellers(state,diff,prose,recordedMoves,atEnd);
 
   // ── EARSHOT CLAMP ── the simulator reads the prose and cannot tell who was in the room, so it
   // hands memories to people who weren't there: someone in the kitchen "remembers" a line the
@@ -4257,6 +4198,33 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   const presentBeforeDiff = [...(state.world.present ?? [])];
   const aliveBeforeDiff = new Set(Object.entries(state.characters).filter(([, c]) => c && c.status !== "dead").map(([id]) => id));
   let shifts = applyDiff(state, diff, action, prose, !!footer);
+  for(const i of intents) {
+    const plans=state.world.plans ??= {};
+    if(!plans[i.char_id] && i.truth)plans[i.char_id]={goal:i.truth,manner:i.surface};
+  }
+  const seenPower = state.world.observations?.filter(o=>o.turn===turn && ["sight","landmark"].includes(o.sense)) ?? [];
+  const qualified = seenPower.length ? new Set(seenPower.flatMap(o=>o.witnesses)) :
+    presentBeforeDiff.filter(id=>state.world.present.includes(id));
+  if (tier === "mythic" || tier === "cosmic") {
+    for (const wid of qualified) {
+      if (wid === "char_player") continue;
+      const wc = state.condition[wid];
+      if (!wc) continue;
+      const we = state.world.edges.find((x) => x.from === wid && x.to === "char_player");
+      const bond = bondStrength(we);
+      const witnessState =
+        bond >= 25
+          ? (tier === "cosmic" ? "thrilled by the player's impossible power, and proud to be on their side" : "moved and unsettled by the player's impossible power")
+          : bond <= -15
+          ? (tier === "cosmic" ? "terrified by the player's impossible power" : "shaken by the player's impossible power")
+          : (tier === "cosmic" ? "awestruck by the player's impossible power" : "shaken by the player's impossible power");
+      // replace any prior witness-stamp so the freshest reading holds, and re-age it
+      wc.psyche.active_states = wc.psyche.active_states.filter((s) => !/impossible power/.test(s));
+      wc.psyche.active_states.push(witnessState);
+      (wc.psyche.state_ages ??= {})[witnessState] = state.world.current_turn;
+      if (wc.psyche.active_states.length > 5) wc.psyche.active_states = wc.psyche.active_states.slice(-5);
+    }
+  }
   // An arrival belongs to the resolved destination. Attest against the
   // closing scene so a speaker at the origin cannot follow by accident.
   let placed=false;
@@ -4584,7 +4552,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     // "eviscerated and exposed" was scheduled to quietly vanish ten turns after a man's insides
     // came out, and he would have been well again with nothing in the prose healing him. Anything
     // severe or worse waits for the story to remove it (condition_remove), not the clock.
-    const expired = cc.conditions.filter((x) => fadesOnItsOwn(x) && turn - (cc.condition_age![x] ?? turn) >= CONDITION_LIFESPAN);
+    const expired = cc.conditions.filter((x) => !cc.expires?.[x] && fadesOnItsOwn(x) && turn - (cc.condition_age![x] ?? turn) >= CONDITION_LIFESPAN);
     if (expired.length) {
       cc.conditions = cc.conditions.filter((x) => !expired.includes(x));
       for (const x of expired) delete cc.condition_age![x];
@@ -4689,7 +4657,9 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // Only when the scene actually ended — the player is somewhere else now. A spent scene the
   // narrator chose to keep playing is still an ordinary turn and gets its ordinary minutes.
   let elapsed = minutes;
-  if (sceneRead.spent && prevLocation !== state.world.player_location && elapsed < 45) {
+  const crossing=route(state.world,prevLocation,state.world.player_location);
+  if (crossing && Number.isFinite(crossing) && !turnRead(state).shows_power) elapsed=Math.max(elapsed,crossing);
+  else if (!crossing && sceneRead.spent && prevLocation !== state.world.player_location && elapsed < 45) {
     elapsed = 45;
     console.info(`[time] scene ended and the player moved on — crediting the crossing at ${elapsed} min instead of ${minutes}`);
   }
@@ -4708,6 +4678,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // characters simply arrive where they are supposed to be; anybody standing in front of the player
   // is left alone unless the scene has held them so far past a shift that waiting for the narrator
   // to write the goodbye has itself become the failure. See engine/schedule.ts.
+  if(tickPrivate(state))syncPresence(state);
   offscreenLog.push(...tickSchedule(state));
 
   // ── PHYSIOLOGY: the clock feeds the body. Player + present cast accrue hunger/thirst/sleep
@@ -4859,7 +4830,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   for (const old of state.history.slice(0, -KEEP_FINDINGS)) { delete old.faults; delete old.dialogue; }
   state.history.push({
     turn, player_action: action, action_mode: mode, narrator_prose: prose,
-    physical: physicalRecord(diff, prose, state.world.player_location),
+    physical: physicalRecord(diff, prose, state.world.player_location, prevLocation),
     narrator, exchange: exchange(mode,speaking,presentDuringTurn,prevLocation,diff),
     ...(thisRead !== EMPTY_READ ? { read: thisRead } : {}),
     ...(hasFindings(check) ? { faults: check } : {}),
@@ -5448,7 +5419,8 @@ export function ensureOffscene(state: SaveState): string {
 export function resolvePlace(state: SaveState, ref: string, opts?: { keepIfUnknown?: boolean; noCreate?: boolean }): string {
   if (!ref) return state.world.player_location;
   if (state.world.places[ref]) return ref;
-
+  const site=placeAt(state.world,ref);
+  if(site)return site.id;
   const raw = ref.trim();
   if (!raw) return state.world.player_location;
 
@@ -5520,6 +5492,7 @@ export function createPlace(state: SaveState, name: string): string {
 export function syncPresence(state: SaveState, hint?: string[]): void {
   const ploc = state.world.player_location;
   ensureOffscene(state);
+  survey(state.world);
   // seed locations for anyone the narrator named as present but who has no place yet
   if (hint) {
     for (const ref of hint) {
@@ -5538,8 +5511,7 @@ export function syncPresence(state: SaveState, hint?: string[]): void {
     if (c.status === "dead" || c.status === "departed") continue;
     if (c.location && state.world.places[c.location]) state.world.places[c.location].contains.push(id);
   }
-  // The scene is the player's location. Nothing else. Locations are whole places now — a house, not
-  // its kitchen — so there is no locale to merge and no sub-room to argue about. Same place or absent.
+  // A modelled room is its own place.
   state.world.present = Object.entries(state.characters)
     .filter(([id, c]) => id !== "char_player" && c.status !== "dead" && c.status !== "departed" && c.location === ploc)
     .map(([id]) => id);
@@ -5584,9 +5556,11 @@ export function applyDiff(state: SaveState, diff: SimulatorDiff, action: string,
   const nameOf = (id: string) => state.characters[id]?.name ?? id;
   // Who was in the scene when this turn began — captured before anything mutates locations, and
   // used by the departure evidence guard in the LOCATION block below.
+  const originPlace = state.world.player_location;
+  const locationsBefore = new Map(Object.entries(state.characters).map(([id,c])=>[id,c.location]));
   const presentAtStart = new Set(state.world.present);
   if(state.action_read?.turn===turn)resolveTravel(state,diff,prose,shifts);
-
+  separateTravellers(state,diff,prose);
   // MASTER TENSION DIAL — origination clamp. At tension 0 the engine introduces NOTHING new on its
   // own: no new consequences, no brand-new threads, no new faction clocks. The world still RESPONDS
   // (existing threads can resolve/shift, conditions heal, edges move, people react) — it just stops
@@ -5760,6 +5734,7 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
 }
 
   for (const nc of diff.new_characters ?? []) {
+    if(noiseOnly(nc?.name))continue;
     if (!nc?.name || findCharByName(state, nc.name)) continue;
     // ...and a name whose story this world has already ended, whether or not the record survives.
     if (nameIsRetired(state, nc.name)) {
@@ -5867,19 +5842,9 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
 
   for (const np of diff.new_places ?? []) {
     if (!np?.name) continue;
-    // A ROOM INSIDE A PLACE IS NOT A PLACE, and this path used to check only exact-name equality
-    // plus a containment test, with no similarity check and no room-noun check at all. It split one
-    // bunker into three ("The Alki Bunker", "Alki Bunker - Rabi and Liz Room", "Alki Bunker - Marcus
-    // and Dana Room") and it stood up a second and third villa beside the one that existed. All of
-    // those checks now live in one place — see existingPlaceFor / placeIntent above.
-    //
-    // The consequence is not cosmetic. Presence is computed per location, so two people twenty feet
-    // apart in the same building become NOT IN THIS SCENE — and a character who is absent but needed
-    // gets rendered as a voice from somewhere else. One save had Dana speaking over the radio as the
-    // USS Resolute while sitting in the next room of the bunker she was in; another left Marcus,
-    // Tigris and Clodia downstairs in a cookshop for three turns while the player stood at the top
-    // of its stairs in a location of his own.
-    const intent = placeIntent(state, np.name, "bookkeeper");
+    const room = diff.sites?.find(r=>r?.kind==="room" && siteKey(r.place)===siteKey(np.name) &&
+      placeAt(state.world,r.parent) && groundedAt(unquoted(prose),r.quote)>=0);
+    const intent = room && !placeAt(state.world,np.name) ? {create:true} : placeIntent(state, np.name, "bookkeeper");
     if (!intent) continue;
     if ("id" in intent) {
       // The declaration was really about somewhere that exists. Its description is still worth
@@ -6005,7 +5970,7 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
     shifts.push(`${hc.name} is out of ${hc.held.where}.`);
     hc.held = undefined;
   }
-
+  locateSites(state,diff,prose);
   if (diff.player_location) {
     // the player never lands in `elsewhere`: an unrecognized name means they stayed put
     state.world.player_location = resolvePlace(state, diff.player_location, { keepIfUnknown: true });
@@ -6058,7 +6023,7 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
           pronouns: c.pronouns,
           destination: state.world.places[pid]?.name ?? mv.place,
         });
-        if (!evidence.ok) {
+        if (!evidence.ok && !(pid===state.world.player_location && pid!==originPlace && mv.said)) {
           noteFire(state, "swap", `${c.name} was moved out of a scene the prose still has them in`);
           shifts.push(`bookkeeping correction: ${c.name} stays, because the prose never showed them leave`);
           continue;
@@ -6307,10 +6272,16 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
     shifts.push(ex.kind === "dead" ? `${c.name} is dead.` : `${c.name} is gone.`);
   }
 
-  // SOMETHING THE ROOM COULD NOT EXPLAIN. Applied before presence is rebuilt so the witnesses are
-  // still the people who were standing there when it happened. See engine/reaction.ts.
-  for (const line of applyUnexplained(state, (diff as { unexplained?: { what: string; witnesses?: string[] } }).unexplained, turn)) shifts.push(line);
-
+  const observations=observe(state,diff,prose,originPlace,locationsBefore);
+  const travelling=originPlace!==state.world.player_location;
+  const witnessesFor=(claim:string)=>{
+    const event=observations.find(e=>siteKey(e.canon)===siteKey(claim) || siteKey(e.quote)===siteKey(claim));
+    if(event)return event.witnesses;
+    if(observations.length)return observations[0].witnesses.filter(id=>observations.every(e=>e.witnesses.includes(id)));
+    return travelling ? state.world.present.filter(id=>state.characters[id]?.location===state.world.player_location) : state.world.present;
+  };
+  const un=diff.unexplained;
+  if (un?.what) shifts.push(...applyUnexplained(state,un,turn,witnessesFor(un.what)));
   syncPresence(state, diff.present);
   // said once, on the turn they arrive or are announced (the schedule queues for the next turn after this)
   state.world.arrivals_pending = [];
@@ -6802,12 +6773,12 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
   }
 
   for (const cn of diff.canon_add ?? []) {
-    if (!cn || !addCanon(state, cn)) continue;
-    // Canon is world-altering and PUBLIC, but knowledge of it PROPAGATES — it does not teleport
-    // into every mind at once. Those PRESENT witnessed it and remember it now. Everyone else learns
-    // it the way news travels: seeded as a fast-spreading rumor that reaches other minds over turns.
-    // (Destroy a city, then flee to another country, and the people there don't know yet.)
-    for (const id of state.world.present) {
+    if (!cn)continue;
+    const event=observations.find(e=>siteKey(e.canon)===siteKey(cn));
+    const audience=event ? event.witnesses : travelling || observations.length ? witnessesFor(cn) : state.world.present;
+    if(!addCanon(state,cn,audience))continue;
+    for (const id of audience) {
+      heard(state,id,cn,0);
       if (!state.memory[id]) continue;
       state.memory[id].episodic.push({
         turn, content: `I was there when it happened: ${cn}`, full_content: `I was there when it happened: ${cn}`,
@@ -6817,10 +6788,13 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
       });
     }
     // seed the spread: a true, high-reach rumor so the wider world finds out as news, not by fiat
-    const origin = state.world.present.find((id) => id !== "char_player") ?? "char_player";
+    if(event?.sense==="private" || !audience.length)continue;
+    const origin=audience[0];
     state.world.rumors.push({
       id: uid("rum"), content: cn, truth: "true", salience: 10, origin_char: origin,
-      knowers: [...state.world.present], born_turn: turn, dead: false,
+      knowers: [...audience], born_turn: turn, dead: false,
+      learned_at:Object.fromEntries(audience.map(id=>[id,absMinutes(state.world.current_time)])),
+      path:audience.map(to=>({to,from:null,how:"witnessed",turn,where:event?.place ?? state.world.player_location})),
     });
     if (state.world.rumors.length > 40) state.world.rumors = state.world.rumors.slice(-40);
     shifts.push(`NOW PUBLIC: ${cn} (the news will spread over time)`);
@@ -7171,14 +7145,14 @@ function unregisteredSpeakers(state: SaveState, prose: string, action = ""): str
     state.world.rumors.push({
       id: uid("rum"), content: r.content, truth: r.truth ?? "true",
       salience: clamp(r.salience ?? 5, 1, 10), origin_char: origin,
-      knowers: [origin, ...state.world.present.filter(() => Math.random() < 0.6)],
+      knowers: [origin], learned_at:{[origin]:absMinutes(state.world.current_time)},
       born_turn: turn, about_char: r.about_char ? resolveId(state, r.about_char) ?? undefined : undefined,
       violent: r.violent ? true : undefined,
     });
     if (state.world.rumors.length > 40) state.world.rumors = state.world.rumors.slice(-40);
     shifts.push(r.truth === "true" ? `A new rumor is spreading.` : `A new rumor is spreading, and it isn't true.`);
   }
-
+  recordDetails(state,diff,prose,observations,originPlace);
   for (const c of diff.consequences_new ?? []) {
     if (!c?.description) continue;
     // DEDUP — the model re-emits the same impending event across turns ("two speeders dropping fast
