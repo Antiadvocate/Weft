@@ -1197,6 +1197,15 @@ export default function Settings({ save, setSave, onGuide }: { save: ClientSave;
         <Download size={14} /> Export save (share / download)
       </button>
 
+      {!!save.continuity_log?.length && <details className="text-sm py-3">
+        <summary>Automatic continuity repairs</summary>
+        {save.continuity_log.map((entry,i) => <p className="mt-2" key={i}>Turn {entry.turn} · {entry.detail}</p>)}
+        <button className="btn btn-ghost mt-2" onClick={async () => {
+          try { await api.copyBeforeRepair(save.id); alert("A separate copy is in your library. Automatic legacy repairs are off for that copy."); }
+          catch (e: any) { alert(e.message); }
+        }}>Copy local pre-repair checkpoint if available</button>
+      </details>}
+
       {/* REPAIR — ledger damage is fixable in place; you should not have to export and re-import a
           save to get a phantom out of the room. */}
       <button className="btn btn-ghost w-full" style={{ height: 46 }} onClick={async () => {

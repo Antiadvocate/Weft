@@ -1,6 +1,6 @@
 import { parseTime } from "./time";
 import { dueLabel, MISSED_KEEP_MINUTES } from "./commitments";
-import { factGate, factOverlap } from "./facts";
+import { factGate, factOverlap } from "./factQuality";
 /**
  * Generative-agents memory (Park et al. 2023, arXiv:2304.03442), embedding-free.
  *

@@ -3,7 +3,7 @@ import { enforceWorld } from "./resolution";
 import { factGate, factOverlap } from "./facts";
 import { reconcileStores, migrateToFirstPerson, fadeToStage, cleanFacts } from "./memory";
 import { ensureHabits } from "./habits";
-import { mergePhantomPlaces } from "./places";
+import { mergePhantomPlaces, OFFSCENE } from "./places";
 import { healSchedule } from "./schedule";
 import { cleanMood } from "./emotions";
 import { ensureBorn } from "./remodel";
@@ -16,9 +16,8 @@ import { clipText } from "./text";
 /** Mirror of social.ts VERDICT_ROLE, so opening a save does not pull in the whole social module. */
 const VERDICT_ROLE_HEAL = /^(the\s+)?(enemy|enemies|foe|nemesis|adversary|antagonist|traitor|betrayer|victim|prey|target|threat|obstacle|nuisance|burden)$/i;
 
-export function uid(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-}
+import { uid } from "./id";
+export { uid };
 
 export function blankCondition(capacity = 2): Condition {
   return {
@@ -216,6 +215,8 @@ export async function rollback(state: SaveState, toTurn: number): Promise<SaveSt
   if (!snap) return null;
   const raw = snap.z ? await gunz(snap.blob) : snap.blob;
   const restored = JSON.parse(raw) as SaveState;
+  // Imported and forked snapshots belong to the active campaign.
+  restored.id = state.id;
   restored.snapshots = state.snapshots.filter((s) => s.turn < snap.turn);
   return restored;
 }
@@ -632,13 +633,14 @@ export function sanitize(state: SaveState): SaveState {
   const anyMissing = Object.entries(state.characters).some(([id, c]) => id !== "char_player" && !c.location);
   if (anyMissing) {
     const wasPresent = new Set(state.world.present ?? []);
-    const others = placeIds.filter((p) => p !== state.world.player_location);
-    let scatter = 0;
     for (const [id, c] of Object.entries(state.characters)) {
       if (id === "char_player" || c.location) continue;
-      c.location = wasPresent.has(id)
-        ? state.world.player_location
-        : (others.length ? others[scatter++ % others.length] : state.world.player_location);
+      // No evidence of a journey to an arbitrary city. Keep unplaced
+      // characters available for a witnessed return.
+      c.location = wasPresent.has(id) ? state.world.player_location : OFFSCENE;
+      if (c.location === OFFSCENE) state.world.places[OFFSCENE] ??= {
+        id: OFFSCENE, name: "elsewhere", description_facts: "", contains: []
+      };
     }
   }
   // recompute room occupancy + scene from the source of truth (the gone occupy nothing)

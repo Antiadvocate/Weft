@@ -1,3 +1,4 @@
+import { physicalContext, recordingChecks } from "./physical";
 /** A proposal from the writer or recorder is never by itself a change of scene.
  * These checks run on the final prose and the state from BEFORE the change. */
 import type { SaveState, SimulatorDiff, WorldBible, ConsequenceEvent } from "./types";
@@ -91,16 +92,16 @@ export function sceneActor(s:SaveState, name:string, actor?:string) {
   const exact=exactActor(s,name);
   if(exact)return exact;
   const present=s.world.present.filter(id=>id!=="char_player" && living(s,id));
-  if(actor && present.includes(actor))return actor;
   const parts=(v:string)=>words(key(v)).filter(w=>w!=="the");
   const title=parts(name);
-  if(title.length<2)return;
+  if(title.length<2)return actor && present.includes(actor) ? actor : undefined;
   const matching=present.filter(id=>{
     const label=parts(s.characters[id].name);
     if(label.length<=title.length || label.at(-1)!==title.at(-1))return false;
     return title.every(w=>label.includes(w));
   });
-  return matching.length===1 ? matching[0] : undefined;
+  if (matching.length === 1) return matching[0];
+  if (actor && (matching.length ? matching : present).includes(actor)) return actor;
 }
 
 /** The reader sometimes describes a dangerous act correctly in did and
@@ -131,6 +132,7 @@ export function sceneContract(s:SaveState, due?:ConsequenceEvent):string {
   const names=s.world.present.map(id=>s.characters[id]?.name).filter(Boolean);
   const read=s.action_read?.turn===s.world.current_turn ? s.action_read.read : undefined;
   return [
+    physicalContext(s),
     room ? "Continue at "+room+(names.length ? " with "+names.join(", ") : "")+". Keep that exact place in the scene line until someone actually moves." : "",
     s.world_bible?.absent ? "Check every background detail against what cannot exist here, even when an earlier scene or character card got it wrong." : "",
     "Give a new speaker who offers help, takes action or suffers a lasting consequence a distinct name or role in new=, even if they never introduce themselves. Keep each person's actions with them.",
@@ -145,6 +147,7 @@ export function recordingContract(s:SaveState, due?:ConsequenceEvent):string {
   if(due)pending.unshift(due);
   return [
     worldLaws(s.world_bible),
+    recordingChecks(s),
     "Write a compact change record. Put scene_summary, elapsed_minutes, physical changes, deaths and event outcomes first. Omit empty fields, examples, unchanged data and speculative details. Limit memories to one short new fact per witness.",
     "Check even incidental people and objects against world rules. Quote violations in prose_check.impossible with the reason. For a change of the player's location give travel_quote, the exact prose showing the move. A more precise name for the same room is no move.",
     "Give each new speaker or victim a scene_roles entry with name (the exact role used in narration), quote (the sentence placing them here) and optional goal. Reuse the role for dialogue, drives and exits. Never borrow another person's id. A single reaction is not a lasting trait. For unexplained events give unexplained.what and only actual witnesses.",

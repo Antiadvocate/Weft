@@ -482,6 +482,7 @@ export interface Identity {
    *  to ask whether a journey could have happened in the time available. Undefined on a character
    *  the engine has never moved (a forge-authored cast member standing where they started). */
   location_since?: string;
+  offscene_since?: number;
   location?: string;          // place id (or free name) where this character currently is
   portrait_url?: string;
   /** THE EXACT WORDS THAT DREW THIS PERSON — written when the portrait is generated, then reused
@@ -1112,6 +1113,7 @@ export interface ProseCheck {
 }
 
 export interface TurnHistoryEntry {
+  physical?: {place: string; changes: {quote: string; resolves?: string}[]};
   exchange?: import("./conversation").Exchange;
   narrator?: {selected:string; requested:string; reported?:string};
   /** What the player meant that turn, as the small model read it. See actionread.ts. */
@@ -1170,6 +1172,10 @@ export interface SaveState {
   name: string;
   created_at: string;
   updated_at: string;
+  revision?: string;
+  story_revision?: string;
+  skip_legacy_repair?: boolean;
+  continuity_log?: { turn: number; detail: string }[];
   world_bible: WorldBible;
   model_settings: ModelSettings;
   world: WorldState;
@@ -1354,6 +1360,7 @@ export interface SaveState {
 // ───────────────────────────── simulator contract ─────────────────────────────
 
 export interface SimulatorDiff {
+  scene_changes?: {quote: string; resolves?: string}[];
   scene_roles?: {name:string; quote:string; goal?:string; actor_id?:string; age?:number; at_end?:boolean}[];
   travel_quote?: string;
   event_outcomes?: {id:string; outcome:"occurred"|"cancelled"; quote:string}[];
@@ -1364,7 +1371,7 @@ export interface SimulatorDiff {
   locations?: { char_id: string; place: string; said?: string }[]; // move characters between places. `place` must name an existing place, or "elsewhere". `said` quotes the prose that says they moved.
   money?: string;
   present?: string[];             // optional hint; the engine derives the real scene from co-location with the player
-  facts: { char_id: string; field: "fatigue" | "hunger" | "thirst" | "slept" | "condition_add" | "condition_remove" | "inventory_add" | "inventory_remove" | "wearing_add" | "wearing_remove" | "injury" | "injury_remove"; value: string }[];
+  facts: { char_id: string; injury_id?: string; field: "fatigue" | "hunger" | "thirst" | "slept" | "condition_add" | "condition_remove" | "inventory_add" | "inventory_remove" | "wearing_add" | "wearing_remove" | "injury" | "injury_remove"; value: string }[];
   psyche: { char_id: string; relaxation_delta: number; mood: string; states_add?: string[]; states_remove?: string[] }[];
   edges: { from: string; to: string; warmth_delta: number; trust_delta: number; power_delta: number; attraction_delta?: number; fear_delta?: number; note?: string; roles_set?: string[] }[];
   aliases_add?: { id: string; alias: string }[];

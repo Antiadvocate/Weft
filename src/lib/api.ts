@@ -1,3 +1,4 @@
+import { repairPlan, logRepair } from "../engine/reconcile";
 import { instructionFromRead, type StoryInstruction } from "../engine/instruction";
 import { ios, runNative } from "../ios";
 import { narratorFallback } from "../llm";
@@ -51,7 +52,7 @@ import { planNuke, nukeStoryline, nukeCandidates, nukeSuggestions, type NukeRepo
 import { liveChapters, editChapter, deleteChapter } from "../engine/chapters";
 import { deleteThread, editThread } from "../engine/threads";
 import { buildMessages, complete, generateImage, safeJson, isCancel } from "../llm";
-import { getSave, putSave, deleteSave as dbDelete, listSaves as dbList, putSideRow, getSideRow, deleteSideRow } from "../store";
+import { getSave, putSave, commitCurrent, deleteSave as dbDelete, listSaves as dbList, putSideRow, getSideRow, deleteSideRow } from "../store";
 import { forgeCastVoices, refreshVoice, refreshStaleVoices } from "../engine/voiceforge";
 import { stripScaffolding } from "../engine/echo";
 import { retraitCast, retraitCharacter, type RetraitResult } from "../engine/traitforge";
@@ -114,6 +115,21 @@ function forgetOldPictures(s: SaveState): void {
   }
 }
 
+async function reconcile(s: SaveState): Promise<boolean> {
+  const fixes = repairPlan(s);
+  if (!fixes.length) return false;
+  // Keep a private pre-repair checkpoint separate from rollback and the
+  // rolling 25-turn backup. A full device must still be able to open a game.
+  try {
+    await putSideRow(s.id+"_continuity","backup",s);
+  } catch (e) {
+    console.warn("Could not preserve a checkpoint. Skipping automatic repair.",e);
+    return false;
+  }
+  for (const fix of fixes) { fix.apply(); logRepair(s,fix.detail); }
+  return true;
+}
+
 async function need(id: string): Promise<SaveState> {
   const s = await getSave(id);
   if (!s) throw new Error("save not found");
@@ -137,7 +153,14 @@ async function need(id: string): Promise<SaveState> {
   if (settled.length) console.warn(`[commitments] settled ${settled.length} appointment${settled.length === 1 ? "" : "s"} the clock had run past:\n  ${settled.join("\n  ")}`);
   if (reset) console.warn(`[authored] reset ${reset} phantom expression count${reset === 1 ? "" : "s"} on load — the wants are being asked for again`);
   if (pruned) console.warn(`[memory] removed ${pruned} empty memory entr${pruned === 1 ? "y" : "ies"} on load`);
-  if (pruned || reset || settled.length) await putSave(s);
+  const repaired = await reconcile(s);
+  if (pruned || reset || settled.length || repaired) {
+    if (!await commitCurrent(s,"background")) {
+      const current = await getSave(id);
+      if (!current) throw new Error("save not found");
+      return current;
+    }
+  }
   return s;
 }
 
@@ -619,6 +642,7 @@ export const api = {
     await putSideRow(id, "recovery", s);
     const restored = await doRollback(s, to_turn);
     if (!restored) throw new Error("no snapshot covers that turn");
+    await reconcile(restored);
     await putSave(restored);
     return clientView(restored);
   },
@@ -821,6 +845,8 @@ export const api = {
     // the read the turn was played with is put back from its history entry. See engine/actionread.ts.
     if (entry.read) setRead(restored, entry.player_action, entry.read, entry.action_mode ?? "do");
     const gov = governorState(restored);
+    await reconcile(restored);
+    restored.story_revision = s.story_revision;
     await runTurn(restored, entry.player_action, {
       onPhase: (p) => ev?.onPhase?.(p),
       onDelta: () => { /* prose is not regenerated */ },
@@ -839,7 +865,7 @@ export const api = {
       const fresh = restored.history.find((h) => h.turn === t);
       if (fresh && !fresh.narrator_prose_read) fresh.narrator_prose_read = entry.narrator_prose_read;
     }
-    await putSave(restored);
+    if (!await commitCurrent(restored,"turn")) throw new Error("The campaign changed during the replay. Reopen the latest save.");
     return clientView(restored);
   },
 
@@ -1188,14 +1214,14 @@ export const api = {
     const res = await runMontage(s, {
       days: Math.max(1, Math.min(120, days)), direction, granularity,
     }, { onPhase: onPhase ?? (() => {}) });
-    await putSave(s);
+    if (!await commitCurrent(s,"turn")) throw new Error("The campaign changed during the time skip. Reopen the latest save.");
     return { save: clientView(s), scorecard: res.scorecard };
   },
 
   advance: async (id: string, days: number): Promise<ClientSave> => {
     const s = await need(id);
     await runInterlude(s, Math.max(1, Math.min(30, days)), { onPhase: () => {} });
-    await putSave(s);
+    if (!await commitCurrent(s,"turn")) throw new Error("The campaign changed during the time skip. Reopen the latest save.");
     return clientView(s);
   },
 
@@ -1389,6 +1415,15 @@ export const api = {
   /** REPAIR — clean up ledger damage in place, without an export/import round trip. Drops cast
    *  members that are parse debris, and sends home anyone the bookkeeper parked in a scene the
    *  prose never wrote them into. Returns what it did, so the player can see it. */
+  copyBeforeRepair: async (id: string) => {
+    const original = await getSideRow(id+"_continuity","backup");
+    if (!original) throw new Error("No local pre-repair checkpoint is available for this campaign.");
+    original.id = uid("save");
+    original.name += " (before repair)";
+    original.skip_legacy_repair = true;
+    await putSave(original);
+  },
+
   repairSave: async (id: string): Promise<{ save: ClientSave; log: string[] }> => {
     const s = await need(id);
     const log = [
@@ -1413,7 +1448,7 @@ export const api = {
       try { wrote = (await completeSketch(s, cid, s.model_settings.forge_model, s.model_settings.fallback_model)) || wrote; }
       catch { /* leave the sketch; it will be retried after the next turn */ }
     }
-    if (wrote) { s.updated_at = new Date().toISOString(); await putSave(s); }
+    if (!wrote || !await commitCurrent(s, "background")) return clientView(await need(id));
     return clientView(s);
   },
 
@@ -1452,7 +1487,7 @@ export const api = {
       try { wrote = (await completePlaceDescription(s, pid, s.model_settings.forge_model, s.model_settings.fallback_model)) || wrote; }
       catch { /* leave it; retried after the next turn */ }
     }
-    if (wrote) { s.updated_at = new Date().toISOString(); await putSave(s); }
+    if (!wrote || !await commitCurrent(s, "background")) return clientView(await need(id));
     return clientView(s);
   },
 
@@ -1559,10 +1594,10 @@ export const api = {
     }
     // clear the flushed ids from the pending queue
     if (s.pending_beauty_rescore?.length) {
-      const done = new Set(targets);
+      const done = new Set(Object.keys(scores));
       s.pending_beauty_rescore = s.pending_beauty_rescore.filter((cid) => !done.has(cid));
     }
-    await putSave(s);
+    if (Object.keys(scores).length && !await commitCurrent(s, "background")) return { scores: {} };
     return { scores };
   },
 
@@ -1944,7 +1979,7 @@ export const api = {
       trackImageSpend(s, img.cost);
     }
     forgetOldPictures(s);
-    await putSave(s);
+    if (!await commitCurrent(s, "background")) throw new Error("The scene changed while the picture was being drawn.");
     return { url: entry.illustration_url, save: clientView(s) };
   },
 
@@ -2143,6 +2178,7 @@ await forgeCastVoices(g.npcs ?? [], g.world_bible, model);
     s.snapshots ??= []; s.telemetry ??= []; s.pressure_trace ??= []; s.history ??= [];
     // Saves written before the footer parser was fixed carry cast members made out of fragments of
     // somebody's description. Drop the ones nothing is attached to; see pruneParseArtifacts.
+    await reconcile(s);
     const junk = pruneParseArtifacts(s);
     if (junk.length) console.info(`[import] removed ${junk.length} parse artifact(s) from the cast: ${junk.join(", ")}`);
     repairPlaceDescriptions(s);
@@ -2229,7 +2265,7 @@ export function governorState(s: Pick<SaveState, "telemetry" | "model_settings">
  * records the in-flight turn at two checkpoints (submission; prose-complete). On return,
  * resumePending() finishes the ledger from the exact point of death — only the cheap simulator
  * call re-fires; narrator tokens are never re-bought. */
-interface TurnJournal { turn: number; action: string; mode: string; prose?: string; partial?: boolean; ts: number;
+interface TurnJournal { revision?: string; turn: number; action: string; mode: string; prose?: string; partial?: boolean; ts: number;
   /** The relay job this turn's narration was handed to, if any. Written BEFORE the request goes
    *  out — it is the only way a cold-booted app can find a completion it already paid for. */
   job?: string }
@@ -2256,7 +2292,7 @@ export async function resumePending(id: string, ev?: TurnEvents): Promise<Pendin
   const j = readJournal(id);
   if (!j) return { kind: "none" };
   const s = await need(id);
-  if (s.world.current_turn !== j.turn || Date.now() - j.ts > 24 * 3600e3) { clearJournal(id); return { kind: "none" }; }
+  if ((j.revision && j.revision !== s.story_revision) || s.world.current_turn !== j.turn || Date.now() - j.ts > 24 * 3600e3) { clearJournal(id); return { kind: "none" }; }
   // A FRAGMENT IS NOT A SCENE, BUT MOST OF ONE IS.
   //
   // This used to hand the words back whenever the prose was incomplete, and on iOS that was the
@@ -2298,7 +2334,7 @@ export async function resumePending(id: string, ev?: TurnEvents): Promise<Pendin
     onDelta: () => { /* prose already seen; history will render it */ },
     onMeta: (m) => ev?.onMeta?.(m as Record<string, unknown>),
   }, (j.mode as ActionMode) ?? "do", { eco: gov.eco, proseOverride: prose });
-  await putSave(s);
+  if (!await commitCurrent(s, "turn")) return { kind: "none" };
   clearJournal(id);
   return { kind: "completed", save: clientView(s), cutShort: !!j.partial && !relayed };
 }
@@ -2341,10 +2377,11 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
     if (gov.eco) ev.onPhase?.("eco");
     // The job id exists before the call does, so the journal can point at it even if the app dies
     // during the very first second of narration.
-    const job = getRelay() ? newJobId() : undefined;
+    const startTurn = s.world.current_turn;
+    let job = getRelay() ? newJobId() : undefined;
     // people known only by their job get the name their own record gives them (engine/sketch.ts)
     for (const n of adoptProperNames(s)) console.info(`[cast] ${n}`);
-    writeJournal(saveId, { turn: s.world.current_turn, action: act, mode: observe ? "story" : mode, ts: Date.now(), job });
+    writeJournal(saveId, { revision: s.story_revision, turn: s.world.current_turn, action: act, mode: observe ? "story" : mode, ts: Date.now(), job });
     if (ev.onInstruction && !observe) {
       ev.onPhase?.("reading");
       const found = instructionFromRead(await readAction(s, act, mode, opts?.signal), act);
@@ -2355,7 +2392,7 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
     await runTurn(s, act, {
       onPhase: (p) => {
         if (!proseJournaled && p !== "pressure" && p !== "narrator" && p !== "eco" && proseAcc) {
-          writeJournal(saveId, { turn: s.world.current_turn, action: act, mode: observe ? "story" : mode, prose: proseAcc, ts: Date.now(), job });
+          writeJournal(saveId, { revision: s.story_revision, turn: s.world.current_turn, action: act, mode: observe ? "story" : mode, prose: proseAcc, ts: Date.now(), job });
           proseJournaled = true;
         }
         ev.onPhase?.(p);
@@ -2368,13 +2405,29 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
         proseAcc += t;
         if (!proseJournaled && proseAcc.length - lastJournaled >= 1200) {
           lastJournaled = proseAcc.length;
-          writeJournal(saveId, { turn: s.world.current_turn, action: act, mode: observe ? "story" : mode, prose: proseAcc, partial: true, ts: Date.now(), job });
+          writeJournal(saveId, { revision: s.story_revision, turn: s.world.current_turn, action: act, mode: observe ? "story" : mode, prose: proseAcc, partial: true, ts: Date.now(), job });
         }
         ev.onDelta?.(t);
       },
-      onMeta: (m) => ev.onMeta?.(m as Record<string, unknown>),
+      onMeta: (m) => {
+        if ("restream" in m && m.restream) {
+          // The first draft and its relay job have both been rejected.
+          job = undefined;
+          proseJournaled = false;
+          proseAcc = "";
+          lastJournaled = 0;
+          clearJournal(saveId);
+          writeJournal(saveId, { revision: s.story_revision, turn: startTurn, action: act, mode: observe ? "story" : mode, ts: Date.now() });
+        }
+        ev.onMeta?.(m as Record<string, unknown>);
+      },
       onRead: (rs) => ev.onRead?.(rs),
     }, observe ? "story" : mode, { ...opts, eco: gov.eco, signal: opts?.signal, jobId: job });
+    if (s.world.current_turn === startTurn) {
+      clearJournal(saveId);
+      ev.onError?.("The narrator returned no usable scene. Nothing was saved.");
+      return;
+    }
     // FRESH READER. After the turn, re-derive the voice of anyone in the scene whose card hasn't
     // been re-read in VOICE_REFRESH_INTERVAL turns. Runs on the card only — it never sees a line of
     // narrator prose — so it can't inherit the drift it exists to undo. Best-effort and silent:
@@ -2393,7 +2446,10 @@ export async function streamTurn(saveId: string, action: string, mode: ActionMod
     ]);
     if (drives.status === "fulfilled" && drives.value.length) console.info(`[drives] ${drives.value.join(" | ")}`);
     if (voices.status === "fulfilled" && voices.value.length) console.info(`[voice] re-read from the card: ${voices.value.join(", ")}`);
-    await putSave(s);
+    if (!await commitCurrent(s, "turn")) {
+      clearJournal(saveId);
+      throw new Error("The campaign changed during this turn. Reopen it to continue from the latest save.");
+    }
     // rolling checkpoint: every 25 turns, a full-state backup row — catastrophic loss is
     // bounded to <25 turns even with no export anywhere
     if (s.world.current_turn > 0 && s.world.current_turn % 25 === 0) { try { await putSideRow(s.id, "backup", s); } catch { /* best-effort */ } }

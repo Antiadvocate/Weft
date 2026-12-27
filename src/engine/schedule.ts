@@ -44,7 +44,7 @@
 import type { Identity, SaveState, Schedule, ScheduleBlock, ScheduleDays } from "./types";
 import { absMinutes, clockLabel, dayOf, weekdayIndex, WEEKDAY_FULL } from "./time";
 import { placeIntent } from "./places";
-import { uid } from "./state";
+import { uid } from "./id";
 import { clipText } from "./text";
 
 /** Minutes past the hour a MANDATORY block is allowed to be held by a live scene before the engine

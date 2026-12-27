@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node tools/engine-map.mjs dist/engine-map.html",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
     "lint:tests": "tsc --noEmit -p tsconfig.tests.json",

@@ -1,3 +1,4 @@
+import type { ActionRead } from "./actionread";
 import { collapseSpaces, paragraphs, words as splitWords, hasWords } from "./text";
 import type { ActionMode, SaveState, SimulatorDiff, TurnHistoryEntry } from "./types";
 import { outwardOnly } from "./interior";
@@ -152,4 +153,28 @@ export function sceneTransition(s:SaveState):string {
       return "Turn "+h.turn+", with "+(names.join(", ") || "the player alone")+"\n"+
         (h.narrator_prose_read || h.narrator_prose).slice(-1200);
     })].join("\n");
+}
+
+/** Did the player just say, in whatever words, that they have already answered this? */
+export function playerSaysAnswered(read: ActionRead | unknown): boolean {
+  // as the small model read the turn; a bare string carries no reading
+  return typeof read === "object" && read !== null && !!(read as ActionRead).already_answered;
+}
+
+/**
+ * WHO "I" AND "YOU" POINT AT INSIDE THE PLAYER'S SPEECH.
+ *
+ * The channel note below is thorough about WHICH channel a span belongs to and says nothing about
+ * whose mouth its pronouns are anchored in. A player typed, aloud, that he was not a fan of the dish
+ * himself but thought his companion would enjoy it since she had never had it — and she answered
+ * that he kept saying HE had never had it, and then pushed it away. The referents were swapped, and
+ * the character spent her turn arguing with a line nobody spoke and catching the player in a
+ * contradiction he had not made.
+ *
+ * It is not a hard inference; nothing had ever stated it. Every pass that reads the player's raw
+ * input needs it, and the intent pass most of all, because it runs on the cheap model and its output
+ * is the stance the narrator then plays.
+ */
+export function deixisNote(addressee?: string): string {
+  return `Inside anything the player says in quotes, the pronouns belong to the player: I, me, my, mine and myself mean the player, and you and your mean the person the player is talking to${addressee ? `, which right now is ${addressee}` : ""}, so you and your never mean the player. Work out who each pronoun refers to that way before anyone reacts, because if a character answers as though the player said something about themselves that they actually said about the listener, it puts words in the player's mouth that they never said.`;
 }
