@@ -134,7 +134,7 @@ export function tickPrivate(s:SaveState) {
 export function ground(s:SaveState, recorder=false) {
   const w=s.world, now=absMinutes(w.current_time);
   const here=w.places[w.player_location];
-  const sites=real(w).filter(p=>p.site).sort((a,b)=>Number(b===here)-Number(a===here)).slice(0,20);
+  const sites=real(w).filter(p=>p.site && (recorder || p===here || p.id===here?.site?.parent || p.site.parent===here?.id || here?.site?.links.includes(p.id))).sort((a,b)=>Number(b===here)-Number(a===here)).slice(0,20);
   const names=(id:string)=>w.places[id]?.name;
   const lines=sites.map(p=>{
     const a=p.site!;
@@ -145,6 +145,7 @@ export function ground(s:SaveState, recorder=false) {
   const people=(w.present??[]).map(id=>{
     const c=s.characters[id], p=w.plans?.[id];
     const times=Object.entries(s.condition?.[id]?.expires??{}).map(([k,end])=>k+" for "+(end-now)+" more minutes");
+    if(!recorder && !p && !times.length && !silenced(s,id))return "";
     return [c?.name,...times,silenced(s,id) && "cannot speak. Use gestures only.",
       recorder && p ? JSON.stringify(p) : p?.manner,
       !recorder && p?.destination && p.due!==undefined && p.due<=now+5 && "ready to slip away"].filter(Boolean).join(" ");
@@ -157,6 +158,6 @@ export function ground(s:SaveState, recorder=false) {
         (e.distant.length ? ". Only a distant trace reached "+e.distant.map(id=>s.characters[id]?.name).join(", ") : "")),
     here?.standing?.char_player && "Local reputation here "+here.standing.char_player+" on a scale of minus ten to ten.",
     recorder ? "Keep private plans separate from public speech. Record a goal and any suspicion, outward manner, delay in minutes, destination and intended recipient. For a private report copy only an exact rumor the sender knows. Omit unchanged plans." :
-    "Let people protect their interests quietly. A witness to unfamiliar power can take cover, seek help privately or keep working under pressure. Use their culture and experience. A rebuff ends that line of questioning. Show only observable choices. Leave motives, plans and destinations unspoken unless revealing them helps that person. Let time, work and consequences move the scene on."
+    ""
   ].filter(Boolean).join("\n");
 }

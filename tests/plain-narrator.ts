@@ -6,7 +6,7 @@
  * per-turn direction at all. */
 import { plainNarratorMessages, opennessWords, storyBlock, playerSpokenLines, PLAIN_NARRATOR_SYSTEM } from "../src/engine/plain";
 import { sanitize } from "../src/engine/state";
-import { habitDirective, newAuthored } from "../src/engine/authored";
+import { authoredContext, newAuthored } from "../src/engine/authored";
 import { readFileSync } from "node:fs";
 import type { SaveState } from "../src/engine/types";
 
@@ -54,11 +54,9 @@ const story = storyBlock(s);
 check("turns that don't fit as prose come in as summaries", /Earlier, in short:/.test(story) && story.includes("SUMMARY-OF-TURN-1"), story.slice(0, 300));
 
 check("only the last few turns go in as prose, so old dialogue isn't there to copy", !story.includes("PROSE-OF-TURN-10") && story.includes("SUMMARY-OF-TURN-10"));
-
-/* ── 1b. the player's own speech is the reference for dialogue ── */
+check("the last line occurs once and is not a style example", all.split('"Line 19"').length === 2);
+check("history precedes the current input", all.indexOf("PROSE-OF-TURN-19") < all.indexOf("## What the player does now"));
 check("the player's spoken lines are pulled out", playerSpokenLines(s).includes("Line 19") && playerSpokenLines(s).length <= 14, playerSpokenLines(s));
-check("they're sent as how people talk here", all.includes("## How people talk in this story") && all.includes(`- "Line 19"`));
-check("the reference sits right before the player's input", all.indexOf("## How people talk in this story") < all.indexOf("## What the player does now"));
 
 /* ── 2. the person is there, whole ── */
 /* ── 2a. the voice card follows the Voice cards setting ── */
@@ -104,21 +102,21 @@ check("the story wins over a stale note", /The story itself is the final word/.t
   const life = sanitize(JSON.parse(JSON.stringify(base))) as SaveState;
   life.characters.char_s.authored = [newAuthored("Starts leaving notes for Rabi in his coat pockets", 20, { inhabit_turns: 10 })];
   life.characters.char_s.core_traits = ["Cannot sit still"];
-  const note = habitDirective(life, life.world.present, false, true);
+  const note = authoredContext(life, life.world.present);
   check("the authored want is in the plain note", note.includes("Starts leaving notes for Rabi in his coat pockets"), note.slice(0, 200));
   check("the trait rotation stays out of it", !note.includes("AND THESE HAVE TO SHOW"));
   const lifeAll = plainNarratorMessages(life, `"Hi."`, "do", [], note).map((m: any) => (typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text).join("\n"))).join("\n");
   check("it's sent under its own heading, before the player's input", lifeAll.includes("## What the player has set going in these people's lives") && lifeAll.indexOf("coat pockets") < lifeAll.indexOf("## What the player does now"));
   const src = readFileSync(new URL("../src/engine/turn.ts", import.meta.url), "utf8");
-  check("the plain turn builds and passes it", /habitDirective\(state, state\.world\.present, register\.guarded, true\)[\s\S]{0,200}plainNarratorMessages\(state, plainAction, mode, plainWorldNow, lifeNow, recordNote, conversation\)/.test(src));
+  check("the scene receives authored facts and goals", src.includes("authoredContext(state, audience)") && src.includes("plainWorldNow, lifeNow, recordNote"));
 }
 
 /* ── 4. the turn uses it by default ── */
 {
   const src = readFileSync(new URL("../src/engine/turn.ts", import.meta.url), "utf8");
   check("plain is the default", /narrator_style \?\? "plain"\) === "plain"/.test(src));
-  check("no private intents are pre-written in plain mode", /plain \? \[\] : await runIntentPass/.test(src));
-  check("the plain request replaces the directed one", /if \(plain\) \{\n[\s\S]{0,1800}plainNarratorMessages\(state, plainAction, mode, plainWorldNow, lifeNow, recordNote, conversation\)/.test(src));
+  check("plain skips optional intent generation",src.includes("const intents: NpcIntent[] = plain ||"));
+  check("one narrator request serves both modes", src.includes("const narratorMsgs=plainNarratorMessages(") && !src.includes("narratorSystem(lean)"));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

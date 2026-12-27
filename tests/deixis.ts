@@ -52,14 +52,10 @@ function check(name: string, c: boolean, extra?: unknown) {
   const turn = readFileSync("src/engine/turn.ts", "utf8");
   const intent = readFileSync("src/engine/intent.ts", "utf8");
 
-  // the narrator, on an ordinary `do` turn
-  const channelNote = /const INLINE_CHANNEL_NOTE = `[^`]*`/.exec(turn)?.[0] ?? "";
-  check("the narrator's channel note carries it", /\$\{deixisNote\(\)\}/.test(channelNote), channelNote.slice(-120));
-
-  // say-mode, which had no framing on the player's words at all
-  const sayFrame = /say: \(a\) => `[^`]*`/.exec(turn)?.[0] ?? "";
-  check("say-mode carries it", /\$\{deixisNote\(\)\}/.test(sayFrame), sayFrame);
-
+  // Both channels reach the same scene builder and use the same pronoun rule.
+  check("both spoken channels are recognized",turn.includes('const speaking=mode==="say" || (mode==="do"'));
+  check("the shared prompt assigns pronouns to the actual speaker and listener",
+    turn.includes("I means the player and you means the listener") && turn.includes("state.characters[plan.listener].name"));
   // the bookkeeper, which decides what everyone LEARNED from the line
   const bk = /const bookkeeperAction = `[^`]*`/.exec(turn)?.[0] ?? "";
   check("the bookkeeper carries it", /\$\{deixisNote\(\)\}/.test(bk), bk.slice(0, 200));

@@ -32,7 +32,7 @@ function check(name: string, c: boolean, extra?: unknown) {
   else { fail++; console.log(`FAIL ${name}`, extra ?? ""); }
 }
 
-const FILES = ["src/engine/prompts.ts", "src/engine/turn.ts"];
+const FILES = ["src/engine/plain.ts", "src/engine/prompts.ts", "src/engine/turn.ts"];
 /** Every string this engine can put in front of a model, comments stripped. */
 const prompts = FILES.map((f) => ({ f, text: templateLiterals(readFileSync(f, "utf8")).join("\n") }));
 /** …plus the section headers, which are built inline and are the closest text to generation. */
@@ -80,32 +80,19 @@ const CONTRACTS = {
 
 /* ── THE PLAYER ACTION HEADER IS THE LAST THING READ BEFORE GENERATION ───────── */
 {
-  // The bookkeeper's own "=== PLAYER ACTION ===" is bare and stays bare — it transcribes state and
-  // writes no prose, so none of this applies to it. The narrator's carries a parenthetical.
-  const narratorHeaders = headers.filter((h) => /PLAYER ACTION\s*\(/i.test(h));
-  check("the narrator's player-action header exists", narratorHeaders.length === 2, headers.filter((h) => /PLAYER ACTION/i.test(h)));
-  // It still has to carry its real job — the player did this and NOTHING MORE — without carrying
-  // an instruction to transcribe. "no more" is the operative half; "exactly" alone was the bug.
-  check("and still forbids inventing actions for the player",
-    narratorHeaders.every((h) => /nothing more|no more|add no actions/i.test(h)), narratorHeaders);
-  check("and still forbids inventing interiority",
-    narratorHeaders.every((h) => /no interiority|inner thoughts/i.test(h)), narratorHeaders);
-  check("and no longer reads as a transcription order",
-    narratorHeaders.every((h) => !/render exactly/i.test(h)), narratorHeaders);
+  const contract=constBody(readFileSync("src/engine/plain.ts","utf8"),"PLAIN_NARRATOR_SYSTEM");
+  check("the shared narrator forbids inventing actions",contract.includes("Add no actions"));
+  check("and forbids inventing interiority",contract.includes("inner thoughts for the player"));
+  check("with no transcription order", !/render exactly/i.test(contract));
 }
 
 /* ── THE PROHIBITION IS STATED WHERE IT IS ACTUALLY READ ─────────────────────── */
 {
   const turn = prompts.find((p) => p.f.endsWith("turn.ts"))!.text;
   const proseFile = prompts.find((p) => p.f.endsWith("prompts.ts"))!.text;
-  // In the inline channel note — the tail of the last user message, next to the action itself.
-  check("the inline channel note says the line is already said",
-    /ALREADY BEEN SAID/i.test(turn) && /Don't copy the quoted line into the prose/i.test(turn));
-  check("and says where to begin instead", /Start at the moment just after it was said/i.test(turn));
-  // …and the attribution rule it was conflated with must SURVIVE, stated on its own.
-  check("attribution is still protected, separately",
-    /NEVER put into another character's mouth/i.test(turn) && /The important thing about quoted text is who said it/i.test(turn));
-  check("and reassignment is still banned", /you don't "fix" it by giving the line to whoever it seems to be about/i.test(turn));
+  const active=prompts.find(p=>p.f.endsWith("plain.ts"))!.text;
+  check("the live narrator starts after the spoken line",active.includes("already been said") && active.includes("without repeating it"));
+  check("the turn identifies the player as the speaker",turn.includes("I means the player and you means the listener"));
   // Both contracts, full and lean, still carry the standing rule.
   check("the full contract still forbids restating", /Never repeat the player's words back/.test(proseFile));
   check("the lean contract still forbids restating", /Don't repeat what the player said/.test(proseFile));

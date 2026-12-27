@@ -27,15 +27,14 @@ export interface ModelSettings {
   context_memories_k: number;     // top-k memories per present NPC
   reflection_cadence: number;     // turns between reflection compactions
   history_window: number;         // raw recent turns kept verbatim in context
-  /** "plain" (default): the narrator gets the story, the world and the people, and no per-turn
-   *  direction. "directed": the older narrator with the full stack of rules and directives. */
+  /** Both styles use the scene planner. Directed can suggest an NPC move or a story beat. */
   narrator_style?: "plain" | "directed";
-  lean_mode?: boolean;            // compressed system prompts + present/tracked-only cast (lower tokens, slightly less rich)
+  lean_mode?: boolean;            // shorter bookkeeping instructions
   token_budget?: number;          // when set (>0), trim the per-turn context to roughly this many input tokens, shedding least-relevant first
   tension?: number;               // 0–10 master dial for how much the world throws at you. 0 = the engine originates NOTHING new (no new threads/consequences/clocks/drives); the world only responds to what you do. Higher = more friction, faster escalation. Default 5.
   max_central_characters?: number; // cap on CENTRAL (full-fidelity, tracked) characters. Default 6. Beyond this, new characters become "non-central" — minimal-footprint background figures (environment-like) with simple handling, unless promoted. Tunable.
-  context_mode?: "digest" | "chatlog"; // chatlog = append-only conversation context (I-frame anchor + per-turn deltas) so providers cache nearly the whole input; digest = classic rebuilt-each-turn context
-  iframe_cadence?: number;        // chatlog mode: turns between full state re-anchors (default 6)
+  context_mode?: "digest" | "chatlog"; // directed history as pairs or a single block, with current state in both
+  iframe_cadence?: number;        // chatlog pair limit, previously the snapshot interval
   route_by_price?: boolean;       // OpenRouter provider sort: price — route each call to the cheapest healthy provider
   narrator_reasoning?: boolean;   // let the narrator THINK (visible reasoning tokens billed as output). DeepSeek V4
                                   // defaults thinking ON; prose rarely needs it, and hidden thinking is a pure
@@ -1469,7 +1468,7 @@ export const DEFAULT_MODELS: ModelSettings = {
   // COST DEFAULTS (new games): the configuration that makes a long campaign cheap. Existing saves
   // keep whatever they already have — flip these in Tuning to get the same economics there.
   route_by_price: true,             // every call rides the cheapest healthy provider
-  context_mode: "chatlog",          // append-only context: between anchors nearly all input bills at cache-hit rates
+  context_mode: "chatlog",          // directed play uses recent chat pairs
   narrator_reasoning: false,        // narrator thinking is billed as output; prose doesn't need it
   prefer_deepseek_provider: true,   // first-party DeepSeek carries the 0.8–2% cache-hit rate
   prose_reviser: false,             // opt-in: one extra call on turns that trip the tic detector

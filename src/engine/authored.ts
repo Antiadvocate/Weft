@@ -967,3 +967,17 @@ export function adoptCanonLaws(state: SaveState): string[] {
   }
   return out;
 }
+
+// Authored facts and motives survive a scene change. They can affect a choice
+// without imposing a second event on a conversation or a rescue.
+export function authoredContext(state: SaveState, present: string[]): string {
+  return present.flatMap(id=>{
+    const c=state.characters[id];
+    if(!c || id==="char_player")return [];
+    return [
+      ...settledAuthored(c).filter(a=>isStanding(a)||settledStage(state,id,a)!=="ground")
+        .map(a=>c.name+(isStanding(a)?" (established): ":" (habit): ")+a.goal),
+      ...liveAuthored(c).map(a=>c.name+" (private goal): "+a.goal+(a.because?" — "+a.because:"")),
+    ];
+  }).join("\n");
+}

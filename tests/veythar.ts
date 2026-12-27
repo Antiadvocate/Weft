@@ -67,7 +67,7 @@ check("the player's own line quoted back isn't held against the scene",
 check("an empty read is no complaint", findNarratedBack("Quiet.", [], EMPTY_READ) === null);
 const fix = narratedBackFix(hit);
 check("the correction names the habit and what to do instead", /DESCRIBING THE PLAYER BACK TO THEM/.test(fix) && /never a report of where the player is sitting/.test(fix) && lint(fix).length === 0, lint(fix));
-check("and the turn feeds it back", /narratedBackFix\(state\.last_narrated_back\)/.test(turn));
+check("the narrator gets a short correction without replaying the bad line",turn.includes('state.last_narrated_back ? "Let people give their own answer'));
 
 // ── 5. the POV check and unnamed men ──
 const room = `You lift the sword. The guard by the door has his hand on the hilt, and he does not move. The old lord with the chain drops his cup; his hands shake. You step down from the dais. He backs away from you, and his boots scrape the stone. The council watches you, and the man at the end bows his head, and the clerk beside him drops his papers.`;

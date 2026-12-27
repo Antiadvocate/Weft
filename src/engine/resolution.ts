@@ -109,7 +109,7 @@ export function sceneActor(s:SaveState, name:string, actor?:string) {
 /** The reader sometimes describes a dangerous act correctly in did and
  * leaves every optional tag empty. Give the narrator a second source of
  * evidence, including injuries still being treated in the current scene. */
-export function immediateStakes(s:SaveState):string {
+export function immediateStakes(s:SaveState,includeAction=true):string {
   const read=s.action_read?.turn===s.world.current_turn && s.action_read.mode!=="think" ? s.action_read.read : undefined;
   const witnesses=s.world.present.filter(id=>living(s,id));
   const current=witnesses.flatMap(id=>{
@@ -122,23 +122,16 @@ export function immediateStakes(s:SaveState):string {
   const urgent=read?.register?.dangerous || read?.harms?.length || read?.threatens?.length || current.length;
   if(!urgent && !read?.did && !read?.shows_power)return "";
   return [
-    read?.did ? "Visible action: "+read.did : "",
+    includeAction && read?.did ? "Visible action: "+read.did : "",
     ...current,
-    "Judge the physical stakes from the act itself even when it accompanies a question. Preserve changes to bodies and objects until something changes them again.",
-    urgent ? "If anyone is still in danger, let that interrupt routine duties, social rituals and unfinished questions. Show what each witness actually manages to do with the time and options available. Someone can seek cover, help, flee, comply or resist for a concrete reason. Carry that response into the next moment. Advance a consequence before returning to ordinary conversation." : "If this act changes what is safe or possible, let the witnesses change their plans on the page before resuming ordinary business."
+    current.length ? "Carry forward the injuries that still limit movement." : "",
   ].filter(Boolean).join("\n");
 }
 
 export function sceneContract(s:SaveState, due?:ConsequenceEvent):string {
-  const room=s.world.places[s.world.player_location]?.name;
-  const names=s.world.present.map(id=>s.characters[id]?.name).filter(Boolean);
   const read=s.action_read?.turn===s.world.current_turn ? s.action_read.read : undefined;
   return [
     physicalContext(s), ground(s),
-    room ? "Continue at "+room+(names.length ? " with "+names.join(", ") : "")+". Keep that exact place in the scene line until someone actually moves." : "",
-    s.world_bible?.absent ? "Check every background detail against what cannot exist here, even when an earlier scene or character card got it wrong." : "",
-    "Give a new speaker who offers help, takes action or suffers a lasting consequence a distinct name or role in new=, even if they never introduce themselves. Keep each person's actions with them.",
-    "When a dangerous or inexplicable act happens, let each witness respond to the immediate risk according to what they know and want. Interrupt ordinary business when safety or understanding comes first. A single reaction need not become a permanent trait.",
     !s.world_bible?.god_mode && (read?.shows_power || read?.harms?.length) ? "Show the immediate physical result and how it changes the choices of people who can see it. Respect the world's limits and any cost or visible trace of using power." : "",
     due ? "A scheduled event is due if still possible. Show what actually happens or what prevents it. People elsewhere only learn of it through a believable channel. "+due.description : ""
   ].filter(Boolean).join("\n");

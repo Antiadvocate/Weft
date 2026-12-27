@@ -1,4 +1,6 @@
-import { urgentScene, dialogueDirection, DIALOGUE_EDIT, needsDialoguePass } from "./dialogue";
+import { authoredContext } from "./authored";
+import { scenePlan } from "./scenePlan";
+import { urgentScene, DIALOGUE_EDIT, needsDialoguePass } from "./dialogue";
 import { route, placeAt, survey, key as siteKey } from "./geography";
 import { observe, locateSites, separateTravellers, evidence as groundedAt, noiseOnly } from "./perception";
 import { recordDetails, silenced, tickPrivate, heard as heardLocally } from "./autonomy";
@@ -8,7 +10,7 @@ import { physicalRecord } from "./physical";
 import { sceneActor, immediateStakes, attestedRoles, sceneContract, recordingContract, enforceWorld, resolveTravel, resolveEvents, living, exactActor } from "./resolution";
 import { narratorFallback } from "../llm";
 export { playerSaysAnswered, deixisNote } from "./conversation";
-import { playerSaysAnswered, deixisNote, sceneTransition, conversationCue, exchange, heard, preferenceNote, replayHistory, writerHistory } from "./conversation";
+import { playerSaysAnswered, deixisNote, sceneTransition, exchange, heard, preferenceNote, replayHistory } from "./conversation";
 /**
  * The turn loop. Per turn:
  *   0. pushSnapshot (rollback ring)
@@ -22,26 +24,25 @@ import { playerSaysAnswered, deixisNote, sceneTransition, conversationCue, excha
  */
 import type { ActionMode, SaveState, SimulatorDiff, TurnTelemetry, Belief, Stance, WorldBible, Injury, ProseCheck } from "./types";
 import { contextHistory } from "./context";
-import { decidePressure, pressureDirective, beatDirective, beatSources, detectPowerTier, tierFromRecord, rememberPowerTier, selectBeat, dischargeFiredClocks, isBesieged, RETIRE_AT, type Beat } from "./pressure";
-import { readFate, enforceFate, fateDirective, gravityDirective, fatePressureFloor, outcomeOf } from "./fate";
+import { decidePressure, beatSources, detectPowerTier, tierFromRecord, rememberPowerTier, selectBeat, dischargeFiredClocks, isBesieged, RETIRE_AT, type Beat } from "./pressure";
+import { readFate, enforceFate, fatePressureFloor } from "./fate";
 import { asList, detectWorldPronoun, normalizeDiffArrays, repairNativePronouns, tidyPhrase, ownWant } from "./coerce";
-import { narratorSystem, simulatorSystem, REFLECTION_SYSTEM, CHAPTER_SYSTEM, simulatorSchemaHint, stablePrefix, volatileDigest, simulatorContext, deltaNote, ledgerSnapshot, ownLifeBlock, goneMap } from "./prompts";
+import { simulatorSystem, REFLECTION_SYSTEM, CHAPTER_SYSTEM, simulatorSchemaHint, simulatorContext, ownLifeBlock, goneMap } from "./prompts";
 import { updateMind } from "./mind";
-import { tickRemodel, dampen, remodelReport } from "./remodel";
+import { tickRemodel, dampen } from "./remodel";
 import { tickArrivals } from "./ground";
-import { buildMessages, buildChatlogMessages, complete, completeStream, safeJson, repairJson, setLLMPrefs, Cancelled, isCancel, REASON_TAGS } from "../llm";
+import { buildMessages, complete, completeStream, safeJson, repairJson, setLLMPrefs, Cancelled, isCancel, REASON_TAGS } from "../llm";
 import { runReads, needsFaculties, deriveFaculties, sovereignRead, mindReadNote, type Read } from "./read";
-import { frameDirective } from "./frame";
 import { threadsFromSuccess } from "./consequence";
-import { runIntentPass, intentForNarrator, intentForBookkeeper, type NpcIntent } from "./intent";
+import { runIntentPass, intentForBookkeeper, type NpcIntent } from "./intent";
 import { plainNarratorMessages } from "./plain";
 import { recordRecall } from "./record";
-import { recordSelfStated, selfStatedLine, threadsThatReach } from "./own";
-import { tickHabits, formHabit, habitVerdicts, regrooveHabits, absorbContradiction, dissolveWornHabits } from "./habits";
-import { noveltyDigest, recordExpressions } from "./novelty";
-import { recordSpokenSubjects, spentSubjectsNote, monopolisedSubject, monopolyNote, retoldToPlayer, retoldNote } from "./spent";
+import { recordSelfStated, threadsThatReach } from "./own";
+import { tickHabits, formHabit, regrooveHabits, absorbContradiction, dissolveWornHabits } from "./habits";
+import { recordExpressions } from "./novelty";
+import { recordSpokenSubjects, retoldToPlayer } from "./spent";
 import { advance, heuristicMinutes, declaredMinutes, advanceWeather, minutesBetween, parseTime } from "./time";
-import { applyEdgeDelta, decayEdges, capMemory, consolidateBackground, consolidateTraits, decayTraits, diffuseRumors, needsHistoryCompaction, reinforceOrMergeTrait, plantedRecently, TRAIT_PLANT_COOLDOWN, tickDrives, playerEdgeSnapshot, tickPsyche, settleAfterDeltas, hostileToward, getEdge, addPromise, promisesLikelyMet, creditPromiseEvidence, resolvePromise, completeDrivesForPromises, applyStances, updatePublicStanding, publicStandingDirective, bondStrength, sweepPromises, castGoneCold } from "./social";
+import { applyEdgeDelta, decayEdges, capMemory, consolidateBackground, consolidateTraits, decayTraits, diffuseRumors, needsHistoryCompaction, reinforceOrMergeTrait, plantedRecently, TRAIT_PLANT_COOLDOWN, tickDrives, playerEdgeSnapshot, tickPsyche, settleAfterDeltas, hostileToward, getEdge, addPromise, promisesLikelyMet, creditPromiseEvidence, resolvePromise, completeDrivesForPromises, applyStances, updatePublicStanding, bondStrength, sweepPromises, castGoneCold } from "./social";
 import { obduracyIn, isObdurate } from "./obduracy";
 import { factionEverInPlay, factionKnows, mundaneObjective, reviveStalledClocks, seedWitnessRumors } from "./knowledge";
 import { runOffstage, returnFromOffscene } from "./offstage";
@@ -49,67 +50,56 @@ import { siftStory } from "./sift";
 import { runLifeEvents } from "./lifeevents";
 import { dueTracked, askTracked, applyTracked } from "./tracked";
 import { turnSearchQuery } from "./grounding";
-import { playerTrip, leavingBeat } from "./leaving";
-import { voicedFix } from "./playervoice";
-import { dropItLine, dropItBeat, recordDropped, droppedNote } from "./dropit";
-import { appraiseDanger, appraiseAct, shiftFear, fearOf, AFRAID } from "./fear";
+import { playerTrip } from "./leaving";
+import { dropItLine, recordDropped, droppedNote } from "./dropit";
+import { appraiseDanger, appraiseAct, shiftFear } from "./fear";
 import { readAction, turnRead, EMPTY_READ, type ActionRead } from "./actionread";
-import { setStation, beatOrder, keptAtTheDoor, atTheDoorNote } from "./station";
-import { narratedBackFix } from "./narratedback";
+import { setStation, keptAtTheDoor, atTheDoorNote } from "./station";
 import { rejectedBy, applyRejection, backfillRejections, sweepPursuit, keepsAway, namesPlayer } from "./rejection";
 import { seedAttraction, orientationCap, tickDesire, tickRivalry, repairAuthoredBonds } from "./desire";
-import { fadesOnItsOwn, bodyDirective, bodySeverity, severityOfText, lossKey, isPermanentLoss } from "./body";
-import { crowdDirective, openCallDirective, trackOpenCall, creditCallAnswer } from "./population";
+import { fadesOnItsOwn, severityOfText, lossKey, isPermanentLoss } from "./body";
+import { trackOpenCall, creditCallAnswer } from "./population";
 import { OFFSCENE, isPartOfAPlace, placeSimilarity, existingPlaceFor, placeIntent } from "./places";
 import { addCanon, expandAliases, pushSnapshot, registerCharacter, uid } from "./state";
 import { tickEmotions, tickCoRegulation, tickDischarge, cleanMood } from "./emotions";
-import { frameAttempt, attemptDirective } from "./attempt";
-import { splitInterior, bearingDirective, playerGrip } from "./interior";
-import { faultsThisTurn, applyFaults, tickRepair, faultDirective } from "./fault";
-import { overusedAmbient, ambientExample, ambientFix } from "./ambient";
+import { frameAttempt } from "./attempt";
+import { splitInterior } from "./interior";
+import { faultsThisTurn, applyFaults, tickRepair } from "./fault";
 import { scrubForReplay, reviseProse, displayProse } from "./reviser";
 export { scrubForReplay };
-import { tickSeverance, severanceDirective } from "./severance";
-import { isPrivateInterior, thresholdFix, thresholdLaw } from "./threshold";
+import { tickSeverance } from "./severance";
+import { isPrivateInterior } from "./threshold";
 import { shapeCheck, shapeDialogue, hasFindings, KEEP_FINDINGS, needsRewrite, cutSentences, cutSpans, trimToStory, dropLastParagraph, settingCuts, contains, feedForward, proseCheckContext } from "./prosecheck";
-import { detectOOC, oocFrame, oocDirective, OOC_STANDS, detectVoid, voidFrame, voidNotice } from "./ooc";
-import { trackSilence, speechDirective, angerRegister } from "./speech";
-import { apertureNote, heardYouNote, attributeLines } from "./aperture";
+import { detectOOC, OOC_STANDS, detectVoid, voidFrame, voidNotice } from "./ooc";
+import { trackSilence } from "./speech";
+import { attributeLines } from "./aperture";
 import { measure as measureTemplates, readingNote } from "./templates";
 import { sift, REPEAT_WINDOW } from "./shifts";
-import { bearingNote } from "./bearing";
-import { departureEvidence, releaseEvidence, findRisen, risenFix, recordCustody, goneByTheEnd } from "./exit";
+import { departureEvidence, releaseEvidence, findRisen, recordCustody, goneByTheEnd } from "./exit";
 import { retryNote } from "./coherence";
-import { becomingDirective, becomingBehind, becomingLaw, becomingFinalLaw, arrivalDirective, becomingAsk, applyBecomingProgress, liveBecomings, type Becoming } from "./becoming";
+import { becomingAsk, applyBecomingProgress } from "./becoming";
 import { regenerateDrives, magnetPull } from "./drives";
 import { tickNeglect } from "./neglect";
-import { habitDirective, hasAuthored, liveAuthored, tickAuthored, noteWantMisses, missDirective, staleWants } from "./authored";
+import { hasAuthored, liveAuthored, tickAuthored, noteWantMisses, staleWants } from "./authored";
 import { sceneRegister } from "./register";
-import { anatomyFix } from "./anatomy";
-import { kinFix } from "./kinship";
-import { noteFire, integrityAlarm, povFix, deniedEntities, strikeEntity } from "./integrity";
-import { scheduleDirective, tickSchedule } from "./schedule";
+import { noteFire, integrityAlarm, deniedEntities, strikeEntity } from "./integrity";
+import { tickSchedule } from "./schedule";
 import { adoptCanonLaws } from "./authored";
-import { storyFrame, declaredFix } from "./declared";
-import { maximFix, voiceAnchor, figureFix, neverSaidFix, metaTalkFix } from "./maxims";
-import { stockFix } from "./stock";
-import { figureIn, figured, screenCard, strikeFigures } from "./aphorism";
+import { figureIn, figured, strikeFigures } from "./aphorism";
 import { verbalizeLines } from "./verbalized";
-import { resolveOverdue, missedNote, missedClaimFix, verificationLaw } from "./commitments";
-import { findEcho, echoFix, findReprint, reprintFix, findLineReprint, lineReprintFix, quotedLines, stripScaffolding, stripMetaPlayer , echoOpeners, openerFix } from "./echo";
-import { applyUnexplained, reactionDirective, arrivalOrder, witnessedDirective, answerThePlayer } from "./reaction";
+import { resolveOverdue, verificationLaw } from "./commitments";
+import { findEcho, findReprint, findLineReprint, quotedLines, stripScaffolding, stripMetaPlayer, echoOpeners } from "./echo";
+import { applyUnexplained, witnessedDirective } from "./reaction";
 import { consultDirective } from "./consult";
 import { sweepThreads, mentioned, MAX_LIVE, isDeletedThread } from "./threads";
-import { commonGroundNote, doorFor } from "./commonground";
-import { witnessRecord } from "./witness";
 import { reflectionDue, cleanMemoryContent, sweepMemories, applyReflection, tickMemoryDecay, reconsolidate, integrationGate, compactGist, relevance } from "./memory";
-import { knownNameWhitelist, groundMemoryContent, addFact, supersedeFact, filterSuspectBeliefs, factOverlap, engagedLaw } from "./facts";
+import { knownNameWhitelist, groundMemoryContent, addFact, supersedeFact, filterSuspectBeliefs, factOverlap } from "./facts";
 import { extractHeuristics, backfillDiff, DEPART_IN_PROSE } from "./extract";
 import { accruePhysiology, applyMeal, applyDrink, applySleep, applyRelaxationCeiling, physioLabel, reconcilePlayerTightness } from "./physiology";
 import { SIMULATOR_JSON_SCHEMA } from "./schema";
 import { powerTurn, missedPower, POWER_CHECK, POWER_SCHEMA, POWER_RETRY, POWER_RULE, POWER_SCENE } from "./power";
 import { neutralUndertow } from "./undertow";
-import { readScene, sceneCutDirective, perceptionGapDirective, screenPrivacyNote } from "./scene";
+import { readScene, screenPrivacyNote } from "./scene";
 import { unquoted, clipText, clipTail, overlapRatio, splitSentencesOutsideQuotes, paragraphs, words, between, without, collapseSpaces, hasWords, trimEndOf } from "./text";
 import { clamp } from "./num";
 
@@ -233,44 +223,6 @@ function presenceFromProse(state: SaveState, prose: string): string[] {
   return out;
 }
 
-/** ECHO BAN.
- *
- *  Characters kept answering the player by describing the player back to him, seconds after the
- *  fact: "you didn't even look at it, you just knew", "you don't just imagine knowing a castle",
- *  "most people, they'd run — they'd scream". Nobody talks like that. A person who has just seen
- *  something startling asks about themselves, changes the subject, gets on with what they were
- *  doing, or says the wrong thing entirely — what they almost never do is narrate your last action
- *  to you in the form of a marvel.
- *
- *  Two causes feed it. The narrator is handed the player's action as the salient event of the turn
- *  and nothing else with comparable weight, so an NPC with no live want of their own has only that
- *  to speak from. And the witness-reaction guidance for high-power play asks explicitly for awe,
- *  which resolves into commentary. Lowering the agent-priority bar in pressure.ts gives characters
- *  their own material; this stops the reflex directly.
- *
- *  Also carries the do-not-repeat list. In chatlog mode, a minimal player turn ("Yeah..." quietly)
- *  leaves the narrator with no new material and it restages the previous beat — turn 17 in one save
- *  reopens with turn 16's closing line word for word. Naming the lines is cheap and specific in a
- *  way "don't repeat yourself" is not. */
-function echoBan(_state: SaveState): string {
-  // The do-not-repeat list used to live here, at the tail of this string. It now lives in
-  // lastWord(), which is appended after the POV block — see there for why.
-  // THE TEST THAT DELETED THE PLAYER. This used to say: imagine the player's last action never
-  // happened, and rewrite any line that stops making sense without it — plus "every line should
-  // start from something the speaker already had before this moment". On the Velora save a player
-  // told two people he was a human from another planet and stripped to prove it, and both of them
-  // talked about harbor chill, a gull on tower four and a grandmother's spring batches, because
-  // every line that answered him failed the test. The failure it was written for is narrow: a
-  // character describing the player's action back to him as a marvel. So it bans that, and only that.
-  return `\nNobody restates, sums up or marvels at what the player just did ("you just knew", "most people would have run"). Answering it is different, and people do answer it: they ask what the player meant, say they don't believe it, laugh, get angry, get scared, change their minds about the player, or ask the next question a real person would ask. Say it in the character's own words and from the character's own point of view, and let the reply be about what was actually said or done.`;
-}
-
-/** THE LAST THING THE MODEL READS.
- *
- *  The no-repeat list lived inside echoBan, roughly sixty thousand characters into the request and
- *  with the whole POV block after it. It fired correctly on the turn a save re-staged the previous
- *  turn's dialogue: both lines were named, verbatim, as forbidden, and both were said again anyway.
- *  A rule that is right and unread is not a rule. Same content, moved to where nothing follows it. */
 export function lastWord(state: SaveState): string {
   // PAIR THE QUOTES FIRST, THEN FILTER BY LENGTH — the other way round is why this block has been
   // quoting NARRATION back at the narrator as though somebody had said it. The old pattern required
@@ -318,13 +270,6 @@ export function lastWord(state: SaveState): string {
     ? `\n[These lines already appeared earlier in the story, and none of them is said again word for word: ${reused.join(" / ")}. The reader has already read them, and that holds however long ago it was and whoever would say it this time. If something brings a character back to the same subject, like a habit of theirs, a plant they tell off, or a joke that worked once, they get there by different words this time, or they do something instead of speaking.]`
     : "";
   return a + b;
-}
-
-const SURFACE_TAIL = `\n[This turn, write every character except the player from the outside: their face, their voice, how they stand and move, what they do and the words they say. Don't state anyone's motive, don't say they are hiding something, don't add a phrase telling the reader what a gesture meant, and don't compare them to a role, a job, a ritual or an intention. If a sentence explains why someone did something, cut the explanation and keep the action.]`;
-
-function sovereignty(state: SaveState): string {
-  const n = state.characters["char_player"]?.name ?? "the player";
-  return `\n[${n} does only what the player's input above says. Don't add any actions, words, feelings or decisions for them. If the input is only dialogue, ${n} spoke and did nothing else. If the scene is waiting for ${n} to do something, because someone gave an instruction, asked a question or made an invitation, the world waits for them: end the turn at that point and never decide it on their behalf.]`;
 }
 
 /** The tic corpus, the replay scrub, and the repair pass all live in engine/reviser.ts now.
@@ -1786,38 +1731,7 @@ function emptyDiff(): SimulatorDiff {
   };
 }
 
-/**
- * THE INSTRUCTION THAT TOLD THE NARRATOR TO ECHO, AND THEN STOP.
- *
- * This note used to say the player's quoted line "MUST be rendered as the player saying it" and, a
- * clause later, "render the player speaking those exact words". Both were written to fix ATTRIBUTION
- * — a narrator that took a line addressed to Rabi and put it in Rabi's mouth — and both read, to
- * anything parsing literally, as an instruction to REPRODUCE the text.
- *
- * It is the last thing in the prompt before generation, sitting under a header that said "render
- * exactly", roughly nine thousand tokens after the contract's "NEVER RESTATE THE PLAYER'S WORDS".
- * Recency wins that argument. The observed failure was exact: the model wrote out the player's
- * quoted line, treated the instruction as discharged, and emitted EOS — a turn that was a recital
- * of the input and nothing else, and short.
- *
- * Attribution and repetition were never the same requirement. The line is the player's, and it is
- * already spoken. Both halves are said here separately.
- */
-const INLINE_CHANNEL_NOTE = `\n[How to read what the player types. Text in "double quotes" is something the player says out loud, in their own voice. It has already been said, so you don't write it out again, and a turn never starts by repeating it. Don't copy the quoted line into the prose, don't narrate that the player said it, and don't have anyone repeat it back or chew it over. Start at the moment just after it was said: everyone in the room has heard it, and you write what they do and say next. The important thing about quoted text is who said it. Those words belong to the player, and they are never put into another character's mouth, even when they are about that character, addressed to them, or mention them by name. If the player's quoted line is confusing, contradicts itself, or names other people, the player still said it, so everyone carries on from having heard exactly that, and you don't "fix" it by giving the line to whoever it seems to be about. Text in *asterisks* is a private thought that only the player knows about, and nobody can notice it, react to it or sense it. Text in (parentheses) is the player's private feeling or reason behind what they do, as in "he walked out. (I was pissed, didn't want her to see me)". Use it to shape how the action comes across and what their body does, but nobody in the scene can see it: don't state it in the prose, and don't let any other character know it or guess it correctly. They only see what the player does on the outside, and they interpret it for themselves, possibly wrongly. Everything else the player types is a physical action they take, except what is plainly their own inner life written without marks, like "something in me changes" or "I feel the curse": that is private in exactly the way asterisks are, and nobody in the scene hears it, names it or answers it. Keep these kinds of text strictly apart, so no character ever responds to or acts on a thought in asterisks or a feeling in parentheses, nobody "overhears" something the player only thought or felt, and no other character ever speaks the player's quoted words. If the player mixes several kinds in one message, treat each part as what it is. ${deixisNote()}]`;
 
-const MODE_FRAME: Record<ActionMode, (a: string) => string> = {
-  // Always attach the channel note. It used to attach only when an asterisk appeared, which meant a
-  // turn mixing speech and plain-prose interiority ("I thought I was average height") was read as
-  // wholly spoken and acted upon. The note costs a few tokens and is the only thing telling the
-  // narrator which parts of a single message were audible.
-  do: (a) => `${a}${INLINE_CHANNEL_NOTE}\n[If the player's action includes how they feel or why they're doing it, like "I go on reading because it stings to be ignored", that feeling is private. Let it decide what the player's body actually does, but don't state the feeling in the prose and don't let any other character find it out. The others only see what the player visibly does, for example that they kept reading and didn't reply, and they have to make sense of it themselves, possibly wrongly. Don't turn the player's stated feeling into a visible sign that gives it away exactly.]`,
-  say: (a) => `The player speaks aloud, in their own voice: "${a}"\n[${deixisNote()}]`,
-  think: (a) => `A private thought of the player's, which nobody else can sense: ${a}\nThis happens only inside the player's head. The player didn't say it or do it, so no character can hear it, react to it or know about it, and that is true for everyone present and for any kind of intuition they might have. Don't have anyone respond to it or act on what it says. Write only what the player experiences as they think it and, if anything, what is already going on around them. The thought itself changes nothing that anyone else can notice.`,
-  // Seventeen words with three escape hatches, for the one channel whose entire purpose is that
-  // what the player typed happens. See engine/declared.ts for the full argument and for the three
-  // ways a declaration gets declined without ever being refused.
-  story: (a) => storyFrame(a),
-};
 
 /** A proper name (multi-word, or Capitalized non-generic) — used only as a hint for auto-tracking. */
 function looksNamed(name: string): boolean {
@@ -2034,7 +1948,7 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   // cannot leak a thought it never received. What replaces the words is a bearing computed from the
   // player's own grip — see engine/interior.ts. The bookkeeper still gets the action whole, because
   // the interior is the truest evidence for the player's OWN state and the only honest source for it.
-  const { outward: outwardAction, interior: playerInterior } = splitInterior(action, mode === "do" ? turnRead(state) : undefined);
+  const { outward: outwardAction } = splitInterior(action, mode === "do" ? turnRead(state) : undefined);
   // OUT OF CHARACTER. The player addressing the writing rather than the world — "I kill myself
   // because you're a fucking terrible writer" is not a character's decision, it is somebody hitting
   // the table, and it was rendered as a suicide because one input box means everything typed is
@@ -2078,9 +1992,6 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   }
   const storyAction = voided ? "" : (ooc ? (ooc.inWorld || outwardAction) : outwardAction);
   const power = powerTurn(god, mode, storyAction, turnRead(state));
-  const framedAction = MODE_FRAME[mode](mode === "do" ? storyAction : action)
-    + (mode === "do" && !voided ? bearingDirective(playerInterior, playerGrip(state)) : "")
-    + (voided ? voidFrame(voided) : "");
   const turn = state.world.current_turn;
   survey(state.world);
   setLLMPrefs({
@@ -2347,7 +2258,6 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   checkStop();   // stopped during the world tick — nothing has been written yet
   ev.onPhase("narrator");
   const arrivalShifts: string[] = [];
-  const arrivals = "";
   // INTENT PASS — before the narrator writes, each present NPC with something at stake privately
   // commits to their true intent this beat (the lie, the hidden want, the withheld feeling),
   // authored from their OWN state, never from the player's thoughts. Split downstream: the narrator
@@ -2358,13 +2268,11 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   // so intent authors from a world where the automatic behavior has already occurred. The narrator
   // receives ONLY concrete fire verdicts (no numbers, no lexicon); seen/unseen and all strength math
   // stay engine-side. Change moves in the dark; only an observer can ever surface it.
-  let habitVerdict = "";
   const habitShifts: string[] = [];
   if (state.model_settings.habit_engine) {
     const presentForHabits = state.world.present.filter((pid) => pid !== "char_player");
     const beatText = `${action} ${contextHistory(state).slice(-1)[0]?.narrator_prose ?? ""}`.slice(0, 800);
     const hb = tickHabits(state, presentForHabits, beatText, verdict.pressure ?? 3);
-    habitVerdict = habitVerdicts(hb.fires, state);
     for (const s of hb.shifts) habitShifts.push(s);
     for (const d of hb.dwellings) {
       const ps = state.condition[d.char_id]?.psyche;
@@ -2372,34 +2280,8 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
     }
     regrooveHabits(state);
   }
-  // NOVELTY — a trait keeps its intensity forever; what fades is its narrative airtime.
-  // Without this the tenth basketball scene is written like the first (all discovery, all
-  // commentary) instead of the habit becoming the floor the scene stands on.
-  const novelty = noveltyDigest(state);
-  const noveltyNote = novelty ? `\n\n=== LONG-WORN BEHAVIOR ===\n${novelty}` : "";
-  // ALREADY SPENT — the prop this scene has used up. Sits next to novelty because it is the same
-  // question one level down: novelty asks how much airtime a TRAIT still deserves, this asks whether
-  // the specific thing a character reached for last turn is still worth reaching for.
-  const spentNote = spentSubjectsNote(state) + (() => {
-    // ONE SUBJECT. The prop tracker exempts the cast so a scene can always say who is in it, which
-    // aimed it away from the commonest version of the complaint: a character whose every scene is
-    // about the same absent third party. Measured separately, and it never suppresses the name.
-    const recent = contextHistory(state).slice(-4).map((h) => h.narrator_prose ?? "");
-    if (recent.length < 3) return "";
-    const cast = Object.entries(state.characters).filter(([id]) => id !== "char_player").map(([, c]) => c?.name ?? "").filter(Boolean);
-    const here = state.world.present.map((pid) => state.characters[pid]?.name ?? "").filter(Boolean);
-    const subject = monopolisedSubject(recent, cast, here);
-    return monopolyNote(subject, here[0] ?? null);
-  })();
-  // WHAT THEY KNOW THEY DID — behavioral direction for anybody carrying a fault or running a repair
-  // loop. Never "X feels guilty": the interior stays off the page here as everywhere else, and what
-  // goes over is what the room would see them DO about it.
-  const faultNote = faultDirective(state);
-  // ENDING A BOND IS AN ATTEMPT, resolved before the prose the way attempt.ts resolves a physical
-  // one: what the other person has invested buys them rounds, and until those are spent the scene
-  // cannot answer "I am done with this marriage" with "okay". See engine/severance.ts.
   tickSeverance(state, action, state.world.present);
-  const severNote = severanceDirective(state);
+
 
   // WHAT THEY HAVE BEEN PUTTING OFF, AND THE MOMENT THE ROOM PUTS IT BACK IN FRONT OF THEM.
   // Charged before the intent pass on purpose: the drop in openness it causes is part of the state
@@ -2416,94 +2298,21 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   // for four turns by reading its own earlier output, and the prose delivered it to a man making
   // toast. In plain mode the narrator works from the person, not from a pre-written stance.
   const plain = (state.model_settings.narrator_style ?? "plain") === "plain";
-  const intents: NpcIntent[] = plain ? [] : await runIntentPass(state, action);
+  const intents: NpcIntent[] = plain || mode==="think" || !!opts?.proseOverride || urgentScene(turnRead(state)) ? [] : await runIntentPass(state, storyAction);
   // Only a requested mind read needs private intent in a plain scene.
-  const perceived = plain && power && turnRead(state).reads_mind_of
-    ? await runIntentPass(state, action) : intents;
-  // SOVEREIGN PERCEPTION — god mode plus a declared act of reading somebody. The engine authors
-  // every present character's real want, real fear and real lie on every turn and shows them to
-  // nobody; a player with sovereignty who asks for one has already earned it. Computed here because
-  // it needs the intents, consumed in two places: the narrator's direction (so the prose does not
-  // invent a second, different thought) and the read panel (so the player gets it as written).
-  // See engine/read.ts.
-  // NOBODY SAID ANYTHING LAST TURN, AND HERE IS THE COUNT. Two halves: the correction built from
-  // what the previous turn actually measured, and the standing rule for anybody in the room who is
-  // currently angry — the state whose only rendering was withdrawal. See engine/speech.ts.
-  const speechContext=dialogueDirection(state,storyAction,turnRead(state),mode);
-  const speechNote = speechContext ? "" : speechDirective(state) + angerRegister(state);
-  // HOW WIDE THE ATTENTION IS. Relaxation already decides how accurately a person sees, how an
-  // emotion resolves, and whether a habit can be caught; it did not decide how much of the world
-  // gets into what they say. A settled character was running her whole voice card at a hundred
-  // percent and her whole want out loud, every turn, deaf to a room full of things she likes.
-  // See engine/aperture.ts.
-  // Off on a turn the player has put something to the room: its saturation line tells a character
-  // to talk about "something else entirely", and on Velora that was the gull on tower four.
-  const apertureNote_ = answerThePlayer(action, mode) ? "" : apertureNote(state, state.world.present);
-  // HOW WIDE THE ATTENTION IS is weather; how a person stands in a room is climate, and nothing
-  // rendered it. `gregariousness` reached the narrator nowhere at all, and attachment style only as
-  // a stress response — so between −3 and +4 relaxation every character was a fluent adult who says
-  // the right thing at the right length. See engine/bearing.ts.
-  const bearingNote_ = bearingNote(state, state.world.present);
-  // WHAT THIS WORLD IS TURNING INTO. A fact the player wrote that is not true yet: the world moves
-  // one step toward it per turn, through its own causes, and lands in canon when it gets there.
-  // Arrivals are resolved after the prose, so this turn carries only the approach. See becoming.ts.
-  const becomingNote = becomingDirective(state) + becomingBehind(state) + becomingLaw(state) + arrivalDirective(state.pending_arrivals ?? []);
-  // THE LAST TURN OF A CLOCK SITS BESIDE THE BEAT, one slot in front of it. becomingDirective sits
-  // in the middle of the direction with thirty other paragraphs, and a becoming on its final turn
-  // has one turn left. The beat keeps the final slot, which tests/what-this-turn-is-for.ts pins on
-  // purpose — it is the one thing the engine decided this turn is FOR and it belongs against the
-  // player's own line. See becomingFinalLaw.
-  const becomingFinal = becomingFinalLaw(state);
-  // LAST, ON PURPOSE. The beat is the single thing the engine decided this turn is for, and it sits
-  // here against the player's own line rather than five paragraphs into a forty-paragraph digest.
-  // ...unless the player just said or did something and the beat is a quiet one, in which case
-  // the turn is for answering that. See answerThePlayer.
-  const answerBody = answerThePlayer(action, mode);
-  const quietBeat = !beat || beat.kind === "none" || beat.kind === "reminder";
-  // ...EXCEPT WHEN WHAT THE PLAYER DID WAS LEAVE. "They go on talking to the player about it" is an
-  // instruction to keep somebody who said they were going home, and in Rainier Valley it kept him
-  // in the office for four turns. A departure gets the slot instead: they go, and get there. What
-  // the world had scheduled (a consequence, a clock, a threat, an outside event) still follows it
-  // and finds them where they end up; a beat that would happen "in the room the characters are
-  // standing in" — the palette, a person's want, a relationship, a thread — waits. See leaving.ts.
-  const trip = mode === "think" ? null : playerTrip(state);
-  const scheduled = !!beat && (beat.kind === "consequence" || beat.kind === "clock" || beat.kind === "exogenous");
-  // ...AND WHEN WHAT THE PLAYER SAID WAS "DROP IT", the turn is for dropping it, and the next few
-  // turns are reminded the subject is closed. Same precedence as a departure. See dropit.ts.
-  const dropLine = mode === "think" || trip ? "" : dropItLine(turnRead(state));
+  const perceived = !opts?.proseOverride && !intents.length && power && turnRead(state).reads_mind_of
+    ? await runIntentPass(state, storyAction) : intents;
+  const shape = turnRead(state);
+  const trip = mode === "do" ? playerTrip(state) : null;
+  const dropLine = mode === "think" || trip ? "" : dropItLine(shape);
   if (dropLine) recordDropped(state, dropLine, turn);
-  // WHAT THE ENGINE ADDS STILL HAS TO FIT THE WORLD, and reach the player the way things reach
-  // someone of their station. See station.ts beatOrder.
-  const fitted = (d: string) => (d && !quietBeat ? `${d}${beatOrder(state)}` : d);
-  // ...AND IT COMES AFTER THE ANSWER, NOT INSTEAD OF IT. Kingdom of Veythar, third run, turn 19: the
-  // king ordered a prisoner freed, the palette beat took the turn ("Financial desperation"), and
-  // the order came back as a fee. Something the world brings into the room follows what the player
-  // just said or ordered; it doesn't replace the answer to it.
-  const inRoom = !!beat && (beat.kind === "palette" || beat.kind === "thread" || beat.kind === "agent");
-  const beatNote = trip
-    ? `\n\n=== WHAT THIS TURN IS FOR ===\n${leavingBeat(state, trip)}${scheduled ? fitted(beatDirective(beat, dial)) : ""}`
-    : dropLine
-      ? `\n\n=== WHAT THIS TURN IS FOR ===\n${dropItBeat(dropLine)}${scheduled ? fitted(beatDirective(beat, dial)) : ""}`
-      : answerBody && quietBeat ? `\n\n=== WHAT THIS TURN IS FOR ===\n${answerBody}`
-      : answerBody && inRoom && beatDirective(beat, dial)
-        ? `\n\n=== WHAT THIS TURN IS FOR ===\n${answerBody}\n\nAND ONCE THAT HAS BEEN ANSWERED, ALSO THIS TURN: ${fitted(beatDirective(beat, dial).replace(/^\s*=== WHAT THIS TURN IS FOR ===\n/, ""))}`
-        : fitted(beatDirective(beat, dial));
-  // What the world itself brings to this turn, as facts for the plain narrator: a change that has
-  // finished arriving, and a consequence that was already scheduled and is due now.
-  const plainWorldNow = [
-    ...(state.pending_arrivals ?? []).map((b) => `As of this turn this is simply true: ${b.claim}`),
-    ...(beat?.kind === "consequence" ? [`Due now, because it was already set in motion earlier: ${beat.consequence.description}. It happens where it would happen; if that isn't here, word of it reaches here only the way news really would.`] : []),
-  ];
-  state.pending_arrivals = undefined;   // said once, on the turn after it landed
+  const plainWorldNow = (state.pending_arrivals ?? []).map(b => b.claim);
+  state.pending_arrivals = undefined;
   const mindRead = sovereignRead(state, action, perceived);
   const mindNote = mindReadNote(state, action, perceived);
   replanDrives(state);
   updatePaging(state, action);
-  const prefix = stablePrefix(state);
-  const memQuery = expandAliases(state, mode==="do" ? storyAction : mode==="think" ? "" : action); // "the captain" retrieves Sorena's memories
-  const digest = volatileDigest(state, memQuery, eco ? { budgetOverride: Math.min(state.model_settings.token_budget || 4000, 3500) } : undefined);
-  // tier is a light gate (blocks the "throw troops at a god" category error); it does NOT script
-  // behavior — that emerges from each character's relaxation state via the perception gate.
+  const memQuery = expandAliases(state, mode==="do" ? storyAction : mode==="think" ? "" : action);
   const witnessedTurns=replayHistory(state,contextHistory(state).slice(-3));
   const recentText = [
     ...witnessedTurns.map((h) => h.narrator_prose ?? ""),
@@ -2523,286 +2332,20 @@ export async function runTurn(state: SaveState, action: string, ev: TurnEvents, 
   state.power_witnessed = remembered.memory;
   const standingTier = remembered.tier;
   // Wait for the accepted scene to determine who witnessed the feat.
-  // THE BEAT COMES OUT OF HERE AND GOES LAST. See beatDirective in engine/pressure.ts: this block
-  // is the fifth of about forty in fullDirective, and the one sentence naming what the world does
-  // this turn was being read as reference rather than as an instruction. Everything else the
-  // pressure verdict has to say — the band, the focus, the tier, the palette — still belongs here.
-  let directive = pressureDirective(verdict, state.world_bible.pressure_palette, dial, standingTier, beat, true);
-  // CROSS-TALK NUDGE — when two or more NPCs share the scene, the narrator tends to line them all up
-  // facing the player. Remind it they have each other: with 2+ present NPCs, at least one exchange this
-  // turn should run NPC↔NPC (they address, answer, needle, or side-deal with each other), not everyone
-  // aimed at the player. Fires only when there's actually more than one other person in the room.
-  const presentNpcs = state.world.present.filter((id) => id !== "char_player" && state.characters[id]);
-  // CROSS-TALK should NOT fire when the scene's context makes NPC banter wrong: an intimate or
-  // tender moment, an acutely dangerous or violent beat, a tense standoff, stealth, or the hush after
-  // something shocking. In those turns the correct amount of NPC-to-NPC chatter is often ZERO —
-  // forcing an exchange breaks the moment. This is a DEFAULT nudge against player-orbit, not a mandate
-  // to chatter through every scene. Suppress it when the recent prose or the player's action signals
-  // one of those contexts; otherwise nudge as before.
-  // The three regexes that used to live here now live in register.ts, because this read is useful
-  // to every unrefusable per-turn injection and was being spent on cross-talk alone. See that file.
-  const register = sceneRegister(recentText, turnRead(state));
-  const suppressChatter = register.guarded || (verdict as any)?.mode === "escalate"; // active pressure spike
-  if (presentNpcs.length >= 2 && !suppressChatter) {
-    directive += `\n${presentNpcs.length} other characters are in this scene, and they can talk to each other as well as to the player. When the moment allows it, have at least one exchange this turn happen between two of them, where one speaks to another, answers them, needles them, contradicts them or makes a quiet side deal, because of something they each want. Not everyone present should be paying attention only to the player. But pay attention to the mood: if the scene is intimate, dangerous, tense or stunned, then silence, or one moment where nobody speaks, is right, and you shouldn't force chatter that would break it.`;
-  }
-  // ── PRESSURE QUEUE ── At most ONE new pressure aimed at the player is released per turn. Multiple
-  // injectors (an NPC's drive executing, the genre threat coming onscreen, a due consequence) can all
-  // be live at once; releasing them together manufactures a cascade — arrival + approach + demand all
-  // in one narrator call, which overruns the turn and ends it mid-escalation. Instead we collect the
-  // candidate pressures, order them by urgency, and inject only the top one. The rest stay pending and
-  // surface on later turns. A due consequence carried by the pressure verdict already occupies the
-  // slot, so the discretionary injectors below defer to it.
-  const pressureCandidates: { prio: number; text: string }[] = [];
-  const consequenceHoldsSlot = !!verdict.due_consequence;
+  const register = sceneRegister(recentText, shape);
+  const speaking=mode==="say" || (mode==="do" && !!(shape.said?.length || shape.reported_speech || quotedLines(storyAction).length));
+  const attempt = !god && mode==="do" && tier!=="mythic" && tier!=="cosmic" && storyAction.trim() && !shape.passive && !restful(shape)
+    ? frameAttempt(state, storyAction, verdict.pressure ?? 3) : null;
+  const attemptShift=attempt?.summary;
+  const plan=scenePlan(state,{mode,action:storyAction,read:shape,speaking,trip,drop:dropLine,attempt,
+    beat,directed:!plain,waiting:shape.passive && !speaking,forced:forceBeat!==undefined,hasEffect:power?.required});
+  const speechContext=plan.cue;
+  const urgent=plan.kind==="danger";
+  const personal=plan.kind==="exchange";
+  const worldPro = detectWorldPronoun(state.world.canon);
+  const sceneRead = readScene(state);
+  trackOpenCall(state, action);
 
-  // Is the player supplying momentum this turn, or inert? (Defined here so the drive system can cede
-  // the wheel to a desiring character when the player does nothing.)
-  const playerInert = !action.trim() || turnRead(state).passive;
-
-  // ── ATTEMPT FRAME ── stakes-bearing player actions resolve by CAUSE, not chance: capability,
-  // body, and circumstance are read deterministically from state, the outcome is decided HERE,
-  // and the narrator renders the verdict rather than deciding it. Same state, same verdict,
-  // every time. Never fires in god mode (the player is sovereign), in story mode (the player
-  // authors outcomes), at mythic/cosmic tier (the world's frame already bends around them), or
-  // for restful/inert turns. See attempt.ts.
-  let attemptShift: string | null = null;
-  if (!god && mode === "do" && tier !== "mythic" && tier !== "cosmic" && !playerInert && !restful(turnRead(state))) {
-    const frame = frameAttempt(state, action, verdict.pressure ?? 3);
-    if (frame) { directive += attemptDirective(frame, action); attemptShift = frame.summary; }
-  }
-
-  // ── DRIVE IS THE DEFAULT ── Centrality is not assigned to the player; it EMERGES from desire.
-  // Every present character who wants something pursues it THIS turn, by their own means — this is the
-  // engine's baseline, not an occasional nudge. The character with the strongest active drive is the
-  // one the scene naturally turns around, especially when the player supplies no momentum of their
-  // own. A character's relationships are INSTRUMENTS of their drive, not substitutes for it: someone
-  // who loves the player pursues their goal in a way that routes through the player (asking, waiting a
-  // beat, carrying them along), but the goal still drives — affection is a method, not the objective.
-  // WHO STEERS. Sorting on priority alone left ties to insertion order, and it counted a goal whose
-  // entire content is the protagonist ("Protect Rabi and enforce his will") as an equally good
-  // engine for a scene as one with a life behind it. It is not: a want that is only the player
-  // cannot MOVE anywhere, so the scene it drives is the player being attended to, again. The Forge
-  // already forbids this shape when it writes a companion; characters created mid-play never got
-  // the rule. Rank self-propelled wants first, and let the previous turn's lead yield when someone
-  // else in the room wants something — so one person cannot hold the wheel indefinitely.
-  const playerFirst = state.characters["char_player"]?.name?.split(/\s+/)[0]?.toLowerCase() ?? "";
-  const aboutPlayerOnly = (goal: string): boolean => {
-    if (!playerFirst) return false;
-    const g = goal.toLowerCase();
-    if (!g.includes(playerFirst) && !/\bthe player\b/.test(g)) return false;
-    // strip the player and the verb scaffolding; what's left is the character's own stake in it
-    const rest = g.replace(new RegExp(`\\b${playerFirst}\\b|\\bthe player\\b`, "g"), " ")
-      .replace(/\b(protect|guard|serve|obey|please|follow|find|reach|help|keep|enforce|his|her|their|its|will|and|the|a|an|to|for|of|from|with|by|safe|first)\b/g, " ")
-      .replace(/[^a-z]+/g, " ").trim();
-    return rest.split(/\s+/).filter(Boolean).length <= 1;
-  };
-  const lastLead = state.last_scene_lead;
-  const drivers = presentNpcs
-    .map((id) => ({ id, c: state.characters[id] }))
-    .filter(({ c }) => c.drive?.goal)
-    .sort((a, b) =>
-      (b.c.drive!.priority ?? 1) - (a.c.drive!.priority ?? 1) ||
-      (aboutPlayerOnly(a.c.drive!.goal) ? 1 : 0) - (aboutPlayerOnly(b.c.drive!.goal) ? 1 : 0) ||
-      (a.id === lastLead ? 1 : 0) - (b.id === lastLead ? 1 : 0));
-
-  // ASKED AND NOT ANSWERED. A want that can only be satisfied by the PLAYER answering never
-  // progresses on its own, so the engine hands it back as the character's active goal every turn
-  // and they put the same question again — three turns running, in the same words. The drive
-  // system abandons such a want eventually; this is what happens in the meantime, because a player
-  // feels the repetition on the second time, not the sixth.
-  const nagging = presentNpcs
-    .map((id) => ({ id, c: state.characters[id] }))
-    .filter(({ c }) => c.drive?.goal && (state.world.current_turn - (c.drive.progress_turn ?? state.world.current_turn)) >= 2 && (c.drive.progress ?? 0) < 100);
-  const nagNote = nagDirective(nagging.map((n) => n.c.name))
-    // The player's own word that they have already answered, which outranks any of the above: it
-    // closes a loop the engine cannot see because the loop does not live in anybody's drive.
-    + answeredDirective(turnRead(state));
-
-  if (drivers.length) {
-    const lead = drivers[0];
-    state.last_scene_lead = lead.id;   // so the next turn can let someone else steer
-    // The scene's prime mover this turn: the highest-desire present character. When the player is
-    // inert, this character sets the turn's direction and the player is carried, asked, or given
-    // something to react to — the world does not stall waiting on a passive player, it flows with
-    // whoever wants something. When the player DID act, the driver still advances their goal, woven
-    // against what the player just did.
-    const relToPlayer = state.world.edges.find((e) => e.from === lead.id && e.to === "char_player");
-    const loves = relToPlayer && (relToPlayer.warmth ?? 0) >= 55;
-    const carriesPlayer = loves || (relToPlayer?.roles?.some((r) => /partner|lover|friend|ally|protector|sister|brother|parent|guardian/i.test(r)) ?? false);
-    const initiative = turnRead(state);
-    const leadText = initiative.already_answered || initiative.drop_subject || initiative.shows_power || initiative.harms.length || initiative.leaving.going ?
-      "\n"+lead.c.name+" can take a practical step privately. Let safety, distance and the answer already given change their approach. Skip proposals and further questioning." : playerInert
-      ? `\n${lead.c.name.toUpperCase()} DRIVES THIS SCENE. The player didn't steer anything this turn, so the character who wants something moves the scene along, because the world doesn't sit and wait for a player who isn't doing anything. ${lead.c.name} goes after their goal ("${lead.c.drive!.goal}") this turn in a concrete way they choose themselves, using whatever they have, such as their abilities, position, knowledge, allies, strength or words, and they make the next thing actually happen instead of talking about it. ${carriesPlayer ? `Because ${lead.c.name} cares about the player, the way they go about it includes the player: they bring the player along, ask "you coming?", hand them a job, or simply pull them into motion. If the player has said something, ${lead.c.name} really listens and it changes how they go about it. The goal still drives the scene, though, and the player gets carried along by what ${lead.c.name} is doing.` : `The player is one of the people ${lead.c.name} has to deal with, whether they carry the player along, work around them or speak to them, and the scene is about ${lead.c.name}'s goal.`} End the turn as soon as what ${lead.c.name} does puts a real demand on the player in particular: the player has to move or react, someone asks them a question, or the next moment can't happen without their input. If what ${lead.c.name} does doesn't actually need the player this turn, the world just moves on and takes the player with it, and you don't make up a decision for the player just to hand the turn back to them.`
-      : `\n${lead.c.name.toUpperCase()} WANTS SOMETHING AND MAKES A MOVE ON IT THIS TURN: "${lead.c.drive!.goal}"${lead.c.drive!.approach ? `, going at it by ${lead.c.drive!.approach}` : ""}. Answering what the player just said or did comes first, and then, in the same moment, ${lead.c.name} does one concrete thing toward the want: sets work in motion, quietly checks something, gets help, takes a precaution or makes a trade, keeping their aim private unless disclosure serves them. It's one move the size the moment allows, done the way this person would do it${fearOf(state, lead.id) >= AFRAID ? `, and carefully, because ${lead.c.name} is afraid of the player` : ""}, and it's something ${lead.c.name} says or does, never only something they think. If what they want can only come from the player, the move is aimed at the player.`;
-    // THE PLAYER ACTING IS NOT A REASON FOR EVERYONE ELSE TO STOP. This line used to read "if they
-    // get on with this at all", and it went into the one-pressure queue, where any due consequence or
-    // threat outranked it. A player who acts every turn, which is most players, got a cast that only
-    // answered: Kingdom of Veythar, a woman holding the king's secret and after his power, asking for
-    // nothing in ten turns while he gave orders. A character's own move is not a new pressure on the
-    // world; it's what that person is doing, so it goes out every turn. The inert-player version, which
-    // hands them the whole scene, is still a pressure and still waits its turn in the queue.
-    if (playerInert) pressureCandidates.push({ prio: 5, text: leadText });
-    else directive += leadText;
-  }
-
-  // GENRE-THREAT ESCALATION — a world whose core danger is a THING THAT HUNTS must not let it sit
-  // offstage for many turns. Candidate, not immediate.
-  //
-  // This used to fire on a world whose danger is nothing of the kind. `lethalWorld` was true if any
-  // pressure-palette entry matched /predator|threat|attack|hunt|violence|kill/ — unanchored, so the
-  // bare word "threat" was enough, and a pressure palette is BY DEFINITION a list of threats. Every
-  // world qualified. A political-intrigue game about spies, a civil war and a compulsion that could
-  // be exploited was classified as a monster world on the strength of one clause reading "Rabi's
-  // power could be seen as a threat or a tool."
-  //
-  // Then the directive demanded a PREDATOR arrive bodily and menace someone, and handed the
-  // narrator a `what_people_fear` that named no creature at all — "the heretic god of Thornwood,
-  // the Church's fires, the cold arithmetic that neither king nor faith can protect anyone from."
-  // Told to make that walk in and take someone, the only thing a narrator can do is invent a beast.
-  // Hence black mass creatures, at intervals, in a story with no monsters in it.
-  {
-    const fear = (state.world_bible.what_people_fear ?? "").toLowerCase();
-    // A creature is a creature. Nouns that name a thing which hunts, not the abstract vocabulary of
-    // menace — and read ONLY from what_people_fear, which is the field that says what stalks this
-    // world. The palette is a list of pressures; it can never be evidence of a predator.
-    const BEAST = /\b(predator|beast|creature|monster|dinosaur|raptor|wolf|wolves|bear|shark|swarm|horde|infected|undead|zombie|revenant|wraith|demon|devil|maw|claw|tooth|teeth|fang)s?\b|\b(thing|things) in the\b|\b(eaten alive|devour\w*|maul\w*|being (eaten|devoured|hunted))\b/;
-    const lethalWorld = BEAST.test(fear);
-    // AND THE PLAYER IS NEVER SENT AT THEMSELVES. When the thing this world fears IS the
-    // protagonist — which is what a god-mode rampage makes true, and what the bible then records —
-    // "bring the core danger onstage" is an instruction to attack the player with the player.
-    const playerName = (state.characters["char_player"]?.name ?? "").toLowerCase();
-    const fearIsThePlayer = playerName.length >= 3 && fear.includes(playerName);
-    if (lethalWorld && !fearIsThePlayer && (state.model_settings.tension ?? 5) >= 3) {
-      const recentProse = contextHistory(state).slice(-4).map((h) => h.narrator_prose ?? "").join(" ").toLowerCase();
-      const threatWords = /\b(attack|charged|lunged|screamed|blood|ran|running|chased|seized|dragged|killed|teeth|claw|roar|bit|torn|maw|predator|creature|beast|dinosaur|raptor|slaughter|panic|fled)\b/;
-      if (!threatWords.test(recentProse)) {
-        pressureCandidates.push({ prio: 7, text: `\nThe main danger in this world (${state.world_bible.what_people_fear?.trim() || "the predator threat"}) has been kept offstage for too long. The last few turns stayed domestic while the deadly threat shrank to a noise in the distance. This turn the threat shows up for real and at its full size: the predator is seen, is heard getting closer, or acts, by moving in, taking or threatening someone, or forcing people to run or defend themselves. Don't water it down into something like "the birdsong sounds wrong". End the turn the moment the threat arrives and someone has to respond to it, and don't write the player's response for them. Use only the danger named above and never invent a new kind of creature in its place.` });
-      }
-    }
-  }
-
-  // Release only the top candidate, and only if a due consequence isn't already occupying the turn's
-  // one-pressure slot. Everything else waits for a future turn.
-  if (!consequenceHoldsSlot && pressureCandidates.length) {
-    pressureCandidates.sort((a, b) => b.prio - a.prio);
-    directive += pressureCandidates[0].text;
-  }
-
-  // ── RESTORATION DETECTION ── sleeping, eating, bathing, quiet hours. To the stall detector,
-  // a character asleep is indistinguishable from a stalled scene — low event density, passive
-  // player — so at any nonzero tension the engine was injecting complications into every night
-  // and meal. Restoration is a recognized state, not a stall: the drama gets gated below, and
-  // the physiology credit is guaranteed mechanically regardless of what the prose does.
-  const restoration = restful(turnRead(state));
-
-  // ── PLOT-STALL DETECTION ── A scene has no engine of its own when nothing is pushing the PLOT
-  // outward. The subtlety: a thread can carry high tension while being purely INTERNAL — a
-  // character's awe, collapse, or realization. That kind of tension generates lush reaction-prose
-  // that goes nowhere. So we don't ask "is there tension," we ask "is there tension pointed at an
-  // external situation." When the only live threads are emotional, no consequence is pending, no
-  // clock is live, AND the player is passive, the scene is stalled even if it looks intense.
-  const INTERNAL_THREAD = /\b(collaps|awe|realiz|understand|awaken|existential|feeling|inner|spiritual|grief|accept|reckon|contempl|peace|doubt|faith|recogni|devotion|worship|reverence)\b/i;
-  const plotThreads = (state.world.threads ?? []).filter((t) => (t.tension ?? 0) >= 3 && !INTERNAL_THREAD.test(`${t.title} ${t.description}`));
-  const liveThread = plotThreads.length > 0;
-  const pendingCons = (state.world.consequences ?? []).some((c) => c.status === "pending");
-  const liveClock = (state.world.clocks ?? []).some((c: any) => c?.threshold && (c.progress ?? 0) < c.threshold);
-  // stalled: no OUTWARD plot pressure of any kind, and the player isn't supplying momentum either
-  const stalled = !liveThread && !pendingCons && !liveClock && playerInert;
-  // STALL_BREAK only when there is truly no momentum: no outward pressure, a passive player, AND no
-  // present character with a drive to carry the scene. If a present character wants something, the
-  // drive system above already handed them the wheel — inventing an external event on top would be a
-  // manufactured cascade. STALL_BREAK is the last resort for a genuinely dead scene.
-  const stallDirective = (stalled && !restoration && drivers.length === 0)
-    ? `\nAPPLY POLICY STALL_BREAK${tier === "cosmic" || tier === "mythic" ? " (the version for stories beyond ordinary threats)" : ""}. Nothing outside is pushing the story forward, the player isn't doing anything, and no character present has a goal to chase. So take something that is already in play, such as an open thread, a clock that is running down, or the goal of a character who is somewhere else, move it forward concretely into this scene, and end the turn on it. Only if there really is nothing in play can something small happen in the surroundings, and it happens nearby for someone to notice, never aimed at the player.`
-    : "";
-
-  // ── DITHER-BREAK ── The opposite failure to a stall: the PLAYER is actively pushing (long
-  // dialogue, a direct demand, a plea for a choice) but the NARRATOR keeps writing the same
-  // on-the-verge beat every turn — a character opens and closes their mouth, "stops," swallows,
-  // "couldn't," trails off, and the decision is deferred AGAIN. Rules 30/90 (feeling → fragments,
-  // trailing off) plus rule 15's "let unfinished beats continue" collude into an infinite
-  // hesitation loop that reaction-prose happily sustains. Detect it structurally: the last few
-  // narrator beats are saturated with verge-markers and NOBODY lands anything. When that holds and
-  // the player is NOT passive (they're the ones demanding motion), force the decision to land now.
-  const VERGE = /\b(swallow(?:ed|s|ing)?|stopped\.|(?:she|he|they) stopped|trail(?:ed|ing)? off|didn'?t finish|opened.{0,8}closed|mouth (?:opened|worked|closed)|couldn'?t (?:speak|answer|say)|the words (?:hung|wouldn'?t|caught|died)|on the verge|voice cracked|not yet\.|almost said)\b/i;
-  const recentProse = contextHistory(state).slice(-4).filter((h) => h.narrator_prose).map((h) => h.narrator_prose as string);
-  const vergeTurns = recentProse.filter((p) => VERGE.test(p)).length;
-  // dithering = 3+ of the last 4 narrator beats are verge-saturated, the player is actively pushing
-  // (not passive), and this isn't a deliberately quiet restoration scene.
-  const dithering = vergeTurns >= 3 && !playerInert && !restoration && recentProse.length >= 3;
-  const ditherDirective = dithering
-    ? `\nAPPLY POLICY DITHER_BREAK. A character has been about to make a decision or admit something for several turns now, opening and closing their mouth, swallowing, stopping halfway through a sentence, putting the moment off again and again, and the player is actively pushing for it to happen. Stop putting it off, because this turn that character makes the decision or says the thing, and then acts on it, in words and with their body, with consequences that change the situation. Their feelings about it were already shown in the earlier turns, so don't show them again. They don't hesitate again in some new way either: whatever else happens, by the end of this turn the decision has been made. They choose, they say it plainly, they do something about it, and the scene moves on to what is true now that they've chosen. A character can decide clumsily, only partly, or against their own interest, but they do decide. An imperfect decision is fine, and another turn of hesitation is the thing to avoid.`
-    : "";
-
-  // ── ATMOSPHERE_BREAK ── The failure where a story becomes ALL mood and no plot: turn after turn of
-  // mist, wet moss, dripping branches, a rigid silent character — sensory texture standing in for
-  // events, nothing ever happening, no one pursuing anything. Distinct from DITHER_BREAK (a character
-  // stuck mid-decision): here the WORLD is inert, drowned in atmosphere. Detect it structurally — the
-  // recent beats are saturated with ambient/sensory description AND carry almost no event verbs (no one
-  // acts, decides, moves on a goal, arrives, takes, changes anything). When that holds for several
-  // turns, force a concrete development this turn — whether the player is pushing or quiet, because an
-  // atmosphere-locked story fails the player either way.
-  const ATMOS = /\b(mist|fog|drizzl|damp|moss|sphagnum|birch|pine|drip(?:ping|s)?|grey light|diffuse|the (?:air|silence|quiet|cold)|scent of|metallic tang|clung? to the skin|rain-soaked|sodden|wet earth|churned mud|low-hanging)\b/i;
-  const EVENTVERB = /\b(grab|grabb|seize|seized|strike|struck|hit|throw|threw|pull|pulled|push|shoved?|run|ran|flee|fled|draw|drew|fire|fired|shot|stab|swing|swung|lunge|charge|arrive|arrived|burst|enter|reach|reached|take|took|hand|gave|open|opened|break|broke|shout|scream|yell|demand|order|attack|kill|walk(?:ed)? (?:in|up|over|to|toward)|steps? (?:in|out|toward|into)|crosses?|climbs?|kneel|stand|stood up|turns? and)\b/i;
-  const atmosSaturated = recentProse.filter((p) => ATMOS.test(p)).length >= 3;
-  const eventStarved = recentProse.filter((p) => EVENTVERB.test(p)).length <= 1;
-  // present characters who could actually generate an event (have a drive, or are hostile/threatening)
-  const canGenerateEvent = drivers.length > 0 || presentNpcs.some((id) => {
-    const cc = state.characters[id];
-    return cc && (cc.conscience ?? 0.6) <= 0.35;
-  });
-  const atmosphereLocked = atmosSaturated && eventStarved && recentProse.length >= 3 && !restoration;
-  if (atmosphereLocked) {
-    directive += `\nATMOSPHERE_BREAK. For the last several turns almost everything written has been mood: mist, wet moss, dripping branches, silence, a character standing stiffly. Description has been taking the place of events, and the story has stalled. This turn something concrete happens that changes the situation: ${canGenerateEvent ? `a character who is present acts on what they want, by moving, taking something, demanding, threatening, reaching for something or forcing the issue. Pick whoever wants something most, or whoever is most menacing, and let them make something happen` : `something that was already building finally arrives, such as a person turning up, something being found, a threat closing in, or a consequence of something already set in motion`}. It should be an actual event, with a before and an after, instead of another paragraph of description, a character taking in the surroundings, or another silence. End the turn on what changed.`;
-  }
-
-  // ── POV INTERIORITY FILTER ── The scene is the player's to READ, not the narrator's to explain.
-  // The cardinal leak: the narrator states another character's sealed interior as fact to the player
-  // ("xe doesn't say what xe actually meant, which is that xe...") — handing over exactly the private
-  // thing the character withheld. That removes all epistemic friction: the player never has to read
-  // anyone, never risks being wrong, always wins. Fix: the narrator's ACCESS to other minds is bounded
-  // by the PLAYER'S own openness, the inverse of the mind-layer perception gate. A clenched, dysregulated
-  // player does not receive clean telemetry on others' feelings — a clenched nervous system is a bad
-  // reader of other people, projecting and missing. So the render must degrade: surface only, and where
-  // feeling is implied it is the PLAYER'S (possibly wrong) read, free to omit, misattribute, or fixate
-  // on the wrong signal. Only a relaxed player earns accurate insight into what others feel.
-  // (the graded-by-relaxation render this used to feed was removed — the sealed channel in
-  // engine/read.ts owns interpretation now; see the POV note below)
-  // INTERIOR-HEAVY GUARD — when a "do" action is mostly the player thinking/planning/musing with
-  // little actual physical action, the narrator is most tempted to mine that interior for plot
-  // (player muses about electrician work → an NPC volunteers electrician leads). The turn read
-  // splits the action into what was said, done and only thought; when the thinking outweighs the
-  // doing and nothing was said aloud, hard-remind that this turn's interior is inert: it may color
-  // the player's own body and experience, but the world must not answer or be built around it.
-  const shape = turnRead(state);
-  const interiorHeavy = mode === "do" && !shape.said.length
-    && shape.thought.trim().length > 0 && shape.thought.trim().length > 2 * shape.did.trim().length;
-  const interiorGuard = interiorHeavy
-    ? `\nMost of the player's action this turn is private thinking or planning: musing about what they might do, where they might go or who they could become. That thinking doesn't feed into the story. It only shapes what the player experiences and what their body does, and the world can't see it, answer it or arrange itself around it. Don't have any character bring up, offer, or respond to whatever the player was privately thinking about, whether that's a job they considered, a plan they turned over, or something they wished for. Write only the physical action the player actually took, and let the world carry on from where it already stands, meaning what the character present wants and whatever threads are open, without regard to what the player was thinking. If the only physical thing the player did was small, like finishing their food or walking over, the scene stays small, and you don't invent some development to match what the player was pondering.`
-    : "";
-  // ── POV (single branch, always on) ──────────────────────────────────────────
-  // This used to be three branches keyed to relaxation, and the top branch was the leak:
-  // at relaxation >= 3 it LICENSED the narrator to hand over a read, asking only that it be
-  // routed through a filter verb ("something in how xe says it makes him think X"). That is
-  // still the narrator adjudicating — the verdict just moved into a subordinate clause, and
-  // filter verbs are the first thing a model prunes as clunky. The graded license is gone.
-  // The narrator now writes the surface at every relaxation level, and every read of another
-  // person is generated in the sealed channel (engine/read.ts) where it belongs to the player
-  // and can be wrong. Relaxation still governs interpretation — it governs it THERE, where it
-  // is visible to the player as their own faculties failing, instead of here as tonal mush.
-  const povFilter = `\nWHOSE EYES: the story stays with the player the whole time. Every sentence describes something the player could see, hear, smell or touch from where they actually are. Don't cut away and don't break to a scene somewhere else. That means no "meanwhile", no "upstairs", no "back at the ...", and no paragraph about what an absent character is doing, feeling or looking at. This matters because whatever you write becomes the record. A scene written in a room the player has left gets filed as something the player saw, and whoever is in it gets credited with knowing it. In one save the player left in a car and texted his family from the back seat, the prose cut to the woman he had left alone in the apartment, and the record ended up saying she saw the messages he sent. If something is happening elsewhere, it reaches the player the way news reaches anyone: someone arrives, someone calls, word gets back, they find out later, or they never find out.
-ONLY WHAT CAN BE SEEN: write every character except the player from the outside, meaning their face, their voice, how they stand and move, the words they actually say, and their body. You're told each character's inner state only so you can decide what they visibly do because of it, and you never write that state into the prose, however the sentence is built. Whatever the framing, don't state a motive, meaning any phrase that says what an action was for. Don't say that something is being hidden, covered up or left unsaid. Don't explain what a gesture means, don't follow an action with a phrase explaining the feeling behind it, and don't slip any of these in behind a "maybe" or a "perhaps" to make them deniable. Putting it behind "seemed", behind a comparison, or behind the player's own impression doesn't make it acceptable either. Here is how to check a sentence: cover the phrase and ask whether what is left is still something a person in the room could point at. If the phrase was doing all the work, cut it and write a better gesture. If the player has a thought about someone, that thought doesn't go here, because it is handled somewhere else.
-COMPARISONS: a simile or metaphor can only describe physical shape, movement, texture, sound or size. Never compare a person, an act or a gesture to a role, a job, a ritual, a relationship or an intention, because a comparison like that states the emotional judgment indirectly, which is the same as stating it outright. When you're unsure, write the gesture plainly without a comparison. If a gesture seems to need an explanation, rewrite the gesture.
-PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conclusion could be drawn from it, write the observable thing and end the sentence there. Don't link it to a conclusion with a word like "saw that" or "because". Let the next sentence be the next thing that happens, instead of a comment on the one before.`;
-
-  // ── FOCUS GATE (interiority has a source) ── povFilter above bounds HOW MUCH interior the narrator
-  // may report; this bounds WHOSE. A first-person scene reads the person the player is actually
-  // engaged with — everyone else is furniture until looked at. Without this, a turn spent holding one
-  // character still returns a full interior read of every other body in the room, which is both the
-  // omniscience leak and the bulk of the word count. Focus = any present NPC the player named,
-  // addressed, or acted on this turn (plus, when the player named no one, the character driving the
-  // scene). Unfocused present characters get exterior only: one line, seen and heard, no motive.
   const focusNames = state.world.present
     .filter((id) => id !== "char_player" && state.characters[id])
     .map((id) => ({ id, name: state.characters[id].name }));
@@ -2816,7 +2359,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // always. When the player named no one, the person they are talking to is whoever last held the
   // floor: scan the previous turn's prose and take the present character mentioned LAST.
   if (!focused.length) {
-    const prev = state.history[state.history.length - 1]?.narrator_prose ?? "";
+    const prev = witnessedTurns.at(-1)?.narrator_prose ?? "";
     if (prev) {
       // ADDRESSEE = whoever last SPOKE, not whoever was last mentioned. The old rule took the
       // final name in the paragraph, and narrator paragraphs habitually close on a bystander
@@ -2845,333 +2388,30 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       }
     }
   }
-  const unfocused = focusNames.filter((f) => !focused.some((g) => g.id === f.id));
-  const focusFilter = (focused.length && unfocused.length)
-    ? `\nWHOSE INSIDE WE SEE (this turn the player is paying attention to ${focused.map((f) => f.name).join(", ")}): the only characters whose inner life can come through are the ones the player is actually paying attention to. ${focused.map((f) => f.name).join(", ")} can be looked at closely, meaning what shows in them and what the player senses underneath it, within the limits on point of view above. Every other character present (${unfocused.map((f) => f.name).join(", ")}) is written from the outside only, and briefly: at most one line each of what they say or visibly do, and often nothing at all. For them, write no motive, no unspoken thought, and nothing about what they are managing, hiding, remembering, bracing for or signalling, and don't interpret their looks, glances or expressions. They get a gesture, a line, or silence, and never a paragraph of their own. Don't make up for that by giving them more dialogue.`
-    : (focusNames.length >= 2)
-    // LAST-RESORT CAP — no name, no prior floor-holder (scene opening). Still never let every body
-    // in the room get read: one interior per turn, the rest exterior.
-    ? `\nONE INSIDE ONLY: this turn, at most one character who is present can be seen from the inside, and it should be whoever the player is actually dealing with. Every other character present is shown from the outside only, with at most one line each of what they say or visibly do. They get no motive, no unspoken thought, no interpretation of their glances and no paragraph of their own.`
-    : "";
-
-  // forbidden_as_primary stops the NARRATOR from reaching for a theme unprompted as a lazy
-  // plot-solver. In god mode it is suppressed entirely (the player is sovereign). Outside god
-  // mode it restrains the narrator's own plotting only — never an action the player declares.
-  const forbid = (!god && state.world_bible.forbidden_as_primary?.length)
-    ? `\nThese should never be the main thing driving this scene: ${state.world_bible.forbidden_as_primary.join("; ")}. (This limits the plot you come up with on your own. It doesn't override something the player explicitly says they do.)`
-    : "";
-  // HARD FORBIDDEN GATE: the bible's `forbidden` list is WORLD LAW, not a content filter. Two jobs:
-  // (1) the narrator never plots toward these; (2) the fiction itself obeys them — entries that state
-  // how bodies, biology, culture, or society work here bind EVENTS the way physics does, even when the
-  // player's own action crosses them. The earlier wording ("does not punish something the player chose")
-  // licensed the narrator to suspend a biological law whenever the player's action tripped it — the
-  // exact Velora failure. Player sovereignty over law runs through explicit direction, never through
-  // simply acting as if the law weren't there.
-  const forbiddenGate = (!god && state.world_bible.forbidden?.trim())
-    ? `\nFORBIDDEN IN THIS WORLD. These are laws this world runs on, and they apply to everything in it: ${state.world_bible.forbidden.trim()}. That means two things. First, in whatever plot you come up with, never introduce any of these, build toward them, or build a thread around them, and if the scene starts drifting that way, steer it somewhere else. Second, the story obeys them. When a law says how bodies, biology, culture or society work here, it decides what happens, including when the player's own action is what sets it off. The player's action happens the way they described it, but the world responds according to the law: if the law says a body can't do something, it doesn't do it; a culture with no idea of something doesn't produce it; and a consequence the law names, like pain, a need or a risk, arrives when it's supposed to. The mood of a scene doesn't suspend a law, however tender or important the moment is. Don't invent exceptions or special explanations, and don't let a character argue a law away. The player can only override a law by saying so directly, in plain words.`
-    : "";
-  // LAW ENGAGEMENT (deterministic): when the player's action or words touch a law entry — crossing it
-  // with an act, or INVOKING it by reminding the world it exists — the narrator gets the matched law
-  // quoted as binding truth at the high-compliance spot, with the anti-litigation clause. This is the
-  // direct counter to the double-down failure: the model's instinct to preserve a tender scene by
-  // explaining the rule away ("maybe because you're not Wym") is forbidden in advance, by name.
-  const lawHit = !god ? engagedLaw(state, action) : undefined;
-  const lawDirective = lawHit
-    ? `\nA LAW OF THIS WORLD APPLIES. What the player did or said this turn touches on one of this world's laws: "${lawHit}". The law is real, it has always been in force, and the player is right about it. If their action broke the law, the consequence happens now: the body or the culture behaves exactly as the law says, the pain, need or impossibility it describes happens as written, and characters who should have known better react honestly. If the player brought the law up, by reminding someone it exists or asking whether it still holds, the story confirms it: the characters realise what they should have known, and the consequences the law describes start to apply. If the law mentions a time limit, treat it as a timer measured against the scene minutes shown in the NOW block. Once the timed activity has started it doesn't pause for conversation, and the consequence arrives when the time is up. Don't invent an exception, argue the law away, or treat it as anyone's mistake to have respected it.`
-    : "";
-  // NAMED-ENTITY FABRICATION GUARD — a recurring catastrophic failure: a stray name or passing mention
-  // ("David Attenborough" in a joke, an offhand "my ex") gets reconstructed under pressure into a
-  // fully-formed person with a backstory and a threat. Block that explicitly at the high-compliance spot.
-  // (fabrication guard now lives in the cached system prompt as an every-turn rule)
-
-  if (power) {
-    // An ONGOING / escalating declaration vs a discrete one-and-done act. "I will kill this realm",
-    // "I begin unmaking the city" initiate a PROCESS that must visibly unfold and accelerate this
-    // turn — not be rendered as a single tremor and a promise of more later. The turn read says
-    // whether what the player set loose keeps going on its own.
-    const ongoing = shape.ongoing;
-    directive += `\nGOD MODE. THE PLAYER IS SOVEREIGN HERE. Whatever the player says happens does happen, completely and immediately, at exactly the size and strength they describe, and it costs them nothing unless they say it does. This comes before everything else, including the rules of magic, the difficulty settings and how deadly they are, the forbidden list, the rule about keeping consequences short of catastrophe, the "fair scale" rule, and your own instinct to keep things small or safe. Never scale it down, soften it, delay it, sidestep it, reinterpret it, or swap in a tamer version of what they said. If they kill millions of people, millions die, as real bodies. If they remake a city, the city is remade.`;
-    if (ongoing) {
-      directive += `\nThe player has started something huge that keeps going, and this turn it has to visibly unfold and speed up, at full size, on the page. The worst thing you could do here is shrink a catastrophe they described into atmosphere, like one tremor, a torch flickering, a character who can't finish a sentence, or a hint that it will happen soon. Don't do that. If they said they are killing the realm, the realm is dying right now, and fast. Show it concretely and at full scale this turn: buildings failing, the ground splitting open, the sky changing, people dying in great numbers, the whole physical process tearing through everything and getting worse with every paragraph. Write the event already underway and well past the warning signs. Reactions get a sentence at most in the middle of it all, because the catastrophe itself is the turn. End while it is still speeding up and well underway.`;
-    } else {
-      directive += `\nThe player's action happened as they described it. Now show how the world realistically reacts to it, based on each character's own state and their relationship with the player instead of a script, and without undoing or shrinking what happened. Reactions don't take the place of events, so if the moment needs the story to keep moving, keep it moving.`;
-    }
-  }
-
-  // (dialogue + agenda duties now live in the cached system prompt as every-turn rules)
-  //
-  // EARNED_RESPONSE names the witnesses by their standing. The block used to offer exactly one
-  // family of reactions — "fear, awe, flight, careful submission, stunned silence, frantic
-  // appeasement, worship" — and then instruct the narrator to pick whichever the character's NATURE
-  // produced. Every option was a variant of submission, so nature had nowhere to go: a wife, a
-  // sworn brother, and a bounty hunter all came out afraid. Awe is real and it is not one-signed —
-  // people who love someone with terrible power feel pride, relief, possessive delight, protective
-  // worry FOR them, and the ordinary desire to still be treated as themselves. Splitting the
-  // present cast by their actual edge lets the model use the ledger it already has.
-  const bondedWitnesses: string[] = [];
-  const waryWitnesses: string[] = [];
-  for (const id of presentNpcs) {
-    const e = state.world.edges.find((x) => x.from === id && x.to === "char_player");
-    const bond = bondStrength(e);
-    if (bond >= 25) bondedWitnesses.push(state.characters[id].name);
-    else if (bond <= -15) waryWitnesses.push(state.characters[id].name);
-  }
-  const witnessRoster = [
-    bondedWitnesses.length ? `PEOPLE CLOSE TO THE PLAYER WHO SAW IT (the record already establishes their bond with the player, and that bond shapes their awe and stays intact): ${bondedWitnesses.join(", ")}.` : "",
-    waryWitnesses.length ? `WARY OR HOSTILE WITNESSES: ${waryWitnesses.join(", ")}.` : "",
-  ].filter(Boolean).join(" ");
-  const earnedResponse = (tier === "mythic" || tier === "cosmic")
-    ? `\nAPPLY POLICY EARNED_RESPONSE. The player acts on an enormous scale, and the world responds on the same scale.\nKEEPING EVERYTHING ELSE CONSISTENT: people have just seen the player do something that breaks the rules of reality, like moving someone, undoing something or bending space. Describe that act clearly and literally, but everything else in the world stays consistent. Every character keeps the identity, name, role and relationships the record gives them. Don't let anyone's position quietly change, so an apprentice doesn't become a master and a stranger doesn't become a friend, unless the player's act directly caused it. Keep careful track of who is here. If the player removed someone from the scene, they're gone until the player brings them back, and if the player brought them back, they're here again, unchanged. One impossible thing happened, and everything else follows ordinary continuity. Don't set off random events, give one character's lines to another, or let the scene fall apart. Keep firmly to the characters already established and to where each of them stands.\nHOW WITNESSES REACT DEPENDS ON WHAT THEY SAW AND ON WHO THEY ARE TO THE PLAYER. Anyone who just saw the player do the impossible now relates to the player on a completely different scale. They are no longer dealing with an equal they can scold, lecture or argue with. The direction of their feelings stays the same, though: seeing overwhelming power makes whatever they already felt about the player stronger.\n${witnessRoster}\nSo someone who is close to the player feels the awe as something like elation: pride, fierce joy, relief that this power is on their side, worship that is also love, a possessive delight, a protectiveness toward the player, or the very human wish that the player will still treat them as a person. They may be frightened for the player, or of what this will cost them, or of the distance it puts between them, and that fear comes from love. Someone wary or hostile feels it as fear: they run, they carefully submit, they go silent in shock, they frantically try to appease the player, or they coldly decide to get close to this power and use it. Someone with no history with the player reacts according to their own nature, whether that is fear, awe, opportunism, curiosity or the urge to kneel, and there is no set reaction for a stranger.\nTwo things are still not allowed. First, don't invent a confrontation or a moral challenge against someone the character has just watched use godlike power. Hurt pride and indignation only make sense for someone who hasn't understood what they saw, or someone whose nature is so recklessly defiant that it's self-destructive, and even then there should be terror or denial underneath it, never a casual assumption that they're equals. Second, don't make everyone react with the same terror. If the player's lover, their sworn friend and a man who hates them all react the same way, it's wrong. Each of them behaves differently because of that power, and in the direction they already felt about the player.`
-    : "";
-  // CONTRACT GOVERNOR: when the last chapter audit found the story drifting from its standing
-  // direction, every turn carries a course-correction until the next audit passes. This is the
-  // machinery that was missing when a "romantic/erotic literary fiction" ran 163 turns of
-  // tribunal procedure with nobody noticing.
-  // CAUGHT LAST TURN, QUOTED BACK THIS TURN. The scrubber removes leaks from the replayed history
-  // so the model cannot learn from them, which is necessary and entirely silent — the narrator kept
-  // making the same move because nothing ever told it not to.
-  const oocNote = state.last_ooc?.complaint
-    ? oocDirective(state.last_ooc.complaint, state.world.current_turn - state.last_ooc.turn, state.last_ooc.said ?? 1) : "";
-  const maximNote = oocNote + declaredFix(state.last_declared) + maximFix(state.last_maxim) + stockFix(state.last_stock) + voicedFix(state.last_voiced) + narratedBackFix(state.last_narrated_back) + droppedNote(state) + figureFix(state.last_figure) + metaTalkFix(state.last_meta_talk) + neverSaidFix(state.last_never_said) + missedClaimFix(state.last_missed_claim) + echoFix(state.last_echo) + openerFix(state.last_openers) + reprintFix(state.last_reprint) + povFix(state.last_pov) + lineReprintFix(state.last_line_reprint) + anatomyFix(state.last_anatomy) + kinFix(state.last_kin) + retoldNote(state.last_retold) + thresholdFix(state.last_intrusion) + thresholdLaw(state) + (() => {
-    // SETTING THE READER HAS STOPPED SEEING. Computed from the recent prose rather than stored,
-    // and handed over the same way a maxim or an echo is: at the end of the NEXT turn's direction,
-    // quoting what was actually written, never pasted in advance.
-    const recent = contextHistory(state).slice(-4).map((h) => h.narrator_prose ?? "");
-    if (recent.length < 3) return "";
-    const names = Object.values(state.characters).map((c) => c?.name ?? "").filter(Boolean);
-    const over = overusedAmbient(recent, names);
-    return over.length ? ambientFix(over, ambientExample(recent[recent.length - 1] ?? "", over[0])) : "";
-  })();
-  const risenNote = risenFix(state.last_risen);
-  const leakFix = state.last_leak
-    ? `\nLast turn you wrote a kind of sentence that should never be written: "${state.last_leak}". That sentence says what somebody privately felt, knew, allowed themselves or decided, and nobody in the scene could have seen any of it. This time, write the same moment from the outside: what their body did, what they said, and what someone in the room would have seen. Don't do the same thing again in a differently built sentence.`
-    : "";
-  // THE AUDITOR FOUND IT AND THE STORY KEPT GOING. This was one polite sentence — "steer back, not
-  // with a lurch" — buried in the middle of a fifteen-thousand-character directive, against sixty
-  // turns of accumulated momentum. From a save whose genre is "Love, erotica, romantic", the
-  // auditor's own words: "The story became an explicit divorce/breakup procedural ... violating the
-  // explicit prohibition against breakup engines and ignoring the romantic destination." It was
-  // right, it was recorded, and nothing changed. The measurement existing is not the mechanism.
-  //
-  // So it takes the shape that works in this engine: bracketed, mandatory, refusing the excuses by
-  // name, and stating what this story is FOR beside what it has become.
-  // THE CORRECTION WAS AIMED AT THE WRONG HALF OF THE PROBLEM.
-  //
-  // The governor above is right that the auditor's verdict has to become a mechanism. What it did
-  // with it was demand the missing genre back — "there is no version of this turn that contains
-  // none of it" — every turn, for as long as the drift stood. Read what that instruction actually
-  // asks for in a romance whose romance has left: the wife is divorced and across the city, and the
-  // narrator has been told, without exception, to put a beat of intimacy on this page. It has one
-  // way to comply. It reaches for whoever is standing nearest and aims her at the player.
-  //
-  // That is not a hypothetical. In the save this comes from, the governor stood armed for roughly
-  // three-quarters of the story, and across it the dead wife's best friend crossed from a friend
-  // with a message to deliver into somebody who could not be kept off the porch — through a
-  // refusal, through the police being called, through an arrest — and a neighbour went from a
-  // hello to "I'm your girlfriend now, so I stay" in a single afternoon. The player read that as
-  // the characters being written insane. The characters were fine. They were being conscripted.
-  //
-  // So the correction is split, and the halves are not equally mandatory:
-  //
-  //  · WHAT IS FORBIDDEN STOPS. This is the part that is genuinely not optional, because it is the
-  //    part that is actually a violation. A story is off contract when a never-the-engine thing has
-  //    become the engine — not when the player has spent ten turns on something quiet.
-  //  · WHAT IS MISSING IS MADE POSSIBLE AGAIN, which is a different verb from "is written now". The
-  //    narrator is told to stop spending the scene on the forbidden thing and to leave the room
-  //    open; it is NOT told to manufacture a partner, and it is told in as many words that pushing
-  //    an unwanted person at the player is the failure this instruction exists to prevent, not a
-  //    way of satisfying it.
-  //
-  // And it can be answered by the player. A player who has decided their marriage is over is not
-  // drifting; they are playing. The governor no longer treats their choices as the thing to correct
-  // — see the auditor's `drift_cause` — and it says out loud that the story it is asking for is the
-  // one the player is already writing, not a return to a status quo they have left behind.
-  const contractFix = state.contract_drift
-    ? `\n\n[THIS STORY HAS DRIFTED AWAY FROM WHAT IT WAS MEANT TO BE.\nWhat it has turned into: ${state.contract_drift}\n`
-      + `What it is supposed to be: ${state.world_bible.tone?.trim() || "the genre this world was made for"}.${state.world_bible.forbidden_as_primary?.length ? `\nTHESE SHOULD NEVER BE THE MAIN THING DRIVING A SCENE HERE (this part is required): ${state.world_bible.forbidden_as_primary.join("; ")}. Whichever of these the story has been running on stops being the reason scenes happen, starting this turn. It can still be true in the story, but it no longer drives scenes. Don't open the turn on it, build the turn around it, or end the turn by resolving it.` : ""}\n`
-      + `THE REST OF THIS CORRECTION IS OPTIONAL. Let this world go back to being the kind of story it was meant to be, through what the people in it already want, as strongly as the scene can realistically support. It's fine to have a turn with none of that in it, or several in a row, if that's where the player has taken things.\n`
-      + `WHAT YOU SHOULDN'T DO TO FIX THIS: invent desire these people don't already have, point a character at the player who has no reason to want them, make someone chase harder because the scene needs the genre in it, or keep someone in a room the player has asked them to leave. Characters who already want something from the player are fine, but don't make a character want it just to satisfy this instruction. If nobody present could plausibly carry it, the right amount this turn is none.\n`
-      + `THE PLAYER'S CHOICES STAND. Wherever they have taken the story, out of a room, out of a marriage, or off on their own, that's where the story is now. Bring the genre to that place, through the people who are actually there, and leave behind whatever situation the player spent those turns bringing to an end.]`
-    : "";
-  // PUBLIC STANDING — the crowd's counterpart to the edge ledger. Without this the narrator had no
-  // state at all for "the wider community" and improvised it from whatever the nearest directive
-  // implied, which at high tier meant fear every time. Reads the standing built by prior turns'
-  // public acts; this turn's act updates it after the prose exists (see updatePublicStanding below).
-  const publicNote = publicStandingDirective(state, standingTier);
-  // ── BODY STATE ── A wrecked body reached the narrator as a noun in a comma-joined list
-  // ("conditions: eviscerated and exposed") with no weight and no instruction, while the contract
-  // told it that conditions not caused this turn are background. So a man could be opened up and
-  // go on producing composed argument, in cadence, arms crossed. Severity is graded now, and
-  // anything from moderate up arrives as a directive naming what the body has taken away. Covers
-  // the player too — the state is the state.
-  // ── THE ROOM IS NOT EMPTY ── PRESENT lists cast members only, so a populated place with nobody
-  // carded standing in it read to the narrator as deserted. See engine/population.ts.
-  // Someone finished a journey to the player this turn. If the narrator is not told, they simply
-  // materialise in the room — which is precisely what "Andrea just magically appeared" was.
-  // Only the living arrive. Kingdom of Veythar, third run: this list was never cleared, so "ARRIVING
-  // NOW: Rook" went out on every turn after he got there, including the one after he was killed,
-  // and the narrator sent a stranger in who'd "walked three weeks for a man who's already dead".
+  // Arrivals and departures are state transitions even in a quiet exchange.
   const arriving = (state.world.arrivals_pending ?? []).filter((nm) => {
     const c = Object.values(state.characters).find((x) => x?.name === nm);
     return !c || (c.status !== "dead" && c.status !== "departed");
   });
-  const arrivalNote = (arriving.length
-    ? `\nARRIVING NOW: ${arriving.join(", ")}. They have been travelling to reach the player and they get here this turn. Write them arriving on the page, coming through the door or in off the road. What they walk into comes first: they react to what's in front of them, and to who is, as the people they are, before anything they came to say, and only then, if it's still the moment for it, why they came. They don't just turn out to be already there, and nobody can already be in the middle of a conversation with them. This is their entrance.`
-    : "") + atTheDoorNote(state, ((state.world as any).at_the_door ?? []) as string[]);
-  // AND THE SAME COURTESY IN THE OTHER DIRECTION. Somebody's own week took them out of the scene
-  // between turns — always because a shift had been standing for so long that the engine stopped
-  // waiting. A cast list that is simply one name shorter is not a departure the reader can see, so
-  // it is stated, once, and the next paragraph gets to be continuous with it.
-  const departureNote = (state.world.departures_pending ?? []).length
-    ? `\nTHESE PEOPLE LEFT BEFORE THIS TURN: ${state.world.departures_pending!.map((d) => `${d.name} left for ${d.to} — ${d.why}`).join("; ")}. They aren't in this scene any more and can't speak in it. Open by showing that they have just left, through the door, the empty chair, what they said on the way out, or what the people still here make of it. Don't go back and play the departure as if it still has to happen, and don't let them hang around for one more line.`
-    : "";
-  // ── SOMEBODY REACHED THE PLAYER ──────────────────────────────────────────────────────────────
-  // The offstage world has only ever reached the player through witnesses and rumor: someone saw
-  // it, the news travelled. That models a village. It does not model a phone. A player sat in a
-  // hotel for twenty turns while the woman he had left — whose recorded want was to stop herself
-  // calling him and fail at it — could not send a single text, because there was no channel for an
-  // absent person to reach him at all. This is that channel, and it is delivered, not offered.
-  const inboundNote = (state.world.inbound ?? []).length
-    ? `\nTHIS REACHES THE PLAYER NOW, so write it arriving on the page this turn:\n${(state.world.inbound ?? []).map((m) => `- ${m.from}, ${m.how}: "${m.content}"`).join("\n")}\nIt doesn't sit there unread unless the player chooses not to look at it, and you don't summarise it: the words arrive exactly as they were sent. Whatever the player is in the middle of, this interrupts it.`
-    : "";
-  // ── THE WORLD MOVED WHERE YOU ARE STANDING ──────────────────────────────────────────────────
-  // The offstage log was measured at 0% coverage: 225 fields of invented world, read by exactly one
-  // caller — the offstage pass itself, checking what it already said so it does not repeat. So the
-  // world sim ran for a hundred turns talking only to itself, and the player's complaint that
-  // nothing offscreen ever comes back was not a feeling, it was the architecture.
-  //
-  // Only what is FINDABLE HERE: events at this place since the player last stood in it. Not the log,
-  // not a digest of everywhere — the traces in this room. Offered as available to be noticed, never
-  // as a thing that must be announced, because a world that reports itself is a newsfeed.
-  const worldMovedNote = (() => {
-    const place = state.world.places[state.world.player_location];
-    const here = place?.name;
-    if (!place || !here) return "";
-    // The boundary is the last turn the player STOOD here, stamped as we read it. So a trace is
-    // offered on the turn they walk back in and not again after — the alternative is a room that
-    // recites the same three events every turn until the log rolls over.
-    const since = place.player_last_here ?? 0;
-    place.player_last_here = turn;
-    const marks = (state.world.offstage_log ?? [])
-      .filter((e) => e.turn > since && e.place && e.place.toLowerCase() === here.toLowerCase())
-      .slice(-3);
-    if (!marks.length) return "";
-    return `\nWHAT HAPPENED HERE WHILE THE PLAYER WAS AWAY. All of this is already true of this place, and nobody has told the player about any of it:\n${marks.map((e) => `- ${e.what}`).join("\n")}\nShow only the signs of it: things that were moved, things that are missing or left out, something someone who was here mentions in passing. Don't recap it, don't have anyone deliver it as news, and don't make the player notice. They might walk through without seeing any of the changes.`;
-  })();
-  // ── AND WHEN A SCENE IS DONE, IT ENDS ───────────────────────────────────────────────────────
-  // The scene clock has always been kept and printed; nothing ever read it. So a scene ran until the
-  // player typed a movement, which made the player the director — supplying every cut and every
-  // stretch of connective time by hand ("I do the laundry, then I go see Marcus"). That should keep
-  // working, and it should not be the only way a story ever changes room or hour.
-  const sceneRead = readScene(state);
-  const sceneNote = sceneCutDirective(sceneRead);
-  // and the hardest scene ending there is: the player stops perceiving
-  const perceptionNote = perceptionGapDirective(state, action)
-    // A SCREEN IS NOT THE ROOM. The player's action reaches the narrator whole, which is right for
-    // everything a body does and wrong for the four inches in front of one person's face. See
-    // engine/scene.ts — a player's report of "I do something and she instantly knows I'm on hinge".
-    + screenPrivacyNote(turnRead(state), state.world.present
-        .filter((id) => id !== "char_player")
-        .map((id) => state.characters[id]?.name ?? "")
-        .filter(Boolean));
-  if (sceneNote) ev.onMeta({ shifts: [`the scene has run its course: ${Math.round(sceneRead.minutes)} minutes in, and nothing has happened for ${sceneRead.flatFor} turns`] });
-  // A CALL PUT TO EVERYONE. Recorded before the directive is composed, so a call made THIS turn is
-  // already standing when the narrator writes the answer to it — the player should not have to ask
-  // twice to be heard once, and in the save that surfaced this he asked three times and then put it
-  // into every mind in the city.
-  trackOpenCall(state, action);
-  const crowdNote = crowdDirective(state) + openCallDirective(state);
-  const giftNote = giftDirective(turnRead(state));
-  const bodyNote = [...state.world.present, "char_player"]
-    .filter((id, i, a) => a.indexOf(id) === i && state.characters[id])
-    .map((id) => bodyDirective(state.condition[id], id === "char_player" ? "The player" : state.characters[id].name))
-    .filter(Boolean)
-    .join("");
-  // ── REST PROTECTION, scaled by tension. Low tension: rest is sacred, the world holds its
-  // breath. Mid tension: one soft knock at most, and whatever interrupts must let them finish —
-  // the meal gets eaten, the night gets slept, THIS turn. High tension (7+): the world is
-  // genuinely on fire and may not care — but the mechanical credit below still lands.
-  const tensionNow = state.model_settings.tension ?? 5;
-  const restProtection = restoration
-    ? tensionNow <= 3
-      ? `\nDON'T INTERRUPT THE PLAYER'S REST. The tension is low, and the player is resting and recovering with sleep, food, a bath or some quiet. Don't interrupt it, complicate it or cut it short, so no knocks, no summons and no discoveries. Let it happen in full, let the time pass gently, and save any conflict for after they get up.`
-      : tensionNow <= 6
-        ? `\nTHE PLAYER IS RESTING: they are recovering with sleep, food, a bath or some quiet. Something can interrupt only if it is brief, it can be dealt with, and the rest picks up again and finishes within this same turn. That means a knock at the door at most, and only once. The meal gets finished and the night gets slept through, so don't turn rest into an incident.`
-        : ""
-    : "";
-  // FATE LAST. It outranks rest-protection and the quiet-scene rules: a story whose budget is spent
-  // does not get to be asleep. Everything above may shape the scene; fate decides that it happens.
-  // fate when there is a clock; gravity when there is not. The second used to be nothing at all,
-  // while the Settings panel promised "the ending pulls but never forces" — see fate.ts.
-  const fateNote = fateDirective(fate, state.destination_progress?.missing)
-    || gravityDirective(fate, state.world_bible, state.destination_progress?.missing);
-  // PRONOUN LOCK. When canon declares the world's people all use one non-default set (xe/xem etc.),
-  // the narration tag on each sheet isn't enough: characters keep saying "him"/"her" in DIALOGUE,
-  // because the player has their own pronouns and the narrator sees those words as valid nearby. So
-  // reassert it loudly every turn, name the specific failure, and separate narration from speech.
-  const worldPro = detectWorldPronoun(state.world.canon);
-  const playerPro = (state.characters["char_player"]?.pronouns ?? "").trim();
-  const pronounLock = worldPro
-    ? `\n\nPRONOUNS IN THIS WORLD: the people of this world use ${worldPro} and nothing else, because their language has no other pronouns. There are two separate rules:\n1) In the narration, refer to every character who uses ${worldPro.split("/")[0]} with ${worldPro}, and never with "he/him/his" or "she/her/hers", at any point.\n2) In dialogue, a person who speaks with ${worldPro.split("/")[0]} can't say "he", "him", "his", "she", "her" or "hers", because those words don't exist for them. When one of them refers to anyone, they use ${worldPro}. That includes the player, with no exceptions: a native speaking to the player or about the player uses ${worldPro} as they would for anyone else.${playerPro && playerPro !== worldPro ? ` The player uses ${playerPro} and can use those words, but a native who hears them finds them strange and never picks them up, whether in speech, in their own thoughts, or as a joke.` : ""}\nIf you notice you're about to write a native saying "him" or "her", stop, because they would say ${worldPro.split("/")[1] ?? worldPro}.`
-    : "";
-  // THE DOOR INTO THE CONVERSATION. What the person in the room with the player actually shares with
-  // them, off their own cards — the subject a want gets approached THROUGH instead of announced. See
-  // engine/commonground.ts; it exists because the engine knew every want in the story and had never
-  // once computed what two people had in common.
-  // THE SHARED RECORD. Characters hold private memories and nothing was ever held in common, so a
-  // false account could not be contradicted by the four people who watched it not happen. See
-  // engine/witness.ts.
-  const witnessed = witnessRecord(state, state.world.present);
-  const door = doorFor(state, focused.map((f) => f.id));
-  const groundShared = door ? commonGroundNote(state, door.speaker, door.listener) : "";
-  const actNote = reactionDirective(state, action, mode);
-  // …AND WHAT THE ROOM ALREADY KNEW BEFORE THIS TURN. reactionDirective governs the turn an act
-  // happens on and re-derives "is this impossible here" from the player's typed words each time —
-  // so "I lay out a plate of gold coins" read as an ordinary rich man's gesture, and the standing
-  // fact that this man makes matter out of air reached the prompt only as a politeness modifier.
-  // See reaction.witnessedDirective.
-  const seenNote = witnessedDirective(state);
-  // THE ANSWER IS THE TURN. When the player reads something or asks something that answers in
-  // words, the words are what the turn owes them — see engine/consult.ts for the two turns of a
-  // save where a phone was consulted twice and the prose described the lit screen both times.
-  const consultNote = consultDirective(state, action);
-  // WHO CAME TO WHOM — the movement log, which nothing ever read. See engine/reaction.ts.
-  const cameNote = arrivalOrder(state);
-  // THE PLAYER SAID THEY ALREADY KNOW IT. Fires off their own typed line, before the turn is
-  // written, so nothing gets explained to somebody who just declined the explanation.
-  const heardNote = heardYouNote(turnRead(state));
-  // Explicit dialogue still counts when the optional action reader is offline.
-  const speaking=!!turnRead(state).said?.length || !!turnRead(state).reported_speech ||
-    (mode==="do" && quotedLines(storyAction).length>0);
-  const urgent=mode==="do" && urgentScene(shape);
-  const conversation=[sceneTransition(state),plain ? seenNote : "",sceneContract(state,verdict.due_consequence),
-    urgent ? "" : preferenceNote(state,memQuery),urgent ? "" : conversationCue(state,mode,speaking,action),
-    immediateStakes(state),speechContext,plain ? mindNote : "",plain && !ooc ? oocNote : "",power && !plain ? POWER_SCENE : ""].filter(Boolean).join("\n");
-  const fullDirective = actNote + seenNote + consultNote + cameNote + heardNote + directive + forbid + forbiddenGate + lawDirective + earnedResponse + arrivalNote + departureNote + inboundNote + worldMovedNote + sceneNote + perceptionNote + nagNote + crowdNote + giftNote + bodyNote + publicNote + stallDirective + ditherDirective + focusFilter + interiorGuard + leakFix + risenNote + maximNote + (fate.forceArrival || fate.act === "convergence" ? "" : restProtection) + contractFix + "\n" + (restoration && tensionNow <= 3 && !fate.active ? "" : undertow.directive) + fateNote + pronounLock + arrivals + echoBan(state) + frameDirective(state, state.world.present, focused.map((f) => f.id)) + groundShared + witnessed + habitDirective(state, state.world.present, register.guarded) + missDirective(state, state.world.present) + scheduleDirective(state, state.world.present, register.guarded) + missedNote(state, state.world.present)
-    // THE PLAYER CHECKING A SETTLED FACT AGAINST SOMETHING OUTSIDE THE ROOM. The verdict goes in
-    // before the prose, the way attempt.ts resolves an attempt before a word is written — a witness
-    // invented mid-argument has no record of its own and will agree with whoever spoke last.
-    + verificationLaw(state, action, state.world.present, contextHistory(state).filter((h) => String(h.narrator_prose ?? "").trim()).at(-1)?.narrator_prose ?? "")
-    + voiceAnchor(state, state.world.present) + povFilter + lastWord(state);
-  // ── VERBALIZED SAMPLING (engine/verbalized.ts) ─────────────────────────────
-  // Asked for BEFORE the narrator writes, because it goes into the narrator's directive: one cheap
-  // call on the bookkeeper-class model for candidate lines with probabilities, of which the tail is
-  // kept. Awaited rather than raced, unlike the read channel below — the whole point is that the
-  // narrator sees it. Fails open to "" on every path, so a slow or dead pass costs a moment and
-  // nothing else. Skipped entirely on the resume path, where the prose already exists.
-  //
-  // IT GOES SECOND-TO-LAST, NOT LAST, AND THAT IS DELIBERATE. Position is the whole reason this
-  // note works at all — the same reason maxims.ts and authored.ts give — so the temptation is to
-  // put it against the player's line. That slot belongs to the beat, and tests/what-this-turn-is-for
-  // exists because it once did not: the engine picked the story's subject, buried it fifth of forty
-  // blocks, and the narrator wrote domestic banter through four consecutive fires. Only one block
-  // can be last. WHAT this turn is about outranks HOW the people in it talk, so the beat keeps the
-  // slot and the candidate lines sit immediately before it.
-  const vsNote = state.model_settings.verbalized_sampling && !opts?.proseOverride
+  if (arriving.length) plainWorldNow.push("Arriving now: "+arriving.join(", ")+". What they walk into comes first: they react to what's in front of them before raising their own business.");
+  for(const d of state.world.departures_pending ?? [])plainWorldNow.push(d.name+" already left for "+d.to+".");
+  const doorNote=atTheDoorNote(state, ((state.world as any).at_the_door ?? []) as string[]);
+  const seenNote=witnessedDirective(state);
+  const last=witnessedTurns.at(-1)?.narrator_prose ?? "";
+  const evidence=mode==="do" && !power?.required
+    ? verificationLaw(state, storyAction, state.world.present, last) : "";
+  const screen=screenPrivacyNote(shape,focusNames.map(p=>p.name));
+  const oocNote=state.last_ooc && turn-state.last_ooc.turn<=OOC_STANDS
+    ? "Private writing feedback from the player: "+state.last_ooc.complaint : "";
+  const held=droppedNote(state);
+  const due=verdict.due_consequence ?? (beat.kind==="consequence" ? beat.consequence : undefined);
+  // Optional suggestions never get to compete with a fixed result, a departure
+  // or a conversation the player has ended.
+  const vsNote = personal && !register.guarded && state.model_settings.verbalized_sampling && !opts?.proseOverride
     ? await verbalizeLines(
         state,
-        state.world.present,
-        `${contextHistory(state).filter((h) => String(h.narrator_prose ?? "").trim()).at(-1)?.narrator_prose ?? ""}\n\n[the player now:] ${action}`.trim(),
+        plan.listener ? [plan.listener] : state.world.present,
+        `${last}\n\n[the player now:] ${storyAction}`.trim(),
         { model: state.model_settings.simulator_model, fallback: state.model_settings.fallback_model, signal },
       )
     : "";
@@ -3183,66 +2423,30 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // instead of the question. See engine/grounding.ts.
   const resolvedQuery = searchTarget
     || (opts?.ground === true ? turnSearchQuery(state, action) : "");
-  const groundNote = groundOn ? `\n\n=== GETTING THE FACTS RIGHT (this turn) ===\nThis story is set in a real place or deals with real subject matter. Use web search to get the real-world facts right${resolvedQuery ? ` about: ${resolvedQuery}` : ""}, such as actual locations, layouts, names, how things really work, and accurate details of the period or setting, and work that accuracy naturally into the prose. Don't cite sources or step outside the story; just get it right.` : "";
-  // ── CONTEXT MODE ──────────────────────────────────────────────────────────
-  // "digest" (classic): system + stable prefix + full digest rebuilt each turn. Correct, but only
-  //   the prefix rides the provider cache.
-  // "chatlog" (append-only): the SillyTavern economics. The conversation IS the context: a full
-  //   state I-frame is anchored into the system message every `iframe_cadence` turns, and each
-  //   turn thereafter appends only [player action] / [prose] pairs plus a small P-frame delta of
-  //   live state. Between anchors the entire growing history is byte-identical, so providers with
-  //   implicit prefix caching (DeepSeek ~0.1x, Gemini ~0.25x, Anthropic cache_control) bill almost
-  //   all input at the cached rate. Re-anchoring resets the cache once per window — amortized.
-  // THE RECORD. When the player disputes something that already happened, the turns it happened in
-  // go to the narrator as the one account nobody may contradict. See engine/record.ts.
-  const recordNote = recordRecall(state, action, state.world.present, state.model_settings.history_window ?? 5);
-  // What the player has said about their own job and role, held as true every turn. See engine/own.ts.
-  const ownNote = selfStatedLine(state) ? `\n\n=== WHAT THE PLAYER'S CHARACTER HAS SAID ABOUT THEIR OWN LIFE ===\n${selfStatedLine(state)}` : "";
-  const chatlog = state.model_settings.context_mode === "chatlog";
+  const recordNote = recordRecall(state, storyAction, state.world.present, state.model_settings.history_window ?? 5);
   const fallbackWriter=narratorFallback(state.model_settings);
-  let narratorMsgs: any[];
-  if (plain) {
-    // Only the player's input, framed as little as the channel needs. The directed frame carries a
-    // page of notes per mode; the plain system prompt already says how to read quotes and asterisks.
-    const plainAction = (mode === "say" ? `"${action}"`
-      : mode === "think" ? action
-      : mode === "story" ? storyFrame(action)
-      : storyAction)
-      + (voided ? voidFrame(voided) : "")
-      + (ooc?.complaint ? `\n\n(The player also said this to you, outside the story. Take it into account without mentioning it in the story: ${ooc.complaint})` : "");
-    // What the player set going in these people's lives (the Cast panel's "Things going on in
-    // their life"). Plain mode left it out, so the narrator never heard of it and it never showed.
-    // It's the player's own direction, not the engine's, so it goes in, in the same words the
-    // directed narrator gets, minus the trait rotation.
-    const lifeNow = urgent ? "" : (habitDirective(state, state.world.present, register.guarded, true) + missDirective(state, state.world.present)).trim();
-    narratorMsgs = plainNarratorMessages(state, plainAction, mode, plainWorldNow, lifeNow, recordNote, conversation);
-  } else if (chatlog) {
-    const cad = Math.max(2, state.model_settings.iframe_cadence ?? 6);
-    // A change of audience changes which conversations may be replayed.
-    // Invalidate pre-filter anchors, including those from older saves.
-    const castSig = [
-      Object.entries(state.characters)
-        .filter(([, c]) => c.status !== "dead" && c.status !== "departed" && c.central !== false && !c.paged)
-        .map(([id]) => id).sort().join(","),
-      "scene-v4", god, [...state.world.present].sort().join(","), state.world.player_location,
-    ].join("|");
-    const anchor = state.context_anchor;
-    const stale = !anchor || (turn - anchor.turn) >= cad || anchor.cast_sig !== castSig;
-    if (stale) state.context_anchor = { turn, digest: `${prefix}\n\n${digest}`, cast_sig: castSig, present: [...state.world.present], ledger: ledgerSnapshot(state) };
-    const a = state.context_anchor!;
-    const pairs = replayPairs(writerHistory(state,contextHistory(state).slice(-(cad+CARRY))), a.turn, cad);
-    narratorMsgs = buildChatlogMessages(
-      narratorSystem(lean), a.digest, pairs,
-      `${deltaNote(state, memQuery)}\n\n=== DIRECTION ===\n${fullDirective}${groundNote}${intentForNarrator(intents)}${habitVerdict}${noveltyNote}${spentNote}${faultNote}${severNote}${mindNote}${speechNote}${apertureNote_}${bearingNote_}${becomingNote}${vsNote}${becomingFinal}${ownNote}${recordNote}${conversation}\n${beatNote}\n\n=== PLAYER ACTION (the player did exactly this and nothing more, so don't add any actions or inner thoughts for them) ===\n${framedAction}${sovereignty(state)}${SURFACE_TAIL}`,
-      state.model_settings.narrator_model,
-    );
-  } else {
-    narratorMsgs = buildMessages(
-      narratorSystem(lean), prefix,
-      `${digest}\n\n=== DIRECTION ===\n${fullDirective}${groundNote}${intentForNarrator(intents)}${habitVerdict}${noveltyNote}${spentNote}${faultNote}${severNote}${mindNote}${speechNote}${apertureNote_}${bearingNote_}${becomingNote}${vsNote}${becomingFinal}${ownNote}${recordNote}${conversation}\n${beatNote}\n\n=== PLAYER ACTION (the player did exactly this and nothing more, so don't add any actions or inner thoughts for them) ===\n${framedAction}${sovereignty(state)}${SURFACE_TAIL}`,
-      state.model_settings.narrator_model,
-    );
-  }
+  const audience=plan.listener ? [plan.listener] : state.world.present;
+  const hints = urgent || mode==="think" ? "" : intents.filter(i=>audience.includes(i.char_id))
+    .map(i=>i.name+" may show "+clipText(i.surface,200)).join("\n");
+  // One current correction at most. Never replay the offending dialogue as an example.
+  const correction=state.last_voiced ? "Leave all new player speech to the player."
+    : state.last_narrated_back ? "Let people give their own answer without describing the player back to them." : "";
+  const beatNote=plan.cue;
+  const conversation = [
+    sceneTransition(state), seenNote, sceneContract(state,due), doorNote, screen,
+    evidence, shape.consults?.source ? consultDirective(state,storyAction) : "",
+    !urgent && mode!=="think" ? preferenceNote(state,memQuery,plan.listener) : "",
+    immediateStakes(state,false), mindNote, held, oocNote, correction, hints, vsNote,
+    speaking ? `In the player's words, I means the player and you means the listener`+(plan.listener ? " ("+state.characters[plan.listener].name+")" : "")+"." : "",
+    groundOn ? "Use search for real-world background only. Keep the scene and its established exceptions intact." : "",
+    beatNote,
+  ].filter(Boolean).join("\n");
+  const plainAction = (mode==="say" ? '"'+action+'"' : mode==="think" ? action : storyAction)
+    + (voided ? voidFrame(voided) : "");
+  const lifeNow=authoredContext(state, audience);
+  const narratorMsgs=plainNarratorMessages(state, plainAction, mode, plainWorldNow, lifeNow, recordNote, conversation, plan);
+  // No stale scene snapshot survives a change of cast, power mode or place.
+  delete state.context_anchor;
   // ── READ CHANNEL (concurrent with the narrator) ────────────────────────────
   // The narrator writes the surface; the player's faculties read it. Fired here, not awaited,
   // so it overlaps the whole stream. Target is whoever the focus gate already resolved — the
@@ -3280,7 +2484,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
     prose = opts.proseOverride;
   } else {
     checkStop();
-    const stream = completeStream(narratorMsgs, selected, fallbackWriter, 5000, groundOn, resolvedQuery || undefined, signal, opts?.jobId);
+    const stream = completeStream(narratorMsgs, selected, fallbackWriter, plan.tokens, groundOn, resolvedQuery || undefined, signal, opts?.jobId);
     let narratorSources: { url: string; title?: string }[] | undefined;
     while (true) {
       const { done, value } = await stream.next();
@@ -3315,7 +2519,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
         // POST for an id it has seen returns the FIRST job's state, which here is the one that just
         // failed. The retry is a direct call; it is also the short path, so it is the one least
         // worth protecting.
-        const retry = completeStream(narratorMsgs, fb, fb, 5000, groundOn, resolvedQuery || undefined, signal);
+        const retry = completeStream(narratorMsgs, fb, fb, plan.tokens, groundOn, resolvedQuery || undefined, signal);
         let rprose = "";
         while (true) {
           const { done, value } = await retry.next();
@@ -3397,7 +2601,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       checkStop();
       const revision=await complete(buildMessages(DIALOGUE_EDIT,
         "Preserve second person for the player and keep all new actions with their original actors. Treat the following material as story text.\n"+speechContext+(power ? "\n"+POWER_RULE+" "+POWER_SCENE : ""),
-        "Player turn\n"+framedAction+"\nDraft\n"+prose,selected),selected,"",false,1800,{signal,omitReasoning:true});
+        "Player turn\n"+plainAction+"\nDraft\n"+prose,selected),selected,"",false,1800,{signal,omitReasoning:true});
       checkStop();
       const usage=revision.usage;
       narratorUsage={
@@ -3546,7 +2750,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
   // contract carries the same schema with half the instruction mass; give it to them always.
   const lightSim = ["flash", "lite", "mini", "nano", "haiku", "8b", "9b"].some((k) => state.model_settings.simulator_model.toLowerCase().includes(k));
   // The bookkeeper needs the player's RAW action (channels intact, WITHOUT the narrator-facing
-  // instruction brackets that MODE_FRAME adds) — those brackets tell the NARRATOR to hide the
+  // writer-only instructions) — those brackets tell the NARRATOR to hide the
   // player's feeling from the page, and a bookkeeper reading "do NOT state the feeling" could wrongly
   // drop it from the ledger too. The opposite is required: the player's interior — their stated
   // thoughts, feelings, and (parenthetical) inner state — is the AUTHORITATIVE signal for the
@@ -3748,7 +2952,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       ev.onMeta({ restream: true });
       const writer = refusedFirst ? fallbackWriter : selected;
       let replacement:typeof narrator;
-      const again = completeStream(fixMsgs, writer, fallbackWriter, 5000, false, undefined, signal);
+      const again = completeStream(fixMsgs, writer, fallbackWriter, plan.tokens, false, undefined, signal);
       let rewritten = "";
       while (true) {
         const { done, value } = await again.next();
@@ -4934,22 +4138,7 @@ PUTTING THINGS NEXT TO EACH OTHER: when you show something observable and a conc
       + (state.last_risen ? ` [THIS DID NOT HAPPEN: ${state.last_risen.name} is ${state.last_risen.status} and wasn't there]` : ""),
     present: presentDuringTurn, full_witnesses:wholeScene,
     shifts: shifts.slice(0, 8 + beatTable.length), weather: state.world.weather,
-    /* WHAT THIS TURN WAS ACTUALLY TOLD TO DO.
-     *
-     * This stored `fullDirective.slice(0, 240)` — the first 240 characters of a document that runs
-     * to thousands, cut mid-word — and `fullDirective` is not the whole of what goes to the
-     * narrator anyway: beatNote is concatenated separately at the call site, after it, so the one
-     * paragraph naming what the turn is FOR was never in the record at any length.
-     *
-     * A player exported a save to ask why the thing he had written the story for never happened. The
-     * telemetry said a palette beat had been selected on turn 18. The stored directive for turn 18
-     * was two hundred and forty characters ending "Financial precarity and shared" — no beat body,
-     * no way to tell whether the selector's decision had reached the model at all. The question was
-     * unanswerable from the export, which is the one artefact anybody can send.
-     *
-     * So the beat goes in whole, separately, and the head of the directive gets more room. Both are
-     * bounded: this is written every turn and kept for the life of the save. */
-    directive: fullDirective.slice(0, 600), beat_note: beatNote.trim().slice(0, 600) || undefined,
+    directive: [plan.kind, ...plainWorldNow].join(" · ").slice(0, 600), beat_note: beatNote.trim().slice(0, 600) || undefined,
     offscreen: rankOffscreen(offscreenLog).slice(0, 6), time_label: state.world.current_time,
     gm_intents: intents.length ? intents.map((i) => ({ char_id: i.char_id, name: i.name, surface: i.surface, truth: i.truth, tell: i.tell, lying: i.lying })) : undefined,
     // Health of this turn's bookkeeping, so a silent failure is visible and re-runnable. Quiet turns

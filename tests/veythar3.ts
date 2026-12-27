@@ -1,3 +1,5 @@
+import { scenePlan } from "../src/engine/scenePlan";
+import { EMPTY_READ } from "../src/engine/actionread";
 /* THE KINGDOM OF VEYTHAR, THIRD RUN.
  *
  * With fear and stations in, the player's report: "The king's advisor telling the king about the
@@ -92,7 +94,8 @@ const fresh = (): SaveState => {
   (m.characters as any)[P].name = "Rabi"; (m.characters as any)[P].background = "Works at a design studio.";
   check("in an ordinary modern story there's no court to speak of", !/far beneath/.test(beatOrder(m)));
   const turn = readFileSync("src/engine/turn.ts", "utf8");
-  check("a beat in the room comes after the answer to what the player said, never instead of it", /AND ONCE THAT HAS BEEN ANSWERED, ALSO THIS TURN: \$\{fitted\(beatDirective\(beat, dial\)/.test(turn));
+  const request=scenePlan(s,{mode:"say",action:"Who sent you?",speaking:true,read:EMPTY_READ,directed:true,beat:{kind:"palette",ref:"another subject"}});
+  check("an unrelated beat cannot displace the answer",request.kind==="exchange" && !request.cue.includes("another subject"));
   const pressure = readFileSync("src/engine/pressure.ts", "utf8");
   check("the palette comes through someone whose life it's already part of, or from outside the room", /through someone here whose life it's already part of\. If it's part of nobody's life in this room, it reaches the room from outside/.test(pressure));
   const prompts = readFileSync("src/engine/prompts.ts", "utf8");
@@ -114,7 +117,7 @@ const fresh = (): SaveState => {
   check("the walk to the player stops at the door for them", /if \(keptAtTheDoor\(state, p\.id\)\) \{/.test(turn));
   check("arrivals are said once and cleared", /syncPresence\(state, diff\.present\);\n[^\n]*\n\s*state\.world\.arrivals_pending = \[\];/.test(turn));
   check("the dead don't arrive", /return !c \|\| \(c\.status !== "dead" && c\.status !== "departed"\);/.test(turn));
-  check("whoever arrives reacts to what they walk into before what they came to say", /What they walk into comes first: they react to what's in front of them, and to who is, as the people they are, before anything they came to say/.test(turn));
+  check("people react to what they encounter on arrival",turn.includes("they react to what's in front of them before raising their own business"));
 }
 
 /* ── 5. a hard man, afraid for his life ── */
@@ -161,7 +164,8 @@ const fresh = (): SaveState => {
   appraiseAct(t, { mode: "do", present: [M], turn: 5 });
   check("a hug the read calls a hug frightens nobody, however it was worded", fearOf(t, M) === 0, fearOf(t, M));
   const turn = readFileSync("src/engine/turn.ts", "utf8");
-  check("the turn reads the act before the intent pass and before any card is built", turn.indexOf("appraiseAct(state, { action, mode, present: state.world.present, turn })") > 0 && turn.indexOf("appraiseAct(state, { action, mode, present: state.world.present, turn })") < turn.indexOf("await runIntentPass(state, action)") && turn.indexOf("await runIntentPass(state, action)") < turn.indexOf("const digest = volatileDigest(state"));
+  const act=turn.indexOf("appraiseAct(state,"), intent=turn.indexOf("await runIntentPass(state, storyAction)");
+  check("the turn reads the act before the intent pass and before any card is built", act>0 && act<intent && intent<turn.indexOf("const narratorMsgs=plainNarratorMessages("));
   const fear = readFileSync("src/engine/fear.ts", "utf8");
   check("fear reads the turn's read and keeps no list of words", fear.includes("readAct(state, turnRead(state)") && !fear.includes("RegExp") && !fear.includes("String.raw"));
 }
