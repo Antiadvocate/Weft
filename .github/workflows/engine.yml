@@ -1,0 +1,26 @@
+name: Engine regression checks
+on:
+  pull_request:
+    paths: ['src/**', 'tests/**', '.github/workflows/engine.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci && npm install --no-save tsx@4.21.0
+      - run: npm run lint:all
+      - run: npm run build && node ios/bundle.mjs && node ios/test.mjs
+      - name: Run engine fixtures
+        if: always()
+        run: |
+          find tests -maxdepth 1 -name '*.ts' -print0 | xargs -0 -P 4 -I{} bash -c '
+            output=$(node --import tsx "$1" 2>&1) || { echo "::error file=$1::Failed $1"; echo "$output" | tail -35; exit 1; }
+          ' _ {}
