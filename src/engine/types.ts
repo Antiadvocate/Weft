@@ -122,6 +122,8 @@ export interface World {
   /** The story so far, a paragraph per scene, as the player lived it. */
   chapters: { upto: number; text: string }[]
   coming: Coming[]
+  /** What the player has asked and nobody's told them yet. */
+  asking: string[]
   /** What the player asked people to leave alone, and when that wears off. */
   dropped: { text: string; until: number }[]
   turns: Turn[]

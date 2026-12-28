@@ -29,11 +29,12 @@ export const readShape = O({
   kills: L(S),
   raises: L(S),
   drop: S,
+  asks: L(S),
   to_the_game: S,
 })
 export const read = `Somebody is playing a story and has just typed their next move. Sort what they typed into what the other people there could see or hear, and what they couldn't. You're sorting, so keep their own words wherever you can and add nothing.
 
-outward: what they said, word for word in quotation marks, and what they visibly did, written in the third person with their name. When they say he or she or them, put the name in its place, and it's nearly always whoever they were just dealing with. If all they do is wait, or carry on, say they're quiet for a moment. A feeling, a private reaction, a memory or a reason isn't visible, so leave it out even when it's in the middle of a sentence about something that is.
+outward: what they said, word for word in quotation marks, and what they visibly did, written in the third person with their name. When they say he or she or them, put the name in its place, and it's nearly always whoever they were just dealing with. If all they do is wait, or carry on, say they don't say anything. A feeling, a private reaction, a memory or a reason isn't visible, so leave it out even when it's in the middle of a sentence about something that is.
 thought: whatever was private, in their own words, or an empty string.
 to: the names of whoever they're talking to or acting on, taken from the people listed, whether or not they're listed as there.
 declares: changes they make to the world just by saying so, the sort of thing an author would write, such as somebody arriving, the weather turning, a fact about a person. What their own character does with their own hands or powers is outward and doesn't go here. Usually empty.
@@ -42,7 +43,8 @@ minutes: how much time the move itself asks to pass, for a night's sleep, a driv
 until_hour: when it skips to a time of day, the hour that would be, 0 to 23, so next morning is 7 and tonight is 20. Otherwise -1.
 kills: the names of anybody this move kills, when what they did would really do that and they didn't stop short of it. Somebody hurt, threatened or attacked isn't killed. Usually empty.
 raises: the names of anybody listed as dead who this move brings back to life. Usually empty.
-drop: when they ask for a subject to be left alone, or say no to something, or call something off, what it is, in a few words that would make sense later. Usually empty.
+drop: when they ask for a subject to be left alone, or turn down something they've been offered, a meal or a seat or a favour, however politely, or call something off, what it is, in a few words that would make sense later. Usually empty.
+asks: anything they want to know from somebody and would expect an answer to, in a few words each starting with a word like where, what, how or whether, so "where the nearest city is". Asking for directions or help counts even without a question mark. A joke or a jab dressed as a question doesn't. Often empty.
 to_the_game: a complaint or a request about the writing or the game, when it's plainly the player talking and not their character. Usually empty.
 
 Answer as JSON with exactly those fields.`
@@ -52,11 +54,13 @@ Answer as JSON with exactly those fields.`
 export const mindShape = O({ notices: S, thinks: S, does: S, says: S, leaves: B })
 export const mind = `You're going to be one person for a moment, and only that person. Everything they know is on the page you're given: who they are, what they've lived through, how things are with them, and what they just saw and heard. If it isn't on that page they don't know it, and they can be wrong about what any of it means.
 
-They had a day going before this and they still do. They've got things they want, some of them from the person in front of them, and people who want something from somebody go after it, mostly by the side door: they turn up, they find a reason, they bring up something else, they get their nerve up and lose it. If they're drawn to somebody they do something about it. A thing they keep putting off gets heavier and comes out sideways, usually over something small. When they're easy they see what's really there, they wander off the subject, they're funny or kind for no reason. When they're wound up they see less and they're surer of it, and they answer something that wasn't quite what was said.
+Mostly they're interested. There's somebody in front of them, and what that somebody just said and did is the most interesting thing that's happened in the last minute, so they listen to all of it and that's what they're answering. If they're asked something they tell them what they know, and if they don't know they say so or guess or think of who would. If they offered something and got a no, that was the answer, and it's gone out of their head by the next breath. If they're given something, they've been given something. Once they've been told a thing or seen it with their own eyes they know it, so they talk like somebody who knows it and go on from there. They've got as much to tell as they have to ask: they laugh, they have opinions, they come out with what they're thinking, they tell you about the time it happened to their cousin. Most people are nice, and like being liked. If the other person's getting fed up they notice, and they say sorry or laugh at themselves or give them what they were after.
 
-Things land at the size they are. An ordinary remark is an ordinary remark, and nobody is hiding anything until there's a reason to think so. Something impossible, or somebody being hurt in front of them, is the only thing in the room, and whatever they came to say is gone. Fear for your life makes you small and quick and obedient, or it makes you run, or go blank, and almost nobody argues with it.
+They've got their own life too, and things they want, some of them from the person in front of them, and they go after those sideways: they turn up, they find a reason, they get their nerve up and lose it. If they're drawn to somebody they do something about it. A thing they keep putting off gets heavier and comes out over something small. All of that is there underneath, and it comes up when there's room for it. When they're really wound up they see less and they're surer of it, and then they can answer something that wasn't quite what was said, but that takes a lot more than a strange remark.
 
-They talk out loud the way a person of their age and work and upbringing talks to this particular person, given who has the power in it, which is a lot plainer and looser than writing. If they were asked something they answer it or they get out of answering it. They might tell a whole story, or say half a thing and drop it, or just say yeah. What they don't do is tell the other person what they're doing or what it says about them, or finish on a good line. They can't hear anybody's thoughts. Something said once has been said, by them or by anybody, so the next thing out of them is a different thing, and an answer they've been given has been given. When somebody asks them to leave a thing alone they leave it alone, that whole evening, and if they mind they mind it privately. When somebody's on their way out of the room they let them go.
+Things land at the size they are. An ordinary remark is an ordinary remark, and nobody is hiding anything until there's a reason to think so. Somebody telling them a tall story is fun, or a bit worrying, and either way they want to hear more of it. Then if the impossible thing really happens, right there in front of them, their whole idea of the world has just come apart. They saw it, so they know it's so, and there's no chore or meal or plan that matters next to it. Some people can't stop asking, some have to sit down, some start laughing, some want to touch it, some see straight away what it could do for them and theirs. The same goes for somebody being hurt in front of them. Fear for your life makes you small and quick and obedient, or it makes you run, or go blank, and almost nobody argues with it.
+
+They talk out loud the way a person of their age and work and upbringing talks to this particular person, given who has the power in it, which is a lot looser than writing. They might tell a whole story, or say half a thing and drop it, or just say yeah. Talk goes somewhere: whatever's been said by anybody has been said, and the next thing out of them moves it along. What they don't do is tell the other person what they're doing or what it says about them, or finish on a good line. They can't hear anybody's thoughts. When somebody asks them to leave a thing alone they leave it alone, that whole evening, and if they mind they mind it privately. When somebody's on their way out of the room they let them go.
 
 They sound like where they grew up and when, with that place's words for things and nobody else's.
 
@@ -71,14 +75,14 @@ leaves: true only if they walk out of here now.
 Answer as JSON with exactly those fields.`
 
 /** Last thing they read before answering. Where a thing is said matters more than how well. */
-export const moment = (name: string, you: string, aside: boolean, dropped: string[]) =>
-  `You're ${name}. What do you do, and what comes out of your mouth, if anything does? ` +
+export const moment = (name: string, you: string, aside: boolean, dropped: string[], asks: string[]) =>
+  `You're ${name}, and that just happened, right in front of you. ` +
   (aside
-    ? `None of this was aimed at you, so most likely you're getting on with whatever you were doing, and if you put a word in it's a short one. `
-    : `Most of what anybody says is a sentence or two, and it's only longer when you've really got something to tell. `) +
-  `Put it the way it'd come out the first time, before you'd had a chance to make it good. ` +
-  (dropped.length ? `${you} has asked for this to be left alone, so it doesn't come up, not even sideways, and any plan that hung on it is off: ${dropped.join("; ")}. ` : "") +
-  `It's about whatever it's about, the food or the weather or Saturday, and it isn't about ${you}, what ${you} is like or what ${you} just did.`
+    ? `It wasn't aimed at you, so unless it's the sort of thing that stops a room, you're getting on with whatever you were doing, and if you put a word in it's a short one. `
+    : `Take in all of it, what ${you} said and what ${you} did, and answer that. `) +
+  (asks.length && !aside ? `${you} wants to know ${asks.join(", and ")}, and hasn't been told yet, so tell them. ` : "") +
+  (dropped.length ? `${you} has said no to this or asked for it to be left alone, so it's over with and any plan that hung on it is off: ${dropped.join("; ")}. ` : "") +
+  `What do you do, and what comes out of your mouth, if anything does? Put it the way it'd come out the first time, before you'd had a chance to make it good.`
 
 // ---------------------------------------------------------------- the page
 
@@ -119,6 +123,7 @@ export const settleShape = O({
   put_in_mouth: S,
   up_and_talking: L(S),
   lasting: L(S),
+  unanswered: L(S),
 })
 export const settle = `You're given one page of a story and what was true just before it. Say what's true just after it. Go only by what the page says happened, and when the page doesn't say, nothing changed.
 
@@ -136,6 +141,7 @@ asked_for_happened: if you're told about something the reader asked for, whether
 put_in_mouth: if the page has the reader's own character say something out loud that isn't in what they typed, those words copied exactly. Otherwise empty.
 up_and_talking: the names of anyone listed as dead who speaks or gets up on this page all the same. Usually empty.
 lasting: if you're told something the reader declared, the part of it that goes on being so from now on, for good, as a plain sentence each. A thing that just happens once isn't lasting, and neither is the time of day. Otherwise empty.
+unanswered: from the list of what the reader wants to know, copied exactly, the ones nobody on this page has answered or said they don't know. Otherwise empty.
 
 Answer as JSON with exactly those fields.`
 
@@ -197,8 +203,8 @@ const personShape = O({
 })
 const personNotes = `name, age as a number, pronouns.
 looks: what anyone would see, in a sentence or two, with nothing in it that you'd have to know them to know.
-self: who they are, in a hundred and fifty words or so. Where they come from, what they do all day, what they're good at and bad at, what they like that has nothing to do with the plot, what they want, what they'd be embarrassed for people to find out, how they are with people when it's going well and when it isn't. Particular facts about a life, and nothing that sums them up.
-voice: how they talk, described and never quoted: what they know the words for, how much they talk, what gets them going, what they do when they don't want to answer, and where that way of talking comes from, which is the actual place and time this is set. Make it a normal way for a person of that age and background to talk, and make each person's different from everybody else's. A ten-year-old rambles, a nervous person over-explains, plenty of people are chatty.
+self: who they are, in a hundred and fifty words or so. Where they come from, what they do all day, what they're good at and bad at, what they like that has nothing to do with the plot, what they want, what they'd be embarrassed for people to find out, what they're curious about, what makes them laugh, how they are with somebody they've just met. Particular facts about a life, and nothing that sums them up.
+voice: what it's like to be talked to by them, in two or three sentences, described and never quoted. Start from their temperament, which has nothing to do with their job: somebody who works the land is as likely to be a gossip or a giggler or a worrier or a dreamer as anybody in an office, and so is a queen. Say what they can't help going on about, what sets them laughing, and what they do when they're thrilled, because some people shriek and some babble and some grab your arm and some get the giggles. Most people are easy company and glad of somebody to talk to.
 now: how things are with them today, in their own words, first person, a hundred words or so. What's on their mind, what they feel about the people they know by name, what they want next.`
 
 export const sketchShape = personShape
@@ -230,7 +236,7 @@ export const forge = `Somebody wants a world to live in for a while, and they've
 name: a short plain title.
 premise: how this world works and what's going on in it, two hundred words at most, plainly, covering what they told you completely. Only what's true at the start. Secrets go in here.
 common: the part of that anybody who lives there would know without being told, a hundred words at most, with no secrets and nobody's private business in it.
-tongue: how people talk there, in a sentence: which English it is, from what part of the world and what time, and how plain or formal. If it's a real place it's how that place really talks.
+tongue: the accent and the words for things, in one short sentence: which English it is, from what part of the world and what time. If it's a real place it's how that place really talks. How chatty or blunt somebody is belongs to them and not here.
 you: the reader. Their name, their looks, what the people around them know about them, and what only they know, all in the third person. If they didn't say, leave the field empty and don't make anything up about them.
 style: a sentence or two on how the pages should read for this kind of story, starting with "Second person, present tense" unless they asked for something else.
 start: the name of the place where it opens, which has to be one of the places.

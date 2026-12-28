@@ -88,8 +88,6 @@ async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
-      clearTimeout(timer)
-      timer = setTimeout(expire, 45000)
       left += decoder.decode(value, { stream: true })
       const lines = left.split("\n")
       left = lines.pop() ?? ""
@@ -98,6 +96,9 @@ async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
         if (!at.startsWith("data:")) continue
         const raw = at.slice(5).trim()
         if (!raw || raw === "[DONE]") continue
+        // Only the model saying something counts. OpenRouter sends a heartbeat while nothing's happening.
+        clearTimeout(timer)
+        timer = setTimeout(expire, 45000)
         let chunk: any
         try {
           chunk = JSON.parse(raw)
@@ -139,6 +140,7 @@ export const call: Caller = async (config, ask) => {
     if (ask.signal.aborted || !(e.again || e.shape)) throw e
     ask.delta?.("")
     if (e.busy) await new Promise((r) => setTimeout(r, 2500))
-    return once(config, ask, !!e.shape)
+    // It gets longer the second time, in case the model's slow and not stuck.
+    return once(config, { ...ask, wait: undefined }, !!e.shape)
   }
 }

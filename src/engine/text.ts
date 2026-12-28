@@ -147,13 +147,32 @@ function meant(inside: string, lines: Line[]): Line[] {
   return one ? [one] : lines.filter((l) => l.who.toLowerCase() === s)
 }
 
+/** A marker the model started and dropped before the end of the paragraph. One line it could mean: that one. */
+function finish(page: string, lines: Line[], partial: boolean): string {
+  for (let at = page.indexOf("{"); at >= 0; at = page.indexOf("{", at + 1)) {
+    const stop = page.indexOf("\n", at)
+    if (stop < 0 && partial) break
+    const end = stop < 0 ? page.length : stop
+    const bit = page.slice(at, end).trimEnd()
+    if (bit.includes("}")) continue
+    const could = lines.filter((l) => tag(l).startsWith(bit) && !page.includes(tag(l)))
+    if (could.length || bit === "{") page = page.slice(0, at) + (could[0] ? tag(could[0]) : "") + page.slice(end)
+  }
+  return page
+}
+
 /**
  * Small models sometimes write a line out as well as, or instead of, putting its marker down.
  * Turn every copy back into the marker, so it's said once and said right. And when the page opens
  * by reading the player's own line back to them, start after that.
  */
 export function mend(page: string, lines: Line[], typed: string, partial = false): string {
+  page = finish(page, lines, partial)
   for (const l of [...lines].reverse()) {
+    // A marker that lost its brackets on the way.
+    const name = l.who + " " + l.n
+    for (let at = page.indexOf(name); at >= 0; at = page.indexOf(name, at + name.length + 1))
+      if (page[at - 1] !== "{" && !letters(page[at - 1] ?? " ") && !letters(page[at + name.length] ?? " ")) page = page.slice(0, at) + tag(l) + page.slice(at + name.length)
     const line = level(l.text)
     if (line.length < 12) continue
     for (let at = level(page).indexOf(line); at >= 0; at = level(page).indexOf(line)) page = page.slice(0, at) + tag(l) + page.slice(at + line.length)
@@ -212,13 +231,15 @@ export function weave(page: string, lines: Line[], partial = false): { text: str
   }
   while (i < page.length) {
     if (page[i] !== "{") {
-      out += page[i++]
+      // A closing bracket that never opened is the model's slip and nobody's punctuation.
+      if (page[i] !== "}") out += page[i]
+      i++
       continue
     }
     const b = page.indexOf("}", i)
     if (b < 0) {
       if (partial) break
-      out += page[i++]
+      i++
       continue
     }
     const said = meant(page.slice(i + 1, b), lines).filter((l) => !used.has(l))
@@ -273,4 +294,54 @@ export function same(text: string, words: string): boolean {
   const have = new Set(plain(text))
   const want = plain(words)
   return want.length > 0 && want.filter((x) => have.has(x)).length / want.length >= 0.7
+}
+
+/**
+ * Things language models write whoever's talking and whatever's going on. Asking a model not to say
+ * them puts them in its head, so nothing in the prompts mentions them and they're taken out here.
+ */
+const worn = [
+  "goes quiet", "gets quiet", "get quiet", "gets very quiet", "go quiet", "going quiet", "went quiet", "gone quiet", "goes very quiet", "goes still", "goes very still", "went still", "gone still",
+  "not nothing", "isn't nothing", "load-bearing", "load bearing", "doing a lot of work", "doing a lot of heavy lifting", "doing the heavy lifting",
+  "lets that sit", "lets that land", "let that sit", "let that land", "lets the silence", "lets it hang", "hangs in the air", "hangs between you",
+  "something shifts", "something in her shifts", "something in his shifts", "something in their", "something like recognition", "something unreadable",
+  "breath she didn't know", "breath he didn't know", "breath they didn't know", "breath you didn't know", "breath she hadn't", "breath he hadn't",
+  "jaw works", "jaw tightens", "not unkindly", "not unkind", "doesn't reach her eyes", "doesn't reach his eyes", "isn't a question", "not a question", "that's a new one on me",
+]
+const built = ["wall", "beam", "post", "pillar", "column", "joist", "timber", "girder"]
+
+function stale(sentence: string): boolean {
+  const s = level(sentence)
+  return worn.some((x) => s.includes(x) && !(x.startsWith("load") && built.some((b) => s.includes(b))))
+}
+
+/** The same words without the sentences that lean on one of those. If that's all there was, it stays. */
+export function fresh(text: string): string {
+  let out = ""
+  let from = 0
+  let depth = 0
+  const take = (to: number) => {
+    const bit = text.slice(from, to)
+    from = to
+    // Never lose a marker or half a quotation along with it.
+    const whole = !bit.includes("{") && !bit.includes("}") && !bit.includes('"') && !bit.includes("“") && !bit.includes("”")
+    if (!whole || !stale(bit)) return void (out += bit)
+    // Keep the paragraph break it stood in front of.
+    if (bit.endsWith("\n")) out = out.trimEnd() + bit.slice(bit.trimEnd().length)
+  }
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "{") depth++
+    if (text[i] === "}") depth = Math.max(0, depth - 1)
+    if (depth && text[i] !== "\n") continue
+    if (text[i] === "\n") {
+      depth = 0
+      while (text[i + 1] === "\n") i++
+      take(i + 1)
+    } else if (".!?…".includes(text[i]) && text[i + 1] === " ") {
+      while (text[i + 1] === " ") i++
+      take(i + 1)
+    }
+  }
+  take(text.length)
+  return out.trim() ? out.trim() : text
 }

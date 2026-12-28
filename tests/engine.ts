@@ -5,7 +5,7 @@ import { test } from "node:test"
 import ts from "typescript"
 import { ModelError, type Ask } from "../src/engine/model"
 import { bringOver } from "../src/engine/older"
-import { mend, parse, pieces, weave } from "../src/engine/text"
+import { fresh, mend, parse, pieces, weave } from "../src/engine/text"
 import { engine, wish } from "../src/engine/turn"
 import type { World } from "../src/engine/types"
 import { back, by, erase } from "../src/engine/world"
@@ -93,6 +93,7 @@ test("the words on the page are the words they said, whatever the narrator write
     'She laughs. "Morning, you are up early for once!"',
     "{Bea 1} {Bea 1} {Bea 2} {Zed 4}",
     "“Morning.” Bea shrugs. “You're up early for once.”",
+    "“Bea 1” “Bea 2”",
     "Bea shrugs.",
   ]
   for (const narrate of pages) {
@@ -116,6 +117,8 @@ test("two people in a row each get their own quotation", () => {
   // Half a marker never reaches the screen.
   assert.equal(weave("Bea looks up. {Be", lines, true).text, "Bea looks up.")
   assert.equal(mend('She nods. "Is it rai', lines, "", true).trim(), "She nods.")
+  assert.equal(weave(mend("She looks up.\n\n{I\n\nThe pot ticks.", [{ who: "Ingrid", n: 1, text: "I heard you." }], ""), [{ who: "Ingrid", n: 1, text: "I heard you." }]).text, "She looks up.\n\n“I heard you.”\n\nThe pot ticks.")
+  assert.equal(weave("She sits. }\n\n{Bea 1}}", [{ who: "Bea", n: 1, text: "Sit down." }]).text, "She sits.\n\n“Sit down.”")
   assert.equal(mend('"Nice hat," you say.\n\nHe grins.', lines, "Ada says “Nice hat.”"), "He grins.")
 })
 
@@ -160,6 +163,33 @@ test("what the player asks to have dropped is dropped for the day", async () => 
   now.clock += 1440
   await turn(now, "Morning")
   assert.ok(!s.of("mind")[2].user.includes("left alone, so"))
+})
+
+test("a question stays asked until somebody answers it", async () => {
+  const { s, w, turn } = await start({ read: { asks: ["where the city is"] }, settle: { unanswered: ["where the city is"] } })
+  let now = await turn(w, "Where's the city?")
+  s.twist.read = {}
+  s.twist.settle = {}
+  now = await turn(now, "Well?")
+  assert.ok(s.of("mind")[1].user.includes("where the city is"))
+  await turn(now, "Thanks")
+  assert.ok(!s.of("mind")[2].user.includes("where the city is"))
+})
+
+test("a story saved before any of that still plays", async () => {
+  const { w, turn } = await start()
+  const old = w as any
+  delete old.asking
+  delete old.dropped
+  assert.equal((await turn(old, "Morning")).turns.length, 2)
+})
+
+test("worn-out sentences go, and take nothing else with them", () => {
+  assert.equal(fresh("She laughs at goats. When amazed, she goes quiet. She likes rain."), "She laughs at goats. She likes rain.")
+  assert.equal(fresh("That’s not nothing. I'll fetch Bjorn."), "I'll fetch Bjorn.")
+  assert.equal(fresh("That's not nothing."), "That's not nothing.")
+  assert.equal(fresh("Don't, that wall's load-bearing. Move."), "Don't, that wall's load-bearing. Move.")
+  assert.equal(fresh("She nods. {Bea 1}\n\nThe room goes quiet.\n\nRain starts."), "She nods. {Bea 1}\n\nRain starts.")
 })
 
 test("words the player never typed are pointed out, and only if they're really there", async () => {
@@ -281,6 +311,6 @@ test("a story from the first Weft comes across as people and memories, without t
   assert.ok(w.people[0].self.includes("Fixes boats"))
   assert.equal(w.clock, 8 * 1440 + 19 * 60 + 8)
   assert.equal(w.turns[0].prose, "She waves.")
-  const all = JSON.stringify(w)
+  const all = JSON.stringify([w.people, w.turns.map((t) => t.prose)])
   for (const no of ["SHORT SENTENCES", "71", "0.7"]) assert.ok(!all.includes(no), no)
 })

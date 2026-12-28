@@ -1,4 +1,4 @@
-import { names, str } from "./text"
+import { fresh, names, str } from "./text"
 import type { Person, Turn, World } from "./types"
 
 export const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
@@ -42,8 +42,8 @@ export function person(w: World, raw: any, where: string): Person {
     age: Number.isFinite(raw.age) ? Math.max(0, Math.min(5000, Math.round(raw.age))) : 30,
     pronouns: str(raw.pronouns, 30) || "they/them",
     looks: str(raw.looks, 900),
-    self: str(raw.self, 4000),
-    voice: str(raw.voice, 1200),
+    self: fresh(str(raw.self, 4000)),
+    voice: fresh(str(raw.voice, 1200)),
     now: str(raw.now, 2400),
     diary: [],
     where: str(raw.where, 120) || where,
@@ -78,6 +78,7 @@ export function blank(): World {
     chapters: [],
     coming: [],
     dropped: [],
+    asking: [],
     turns: [],
     spent: 0,
     weathered: 0,
