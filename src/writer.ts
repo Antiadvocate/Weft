@@ -1,10 +1,25 @@
 import { arrivalSeed } from "./arrival"
+import { candidates, live } from "./lives"
 import { play } from "./engine"
-import { clean, copy, day, facts, here, label, time, view, validateSeed, type World } from "./world"
+import {
+  activity,
+  traces,
+  clean,
+  copy,
+  day,
+  facts,
+  here,
+  label,
+  time,
+  view,
+  validateSeed,
+  type World,
+} from "./world"
 export interface Config {
   key: string
   model: string
   online: boolean
+  offscreen?: number
 }
 export const defaults: Config = { key: "", model: "", online: false }
 async function request(config: Config, system: string, context: unknown, signal: AbortSignal, budget: number) {
@@ -43,7 +58,7 @@ async function request(config: Config, system: string, context: unknown, signal:
   }
 }
 const forge = `Build a setting that exists before a visitor arrives. Describe the physical surroundings and the ordinary work residents are doing for themselves. Leave the visitor out of the cast, local history and everyone’s goals. Keep the player's brief authoritative. The player decides who they are, how they got here and whether to get involved.
-Return JSON with name, commonKnowledge (only the era and ordinary local knowledge, excluding secrets and visitor details), landscape (terrain visible from a height), places (five objects with name and scene, a physical description in third person) and people (six to ten objects with name, role, pronouns (he/him, she/her or they/them consistent with identity and group size), location and destination as zero-based place indices, goal, work as a present-tense verb phrase without a subject or final period, and line as a casual greeting to a stranger). Place 0 is the starting location. No opening story or assigned task.`
+Return JSON with name, commonKnowledge (only the era and ordinary local knowledge, excluding secrets and visitor details), landscape (terrain visible from a height), places (five objects with name, scene (a physical description in third person) and exits (neighboring zero-based place indices forming a connected map)) and people (six to ten objects with name, role, pronouns (he/him, she/her or they/them consistent with identity and group size), location and destination as zero-based place indices, goal, work as a present-tense verb phrase without a subject or final period, and line as a casual greeting to a stranger). Place 0 is the starting location. No opening story or assigned task.`
 export async function generate(config: Config, brief: string, signal: AbortSignal) {
   const { result } = await request(config, forge, { brief }, signal, 5800)
   return arrivalSeed(validateSeed({ ...result, premise: brief, opening: "", event: undefined }), brief)
@@ -66,6 +81,8 @@ function situation(w: World) {
     moons: w.moons,
     stopped: w.stopped,
     viewpoint: view(w),
+    visibleHere: w.journey ? undefined : traces(w, w.place),
+    ongoing: here(w).flatMap((p) => (activity(w, p) ? [{ id: p.id, activity: activity(w, p) }] : [])),
     journey: w.journey,
     terrain: w.landscape,
     places: w.places.map((p) => p.name),
@@ -99,7 +116,11 @@ export function context(w: World) {
     setting: w.commonKnowledge,
     localNews: p.localNews,
     knownAboutVisitor: w.known || "No prior acquaintance",
-    place: w.places[p.location],
+    place: {
+      name: w.places[p.location].name,
+      scene: w.places[p.location].scene,
+      visible: traces(w, p.location),
+    },
     places: w.places.map((x) => x.name),
     speaker: {
       name: p.name,
@@ -107,7 +128,7 @@ export function context(w: World) {
       role: p.role,
       goal: p.goal,
       belief: p.belief,
-      work: p.work,
+      work: activity(w, p) ?? p.work,
       mood: label(p),
       state: p.state,
       trust: p.trust,
@@ -124,26 +145,58 @@ export async function enrich(
 ) {
   let w = copy(base),
     e = w.journal.at(-1)!
-  if (!config.online || !e.pending || !e.command) return w
-  try {
-    const { result, model } = await request(config, reader, situation(w), signal, 3000)
-    if (signal.aborted) throw Error("Stopped.")
-    if (!result || typeof result !== "object" || Array.isArray(result)) throw Error("Missing turn data.")
-    const prior = copy(w)
-    prior.journal.pop()
-    w = play(prior, e.command, result)
+  if (!config.online || !e.command || signal.aborted || e.offscreen) return w
+  const runResidents = () =>
+    live(w, config.offscreen, signal, (system, input, ctrl, budget) =>
+      request(config, system, input, ctrl, budget),
+    )
+  // For a long wait, give due actors the chance to change a scheduled outcome.
+  // Commit one journal entry with the original snapshot even if a request fails.
+  if (e.pending && e.command.mode === "Wait") {
+    delete e.pending
+    if (candidates(w, config.offscreen).length) await runResidents()
+    w.journal.pop()
+    w = play(w, e.command)
     w.revision = base.revision
-    e = w.journal.at(-1)!
-    e.model = model
-  } catch (err) {
-    e.notice = signal.aborted
-      ? "Stopped. Move saved."
-      : (err instanceof Error ? err.message : "Writer unavailable.") + " Move saved."
+    const final = w.journal.at(-1)!
+    final.before = e.before
+    final.offscreen = e.offscreen
+    if (!e.offscreen && !signal.aborted) await runResidents()
     return w
   }
-  const input = context(w)
-  if (!input) return w
-  await checkpoint?.(w)
+  const interpreting = e.pending
+  if (interpreting) {
+    try {
+      const { result, model } = await request(config, reader, situation(w), signal, 3000)
+      if (signal.aborted) throw Error("Stopped.")
+      if (!result || typeof result !== "object" || Array.isArray(result)) throw Error("Missing turn data.")
+      const prior = copy(w)
+      prior.journal.pop()
+      w = play(prior, e.command, result)
+      w.revision = base.revision
+      e = w.journal.at(-1)!
+      e.model = model
+    } catch (err) {
+      e.notice = signal.aborted
+        ? "Stopped. Move saved."
+        : (err instanceof Error ? err.message : "Writer unavailable.") + " Move saved."
+      return w
+    }
+  }
+  const input = interpreting ? context(w) : undefined
+  if (!input && !candidates(w, config.offscreen).length) return w
+  if (interpreting) await checkpoint?.(w)
+  if (signal.aborted) return w
+  await Promise.all([input ? respond(w, config, signal, input) : undefined, runResidents()])
+  return w
+}
+async function respond(
+  w: World,
+  config: Config,
+  signal: AbortSignal,
+  input: NonNullable<ReturnType<typeof context>>,
+) {
+  const e = w.journal.at(-1)!
   try {
     const { result, model } = await request(config, reaction, input, signal, 1800)
     if (signal.aborted) throw Error("Stopped.")
@@ -168,5 +221,4 @@ export async function enrich(
       ? "Writer stopped. Move saved."
       : (err instanceof Error ? err.message : "Reaction unavailable.") + " Move saved."
   }
-  return w
 }

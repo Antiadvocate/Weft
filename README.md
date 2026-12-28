@@ -18,6 +18,22 @@ In **Settings**, enter an OpenRouter key and a model ID that supports JSON. A fr
 
 **Travel**, **Wait**, **Create**, schedules, undo and the two built-in settings work offline. Offline free-form text goes into the journal. Offline **Make happen** also records the declaration as a fact. The game does not infer physical changes or dialogue from offline prose.
 
+## Offscreen lives
+
+Enable the writer and choose **Settings → Offscreen decisions**. The default is up to two extra requests per turn to the same selected model, including on existing online saves. Choose one, two, four, or **Schedules only**. The cap covers the entire turn, even when waiting a day. Input and output charges apply.
+
+Residents decide independently. Each sees their own interests and observations, who is nearby and a limited set of destinations. They can start work, change plans, stay put or schedule a trip. Nearby and regional characters can tell a particular person something or leave evidence you can discover for four in-game hours. Open **Worlds** to check completion counts and a character’s **Private life** to inspect their last choice.
+
+| Distance by map routes | Minimum game time between attempts | Maximum output tokens per request |
+| --- | ---: | ---: |
+| One connection | 5 minutes | 360 |
+| Two connections | 20 minutes | 220 |
+| Farther, disconnected or viewed from the air | 60 minutes | 140 |
+
+Older maps without routes use existing commutes. Distance also limits recent reports, observations, local detail and available destinations. Residents with the longest wait get priority, with closer residents first on ties. People on screen, busy, incapacitated or fleeing are skipped. Stopped time suspends decisions.
+
+**Wait** periods of 15 minutes or more let eligible people choose before time advances, so their plans can affect scheduled events. Otherwise people decide after the move. There is at most one batch per turn. Schedules cover time between decisions, including failed or timed-out requests. The simulation only runs as game time advances. iOS can finish a pending turn in the background when the system allows it.
+
 ## Saves
 
 **Worlds** lists local stories and imports or exports Weft 2 JSON. Exports omit credentials. Load an export to make a separate copy. Browser and iPhone storage are independent.
@@ -37,14 +53,19 @@ flowchart LR
   C -->|Retry| B
   B -->|Valid| D[Apply state, viewpoint and schedules]
   T[Local controls] --> D
+  W[Long wait] --> L[Due residents choose before time advances]
+  L --> D
   D --> E[Save world]
   E -->|Eligible witness| F[Send personal observations and private memory]
   F --> G[Append visible reaction and update private plans]
-  E -->|No witness| H[Done]
+  E -->|Remaining budget| O[Independent offscreen requests in parallel]
+  O --> P[Save activities, plans and local consequences]
+  P --> H[Done]
+  E -->|No requests due| H
   G --> H
 ```
 
-The world clock and direct controls live in `src/engine.ts`. The model interprets language. `src/resolution.ts` applies typed changes and checks identities and presence. `src/writer.ts` builds separate requests. The narrator sees the player's move and physical world. The character gets their own observations, earlier experiences and local reports. Their private goals and impressions stay out of the narrator request. The player can inspect those in **Private life**. The native app runs the same logic in JavaScriptCore.
+Distance, budgets and private decisions live in `src/lives.ts`. The world clock and direct controls live in `src/engine.ts`. The model interprets language. `src/resolution.ts` applies typed changes and checks identities and presence. `src/writer.ts` builds separate requests. The narrator sees the player's move and physical world. The character gets their own observations, earlier experiences and local reports. Their private goals and impressions stay out of the narrator request. The player can inspect those in **Private life**. The native app runs the same logic in JavaScriptCore.
 
 ## Related projects
 

@@ -10,7 +10,7 @@ const wait = (w: World, minutes: number) => play(w, { mode: "Wait", minutes, tex
 const say = (w: World, text: string, target?: string) => play(w, { mode: "Speak", text, target })
 const snap = "I snap my fingers and set her ablaze. And go back to my music."
 const group = "I set all of them on fire. Using my god like power."
-const config = { key: "test", online: true, model: "deepseek/fixture" }
+const config = { offscreen: 0, key: "test", online: true, model: "deepseek/fixture" }
 const provider = (result: unknown) => async () =>
   Response.json({ model: "deepseek/reported", choices: [{ message: { content: JSON.stringify(result) } }] })
 
@@ -297,4 +297,233 @@ test("each character keeps a private belief and goal outside the narrator and ot
   assert.match(messages[5], /Hide my keys/)
   assert.match(messages[5], /smith made it/)
   assert.equal(w.people[0].belief, "Maybe a smith made it")
+})
+
+import { candidates, distances, perspective } from "../src/lives"
+import { activity, traces } from "../src/world"
+const online = { ...config, offscreen: 2 }
+const choice = {
+  activity: "lights a candle",
+  minutes: 10,
+  destination: 3,
+  goal: "Find the missing ledger",
+  belief: "The boat turned back",
+  trace: "Wax drips onto the chapel steps.",
+}
+
+test("map routes, frequency, payload size and token limits vary by proximity, including legacy saves", () => {
+  const w = wait(start(), 1)
+  assert.deepEqual(distances(w), [0, 1, 1, 2, 3])
+  assert.deepEqual(
+    candidates(w, 4).map((c) => [c.p.id, c.detail, c.tokens]),
+    [
+      ["p3", "near", 360],
+      ["p4", "regional", 220],
+      ["p5", "distant", 140],
+    ],
+  )
+  assert.equal(candidates(w).length, 2)
+  const p = w.people[3]
+  p.localNews = Array.from({ length: 8 }, (_, turn) => ({ turn, account: "x".repeat(250) }))
+  const sizes = (["near", "regional", "distant"] as const).map(
+    (t) => JSON.stringify(perspective(w, p, t)).length,
+  )
+  assert.ok(sizes[0] > sizes[1] && sizes[1] > sizes[2])
+  for (const a of w.people) a.consideredAt = w.clock
+  assert.equal(candidates(w).length, 0)
+  w.clock += 5
+  assert.deepEqual(
+    candidates(w).map((c) => c.detail),
+    ["near"],
+  )
+  w.clock += 15
+  assert.deepEqual(
+    candidates(w, 4).map((c) => c.detail),
+    ["near", "regional"],
+  )
+  w.clock += 40
+  assert.equal(candidates(w, 4).length, 3)
+  w.journey = { kind: "airborne", scene: "Clouds." }
+  assert.ok(candidates(w, 4).every((c) => c.detail === "distant"))
+  const old = start()
+  for (const pl of old.places) delete pl.exits
+  const restored = wait(imported(old), 1)
+  assert.equal(distances(restored)[1], 1)
+  const custom = market()
+  custom.places[0].exits = [4, 40, -1]
+  assert.deepEqual(validateSeed(custom).places[0].exits, [4])
+})
+test("private decisions produce observable work, lasting evidence and scheduled travel, with full undo", async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const initial = start()
+  initial.player = "SECRET NOTES"
+  initial.premise += " PRIVATE BRIEF"
+  initial.belongings = ["SECRET ITEM"]
+  initial.people[4].goal = "SECRET FRIDA"
+  initial.people[3].goal = "SECRET TOMAS"
+  const saved = wait(initial, 1)
+  const calls: any[] = []
+  globalThis.fetch = async (_, opts) => {
+    const request = JSON.parse(String(opts?.body))
+    calls.push(request)
+    return provider(calls.length === 1 ? choice : { activity: "boils soup", destination: 3, minutes: 8 })()
+  }
+  const w = await enrich(saved, online, signal)
+  assert.deepEqual(
+    calls.map((c) => [c.model, c.max_tokens]),
+    [
+      [config.model, 360],
+      [config.model, 220],
+    ],
+  )
+  assert.match(JSON.stringify(calls[0]), /SECRET TOMAS/)
+  assert.match(JSON.stringify(calls[1]), /SECRET FRIDA/)
+  assert.doesNotMatch(JSON.stringify(calls[0]), /SECRET FRIDA|PRIVATE BRIEF|SECRET NOTES|SECRET ITEM/)
+  assert.doesNotMatch(JSON.stringify(calls[1]), /SECRET TOMAS/)
+  assert.deepEqual(w.journal[1].offscreen, { attempted: 2, applied: 2 })
+  assert.deepEqual(w.journal[1].lines, saved.journal[1].lines)
+  assert.equal(w.people[3].goal, choice.goal)
+  assert.equal(w.people[3].belief, choice.belief)
+  assert.equal(activity(w, w.people[3]), choice.activity)
+  assert.equal(w.people[3].decision?.model, "deepseek/reported")
+  assert.deepEqual(moment(undo(w)), moment(initial))
+  const back = play(imported(w), { mode: "Travel", place: 1, text: "Chapel" })
+  const lines = back.journal.at(-1)!.lines.join(" ")
+  assert.match(lines, /Tomas lights a candle/)
+  assert.match(lines, /Wax drips/)
+  assert.doesNotMatch(lines, /ledger|turned back/)
+  const later = wait(back, 5)
+  assert.equal(later.people[3].location, 3)
+  assert.equal(activity(later, later.people[3]), undefined)
+  assert.deepEqual(traces(wait(later, 240), 1), [])
+  assert.deepEqual(traces(freshArrival(w, 1, "", "", "A town"), 1), [])
+  await enrich(w, online, signal)
+  assert.equal(calls.length, 2)
+})
+test("offscreen messages reach only the chosen local listener, with separate simultaneous perspectives", async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const w = wait(start(), 1)
+  w.people[4].location = 1
+  w.people[5].location = 1
+  const requests: any[] = []
+  globalThis.fetch = async (_, opts) => {
+    const input = JSON.parse(JSON.parse(String(opts?.body)).messages[1].content)
+    requests.push(input)
+    if (requests.length === 1) {
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      return provider({ ...choice, tell: "p4", words: "Meet at the gate." })()
+    }
+    return provider({
+      activity: "sets out bread",
+      minutes: 3,
+      destination: 1,
+      tell: "p1",
+      words: "Unreachable!",
+    })()
+  }
+  const done = await enrich(w, online, signal)
+  assert.doesNotMatch(JSON.stringify(requests[1]), /Meet at the gate|lights a candle/)
+  assert.ok(
+    done.people[4].localNews?.some((n) => n.source === "Father Tomas" && n.account === "Meet at the gate."),
+  )
+  assert.match(JSON.stringify(perspective(done, done.people[4], "near")), /Meet at the gate/)
+  assert.doesNotMatch(JSON.stringify(done.people[5]), /Meet at the gate|missing ledger/)
+  assert.match(JSON.stringify(done.people[5]), /lights a candle/)
+  assert.doesNotMatch(JSON.stringify(done), /Unreachable!/)
+  assert.equal(wait(done, 3).people[4].trips, w.people[4].trips)
+})
+test("budgets apply to long waits, malformed decisions fail independently and forced states take priority", async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const w = wait(start(), 1)
+  let count = 0
+  globalThis.fetch = async () => {
+    count++
+    if (count === 1) throw Error("offline")
+    if (count === 2) return provider({ ...choice, destination: 900 })()
+    return provider({ ...choice, destination: 0, state: "dead", clock: 0 })()
+  }
+  for (const cfg of [{ ...online, online: false }, config]) await enrich(w, cfg, signal)
+  const stopped = copy(w)
+  stopped.stopped = true
+  await enrich(stopped, online, signal)
+  const disabled = copy(w)
+  disabled.people[3].state = "dead"
+  disabled.people[4].state = "frozen"
+  disabled.people[5].fear = 90
+  await enrich(disabled, online, signal)
+  assert.equal(count, 0)
+  const next = await enrich(w, { ...online, offscreen: 4 }, signal)
+  assert.deepEqual(next.journal[1].offscreen, { attempted: 3, applied: 1 })
+  assert.equal(next.people[3].next, w.people[3].next)
+  assert.equal(next.people[4].destination, w.people[4].destination)
+  assert.equal(next.people[5].state, "well")
+  assert.equal(next.people[5].decision?.detail, "distant")
+  assert.equal(next.clock, w.clock)
+  assert.deepEqual(traces(next, 4), [])
+  assert.equal(candidates(wait(next, 1)).length, 0)
+  await enrich(wait(next, 1440), { ...online, offscreen: 1 }, signal)
+  assert.equal(count, 4)
+})
+test("the player turn is saved before concurrent actor work, interrupted background work cannot reverse it", async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const controller = new AbortController()
+  let calls = 0,
+    committed = false
+  globalThis.fetch = async () => {
+    calls++
+    if (calls === 1) return provider(report)()
+    assert.ok(committed)
+    if (calls === 2) return provider({ words: "Keep away." })()
+    controller.abort()
+    return provider(choice)()
+  }
+  const w = await enrich(pending(start(), hand), online, controller.signal, async (saved) => {
+    assert.deepEqual(saved.belongings, ["HK 415"])
+    committed = true
+  })
+  assert.ok(committed)
+  assert.deepEqual(w.belongings, ["HK 415"])
+  assert.ok(!w.people.some((p) => p.decision))
+  assert.equal(w.journal.length, 2)
+})
+test("a private choice before a long wait can change the offscreen ferry, with one undo and one request", async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const w = start()
+  w.place = 1
+  // The others already have plans. Ivar is the only resident due for a decision.
+  for (const p of w.people) if (p.id !== "p1") p.consideredAt = w.clock
+  let calls = 0
+  globalThis.fetch = async (_, opts) => {
+    calls++
+    const msg = JSON.parse(JSON.parse(String(opts?.body)).messages[1].content)
+    assert.equal(msg.self.name, "Ivar")
+    assert.equal(msg.commitment.place, "North Quay")
+    assert.equal(msg.commitment.time, "17:55")
+    return provider({ activity: "repairs a rope", minutes: 30, destination: 2 })()
+  }
+  const stage = play(w, { mode: "Wait", text: "15 minutes", minutes: 15 }, "pending")
+  assert.equal(stage.clock, w.clock)
+  const final = await enrich(imported(stage), online, signal)
+  assert.equal(calls, 1)
+  assert.equal(final.clock, w.clock + 15)
+  assert.equal(final.journal.length, 2)
+  assert.match(final.places[2].scene, /tied/)
+  assert.match(wait(w, 15).places[2].scene, /empty/)
+  assert.deepEqual(moment(undo(final)), moment(w))
+  assert.deepEqual(final.journal[1].offscreen, { attempted: 1, applied: 1 })
 })

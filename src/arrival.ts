@@ -26,7 +26,10 @@ export function arrivalSeed(source: Seed, brief: string): Seed {
 // Reuse a world without reusing a single conversation or overwriting the original.
 export function freshArrival(source: World, place: number, player: string, known: string, brief: string) {
   const base = source.journal[1]?.before ?? source
-  const places = source.places.map((p, i) => copy(base.places[i] ?? p))
+  const places = source.places.map((p, i) => {
+    const { name, scene, exits } = base.places[i] ?? p
+    return { name, scene, exits }
+  })
   if (!places[place]) throw Error("Choose a starting place.")
   const cast = source.people.map((current, i) => {
     const original = base.people[i] ?? current
