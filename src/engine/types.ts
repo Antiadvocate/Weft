@@ -1,0 +1,145 @@
+// What Weft keeps. Everything that means something is a sentence somebody wrote.
+// The only numbers are clocks and counters, because those are the only things code can judge.
+
+export interface Page {
+  at: number
+  text: string
+}
+
+export interface Person {
+  id: string
+  name: string
+  age: number
+  pronouns: string
+  /** What anyone in the room can see. The narrator gets this and nothing else about them. */
+  looks: string
+  /** Who they are. The player and the forge write this. The engine never does. */
+  self: string
+  /** How they talk, described, never quoted. A sample line is a thing to copy. */
+  voice: string
+  /** How things are with them at the moment, in their own words, rewritten by them. */
+  now: string
+  /** What they have lived through since the story began. Only ever added to. */
+  diary: Page[]
+  /** Where they are when they aren't in the scene. */
+  where: string
+  /** Lasting things that happened to their body or their belongings. */
+  marks: string[]
+  status: "alive" | "dead" | "away"
+  /** Turns before this one are already in the diary. */
+  written: number
+  /** Clock and turn when they last had some time of their own offstage. */
+  lived: number
+  livedTurn: number
+}
+
+export interface Wish {
+  id: string
+  text: string
+  /** next: it happens now. slowly: it works its way in. always: it stays true. */
+  kind: "next" | "slowly" | "always"
+  /** Whose business it is. Empty means the world's. */
+  who?: string
+  done?: number
+}
+
+export interface Act {
+  who: string
+  does: string
+  says: string
+  /** Private. Never sent to the narrator or to anybody else. */
+  thinks: string
+  leaves?: boolean
+}
+
+export interface Coming {
+  /** On the clock, or after this many turns, whichever is first. Talk hardly moves a clock. */
+  due: number
+  dueTurn: number
+  who: string
+  what: string
+  inPerson: boolean
+}
+
+export interface Turn {
+  typed: string
+  /** The part of what was typed that somebody in the room could see or hear. */
+  outward: string
+  /** The part they couldn't. */
+  thought: string
+  /** Things the player simply made true. */
+  declares: string[]
+  prose: string
+  /** What happened, as anyone standing there would tell it. This is what people remember. */
+  seen: string
+  witnesses: string[]
+  acts: Act[]
+  clock: number
+  place: string
+  changes: string[]
+  /** Something in the prose that can't be right. Shown to the player, who decides. */
+  wrong?: string
+  settled: boolean
+  jump?: number
+  /** Who the player's own move killed. */
+  fell?: string[]
+  asked?: string
+  wish?: string
+  model?: string
+  cost?: number
+  before?: string
+}
+
+export interface Place {
+  name: string
+  look: string
+}
+
+export interface World {
+  v: 3
+  id: string
+  revision: number
+  updated: number
+  name: string
+  /** What's going on. The narrator reads it. The people in it never do. */
+  premise: string
+  /** What anybody who lives there would know. This is all the people get of the above. */
+  common: string
+  /** Things that are so. The player's word, above everything else. */
+  truths: { text: string; open: boolean }[]
+  wishes: Wish[]
+  you: { name: string; looks: string; known: string; secret: string }
+  style: string
+  pace: "quiet" | "ordinary" | "eventful"
+  clock: number
+  place: string
+  places: Place[]
+  /** Who is in the scene. Kept as a list on purpose: never worked out from place names. */
+  here: string[]
+  people: Person[]
+  /** The story so far, a paragraph per scene, as the player lived it. */
+  chapters: { upto: number; text: string }[]
+  coming: Coming[]
+  turns: Turn[]
+  spent: number
+  weathered: number
+  serial: number
+}
+
+export interface Config {
+  key: string
+  /** Is the people. This is where a good model earns its money. */
+  people: string
+  /** Writes the page. */
+  page: string
+  /** Reads what was typed, says what's now true, writes the diaries. Called most, matters least. */
+  record: string
+}
+
+export interface Hooks {
+  signal: AbortSignal
+  phase?: (p: string) => void
+  delta?: (text: string) => void
+  /** Called whenever the world is safe to save. */
+  commit?: (w: World) => Promise<void>
+}

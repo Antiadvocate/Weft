@@ -1,4 +1,5 @@
-import { enrich } from "../src/writer"
+import { engine } from "../src/engine/turn"
+import { copy } from "../src/engine/world"
 
 class Controller {
   listeners = new Set()
@@ -105,22 +106,32 @@ Object.assign(globalThis, {
       weftRequest(id, url, headers, body)
     })
   },
-  async startTurn({ id, config, revision }) {
-    // The move is already on disk. Checkpoint its effects before requesting dialogue.
-    const load = () => JSON.parse(weftDisk("get", id, ""))
+  async startTurn({ id, config, revision, job }) {
+    const read = () => JSON.parse(weftDisk("get", id, "") || "null")
+    // The native host words its progress bar from these names.
+    const names = { reading: "reading", time: "undertow", people: "pressure", writing: "narrator", settling: "simulator", remembering: "reflection" }
     try {
-      const before = load()
-      if (before.revision !== revision) throw Error("The story changed.")
-      let expected = revision
-      const commit = (next) => {
-        if (load().revision !== expected) throw Error("The story changed.")
-        next.revision = expected + 1
-        const result = weftDisk("put", id, JSON.stringify(next))
-        if (result.startsWith("!")) throw Error(result.slice(1))
-        expected++
-      }
-      const next = await enrich(before, config, controller.signal, commit)
-      commit(next)
+      const world = read()
+      let at = world?.revision ?? -1
+      if (at !== revision) throw Error("The story changed.")
+      await engine().perform(job, world ?? undefined, config, {
+        signal: controller.signal,
+        phase(p) {
+          if (names[p]) weftEmit("phase", names[p])
+          weftEmit("step", p)
+        },
+        // Not a string on purpose: the host joins strings together while the app is in the background,
+        // and each of these is the whole page so far.
+        delta: (text) => weftEmit("page", { text }),
+        async commit(next) {
+          if ((read()?.revision ?? -1) !== at) throw Error("The story changed.")
+          next.revision = at + 1
+          const failed = weftDisk("put", id, JSON.stringify(copy(next)))
+          if (failed) throw Error(failed.startsWith("!") ? failed.slice(1) : failed)
+          at++
+          weftEmit("saved", String(at))
+        },
+      })
       weftFinish({ kind: "completed" })
     } catch (error) {
       weftFinish({ kind: "error", message: error.message })

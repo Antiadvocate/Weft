@@ -1,0 +1,144 @@
+import { parse } from "./text"
+import type { Config } from "./types"
+
+export interface Ask {
+  model: string
+  system: string
+  user: string
+  max: number
+  heat?: number
+  /** A JSON schema. The answer is parsed when this is set. */
+  shape?: Record<string, unknown>
+  signal: AbortSignal
+  delta?: (text: string) => void
+  wait?: number
+  /** Let the model think before it answers, if it can. */
+  think?: boolean
+}
+export interface Answer {
+  text: string
+  data: any
+  cost: number
+  model: string
+}
+
+export class ModelError extends Error {}
+
+const url = "https://openrouter.ai/api/v1/chat/completions"
+
+/** Every field required and nothing extra, which is what strict providers insist on. */
+export function shape(props: Record<string, unknown>): Record<string, unknown> {
+  return { type: "object", properties: props, required: Object.keys(props), additionalProperties: false }
+}
+
+export type Caller = (config: Config, ask: Ask) => Promise<Answer>
+
+async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
+  const quit = new AbortController()
+  const stop = () => quit.abort()
+  ask.signal.addEventListener("abort", stop, { once: true })
+  if (ask.signal.aborted) quit.abort()
+  // The clock restarts whenever something arrives, so a long page is never cut off for being long.
+  let late = false
+  const expire = () => {
+    late = true
+    quit.abort()
+  }
+  let timer = setTimeout(expire, ask.wait ?? 60000)
+  try {
+    const body: Record<string, unknown> = {
+      model: ask.model,
+      messages: [
+        { role: "system", content: ask.system },
+        { role: "user", content: ask.user },
+      ],
+      max_tokens: ask.think && !plain ? ask.max + 3000 : ask.max,
+      stream: true,
+      usage: { include: true },
+    }
+    if (ask.heat !== undefined) body.temperature = ask.heat
+    if (!plain) {
+      body.reasoning = ask.think ? { effort: "low" } : { enabled: false }
+      if (ask.shape)
+        body.response_format = {
+          type: "json_schema",
+          json_schema: { name: "answer", strict: true, schema: ask.shape },
+        }
+    }
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + config.key, "X-Title": "Weft" },
+      body: JSON.stringify(body),
+      signal: quit.signal,
+    })
+    if (!res.ok) {
+      const said = await res.text().catch(() => "")
+      if (res.status === 401) throw new ModelError("OpenRouter didn't accept the key. Check it in Settings.")
+      if (res.status === 402) throw new ModelError("OpenRouter says there isn't enough credit for this.")
+      if (res.status === 400 || res.status === 404) throw Object.assign(new ModelError(said.slice(0, 300)), { shape: true })
+      throw Object.assign(new ModelError(res.status === 429 ? "The model is busy. Try again in a moment, or pick another in Settings." : "OpenRouter answered " + res.status + "."), { again: true, busy: true })
+    }
+    const reader = res.body!.getReader()
+    const decoder = new TextDecoder()
+    let left = "",
+      text = "",
+      cost = 0,
+      model = ask.model,
+      ended = ""
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      clearTimeout(timer)
+      timer = setTimeout(expire, 45000)
+      left += decoder.decode(value, { stream: true })
+      const lines = left.split("\n")
+      left = lines.pop() ?? ""
+      for (const line of lines) {
+        const at = line.trim()
+        if (!at.startsWith("data:")) continue
+        const raw = at.slice(5).trim()
+        if (!raw || raw === "[DONE]") continue
+        let chunk: any
+        try {
+          chunk = JSON.parse(raw)
+        } catch {
+          continue
+        }
+        if (chunk.error) throw Object.assign(new ModelError(String(chunk.error.message ?? "The model stopped.")), { again: true })
+        if (chunk.model) model = chunk.model
+        if (chunk.usage?.cost) cost = chunk.usage.cost
+        const piece = chunk.choices?.[0]?.delta?.content
+        if (chunk.choices?.[0]?.finish_reason) ended = chunk.choices[0].finish_reason
+        if (typeof piece === "string" && piece) {
+          text += piece
+          ask.delta?.(text)
+        }
+      }
+    }
+    if (!text.trim())
+      throw Object.assign(new ModelError(ended === "content_filter" ? "The model declined to write this." : "The model sent back nothing."), { again: true, shape: true })
+    if (ask.shape && ended === "length") throw Object.assign(new ModelError("The model's answer was cut off."), { again: true })
+    return { text: text.trim(), data: ask.shape ? parse(text) : undefined, cost, model }
+  } catch (e) {
+    if (ask.signal.aborted) throw new ModelError("Stopped.")
+    if (late) throw Object.assign(new ModelError("The model took too long to answer."), { again: true })
+    if (e instanceof ModelError) throw e
+    throw Object.assign(new ModelError(e instanceof SyntaxError ? "The model's answer couldn't be read." : "Couldn't reach OpenRouter."), { again: true })
+  } finally {
+    clearTimeout(timer)
+    ask.signal.removeEventListener("abort", stop)
+  }
+}
+
+/** One retry, and only for things a retry can fix. */
+export const call: Caller = async (config, ask) => {
+  if (!config.key) throw new ModelError("Weft needs an OpenRouter key. Add one in Settings.")
+  try {
+    return await once(config, ask, false)
+  } catch (e: any) {
+    if (ask.signal.aborted || !(e.again || e.shape)) throw e
+    ask.delta?.("")
+    if (e.busy) await new Promise((r) => setTimeout(r, 2500))
+    return once(config, ask, !!e.shape)
+  }
+}

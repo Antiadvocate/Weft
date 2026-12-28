@@ -1,0 +1,65 @@
+// A stand-in for the models. Every call Weft makes opens differently, so the opening says which it is.
+export const jobs = {
+  read: "Somebody is playing a story",
+  mind: "You're going to be one person",
+  narrate: "You write the page of a story",
+  settle: "You're given one page",
+  remember: "You're one person, looking back",
+  live: "You're one person getting on",
+  weather: "You look after everything",
+  sketch: "Somebody has just walked in",
+  forge: "Somebody wants a world",
+  chapter: "You're given what happened in a stretch",
+  ask: "You're one person from a story",
+}
+export const jobOf = (system) => Object.keys(jobs).find((k) => system.startsWith(jobs[k])) ?? "?"
+
+const base = {
+  read: { outward: "Ada says “Morning.”", thought: "", to: ["Bea"], declares: [], people: [], minutes: 0, kills: [], raises: [], to_the_game: "" },
+  mind: { notices: "", thinks: "BEA PRIVATE", does: "Bea puts the kettle on.", says: "Morning. You're up early for once.", leaves: false },
+  settle: {
+    seen: "Ada said good morning and Bea said she was up early.",
+    minutes: 2,
+    place: "The Kitchen",
+    place_look: "",
+    here: ["Bea"],
+    newcomers: [],
+    named: [],
+    left: [],
+    dead: [],
+    marked: [],
+    asked_for_happened: false,
+    put_in_mouth: "",
+    up_and_talking: [],
+    lasting: [],
+  },
+  remember: { entry: "Ada was up early.", now: "Fine." },
+  live: { did: "I went to work.", where: "The Yard", now: "Tired.", others: [], to_reader: "", in_person: false, after_minutes: 30 },
+  weather: { happens: "The bins get collected.", after_minutes: 10 },
+  sketch: { name: "x", age: 40, pronouns: "he/him", looks: "Tall.", self: "Drives a van.", voice: "Plain.", now: "Late." },
+  forge: {
+    name: "Mornings",
+    premise: "A house. THE SECRET IS THE LETTER.",
+    common: "It's a small town.",
+    you: { name: "Ada", looks: "Red coat", known: "Lives here", secret: "Won the lottery" },
+    style: "Second person, present tense.",
+    start: "The Kitchen",
+    places: [{ name: "The Kitchen", look: "Small." }, { name: "The Yard", look: "Boats." }],
+    people: [
+      { name: "Bea", age: 41, pronouns: "she/her", looks: "Grey plait", self: "Fixes boats.", voice: "Chatty.", now: "Hungry.", where: "The Kitchen", here: true },
+      { name: "Cal", age: 30, pronouns: "he/him", looks: "Beard", self: "Paints signs.", voice: "Mumbles.", now: "Broke.", where: "The Yard", here: false },
+      { name: "Ada", age: 38, pronouns: "she/her", looks: "", self: "", voice: "", now: "", where: "The Kitchen", here: true },
+    ],
+    hour: 8,
+    opening: "Bea is at the stove.",
+  },
+}
+const text = { narrate: "Bea puts the kettle on. {Bea 1} {Bea 2}", chapter: "Things happened.", ask: "Honestly, I'm hungry." }
+
+/** `twist` changes an answer for one kind of call: an object to merge in, a string, or a function. */
+export function answer(system, user, twist = {}) {
+  const job = jobOf(system)
+  const t = typeof twist[job] === "function" ? twist[job](user) : twist[job]
+  if (job in text) return t ?? text[job]
+  return JSON.stringify({ ...base[job], ...t })
+}

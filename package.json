@@ -1,14 +1,14 @@
 {
   "name": "weft",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "lint:all": "tsc --noEmit -p tsconfig.tests.json",
-    "test": "node --import tsx tests/living.ts"
+    "test": "node --import tsx --test tests/engine.ts"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",

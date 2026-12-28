@@ -1,204 +1,217 @@
-import { copy, type World } from "./world"
-import { enrich, type Config } from "./writer"
+// Where stories live: a database in the browser, or one file each inside the iPhone app.
+// Neither the first Weft's saves nor the second's are ever written to from here.
+
+import { bringOver, isOlder } from "./engine/older"
+import { engine, type Job } from "./engine/turn"
+import type { Config, Hooks, World } from "./engine/types"
+import { blank, copy } from "./engine/world"
+
 type Bridge = { postMessage: (message: Record<string, unknown>) => Promise<any> }
 export const host: Bridge | undefined =
-  typeof window !== "undefined" && location.protocol === "file:"
-    ? (window as any).webkit?.messageHandlers?.weft
-    : undefined
+  typeof window !== "undefined" && location.protocol === "file:" ? (window as any).webkit?.messageHandlers?.weft : undefined
 const native = async (op: string, key = "", data = "") => host!.postMessage({ op, key, data })
-const db = () =>
+
+const open = (name: string, store?: string) =>
   new Promise<IDBDatabase>((resolve, reject) => {
-    const r = indexedDB.open("weft-living", 1)
-    r.onupgradeneeded = () => r.result.createObjectStore("worlds", { keyPath: "id" })
+    const r = indexedDB.open(name, store ? 1 : undefined)
+    r.onupgradeneeded = () => {
+      if (store) r.result.createObjectStore(store, { keyPath: "id" })
+      // Looking for an old library shouldn't leave an empty one behind.
+      else r.transaction!.abort()
+    }
     r.onsuccess = () => resolve(r.result)
     r.onerror = () => reject(r.error)
   })
-async function read<T>(fn: (store: IDBObjectStore) => IDBRequest<T>) {
-  const d = await db()
+const mine = () => open("weft-3", "worlds")
+
+async function ask<T>(d: IDBDatabase, name: string, fn: (s: IDBObjectStore) => IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
-    const req = fn(d.transaction("worlds", "readonly").objectStore("worlds"))
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    const r = fn(d.transaction(name, "readonly").objectStore(name))
+    r.onsuccess = () => resolve(r.result)
+    r.onerror = () => reject(r.error)
     d.close()
   })
 }
+
 export async function load(id: string): Promise<World | undefined> {
-  return host ? JSON.parse((await native("get", id)) || "null") : read((store) => store.get(id))
+  if (host) return JSON.parse((await native("get", id)) || "null") ?? undefined
+  return ask(await mine(), "worlds", (s) => s.get(id))
 }
-export async function library() {
-  const entries: World[] = host
-    ? await Promise.all(
-        JSON.parse(await native("list"))
-          .filter((id: string) => id.startsWith("save_v2_"))
-          .map(load),
-      )
-    : await read((store) => store.getAll())
-  return entries.filter((w) => w?.version === 2).sort((a, b) => b.updated - a.updated)
+export async function library(): Promise<World[]> {
+  const all: World[] = host
+    ? await Promise.all(JSON.parse(await native("list")).filter((id: string) => id.startsWith("save_v3_")).map(load))
+    : await ask(await mine(), "worlds", (s) => s.getAll())
+  return all.filter((w) => w?.v === 3).sort((a, b) => b.updated - a.updated)
 }
+
+const stale = "This story was changed somewhere else, in another tab maybe. Go back to your stories and open it again."
+/** `expected` is the revision this one was made from, so two tabs can't write over each other. */
 export async function save(w: World, expected?: number) {
-  const stale = "Another turn has been saved. Reopen this world from Worlds."
   if (host) {
     if (expected !== undefined && (await load(w.id))?.revision !== expected) throw Error(stale)
     await native("put", w.id, JSON.stringify(w))
     return
   }
-  const d = await db()
+  const d = await mine()
   return new Promise<void>((resolve, reject) => {
-    const tx = d.transaction("worlds", "readwrite"),
-      store = tx.objectStore("worlds")
+    const tx = d.transaction("worlds", "readwrite")
+    const s = tx.objectStore("worlds")
     tx.oncomplete = () => resolve()
     tx.onabort = () => reject(tx.error ?? Error(stale))
-    if (expected === undefined) store.add(w)
+    if (expected === undefined) s.put(w)
     else {
-      const req = store.get(w.id)
-      req.onsuccess = () => {
-        if (req.result?.revision !== expected) tx.abort()
-        else store.put(w)
-      }
+      const r = s.get(w.id)
+      r.onsuccess = () => (r.result?.revision === expected ? s.put(w) : tx.abort())
     }
     d.close()
   })
 }
-export async function reactToTurn(w: World, config: Config, controller: AbortController) {
-  if (host) {
-    const token = crypto.randomUUID()
-    controller.signal.addEventListener("abort", () => void nativeCancel(token), { once: true })
-    const result = await host.postMessage({ op: "run", token, id: w.id, config, revision: w.revision })
-    if (result?.kind !== "completed") throw Error(result?.message || "Writer interrupted.")
-    return (await load(w.id))!
-  }
-  let expected = w.revision
-  const commit = async (next: World) => {
-    next.revision = expected + 1
-    await save(next, expected)
-    expected++
-  }
-  const updated = await enrich(w, config, controller.signal, commit)
-  await commit(updated)
-  return updated
+export async function remove(id: string) {
+  if (host) return void (await native("delete", id))
+  const d = await mine()
+  return new Promise<void>((resolve, reject) => {
+    const tx = d.transaction("worlds", "readwrite")
+    tx.objectStore("worlds").delete(id)
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error)
+    d.close()
+  })
 }
-async function nativeCancel(token: string) {
-  await host?.postMessage({ op: "cancel", token })
+
+/** Save an edit made by hand. */
+export async function change(w: World, edit: (w: World) => void): Promise<World> {
+  const next = copy(w)
+  edit(next)
+  next.revision = w.revision + 1
+  next.updated = Date.now()
+  await save(next, w.revision)
+  return next
 }
+
+// ---------------------------------------------------------------- doing the work
+
+export interface Watch {
+  signal: AbortSignal
+  phase: (p: string) => void
+  delta: (text: string) => void
+  /** Something finished is on disk, and there may be more to come. */
+  saved: (w: World) => void
+}
+const shop = engine()
+
+/** Run one job against a saved story. Everything it finishes is on disk before anybody hears about it. */
+export async function perform(job: Job, w: World | undefined, config: Config, watch: Watch): Promise<World> {
+  const id = job.kind === "forge" ? job.id : w!.id
+  if (host) return away(job, id, w?.revision ?? -1, config, watch)
+  let at = w?.revision
+  const hooks: Hooks = {
+    ...watch,
+    commit: async (next) => {
+      next.revision = (at ?? -1) + 1
+      await save(next, at)
+      at = next.revision
+      watch.saved(copy(next))
+    },
+  }
+  await shop.perform(job, w, config, hooks)
+  return (await load(id))!
+}
+
+/** On the phone the same job runs outside the page, so it carries on when the app is put away. */
+async function away(job: Job, id: string, revision: number, config: Config, watch: Watch) {
+  const token = crypto.randomUUID()
+  ;(window as any).weftEvent = (from: string, name: string, value: any) => {
+    if (from !== token) return
+    if (name === "step") watch.phase(value)
+    if (name === "page") watch.delta(value.text)
+    if (name === "saved") void load(id).then((w) => w && watch.saved(w))
+  }
+  const stop = () => void host!.postMessage({ op: "cancel", token })
+  watch.signal.addEventListener("abort", stop, { once: true })
+  try {
+    const result = await host!.postMessage({ op: "run", token, id, revision, config, job })
+    if (result?.kind !== "completed") throw Error(watch.signal.aborted ? "Stopped." : result?.message || "That was interrupted.")
+    return (await load(id))!
+  } finally {
+    watch.signal.removeEventListener("abort", stop)
+    delete (window as any).weftEvent
+  }
+}
+
+export const question = shop.question
+export const newWorldId = () => blank().id
+
+// ---------------------------------------------------------------- files, and the first Weft
+
 export async function download(w: World) {
-  const filename = w.name.replace(/[^\p{L}\p{N} _-]/gu, "") + ".weft.json"
+  let name = ""
+  for (const c of w.name) name += '\\/:*?"<>|'.includes(c) ? " " : c
+  const filename = name.trim() + ".weft.json"
   const json = JSON.stringify(w)
-  if (host) return host.postMessage({ op: "export", filename, json })
+  if (host) return void (await host.postMessage({ op: "export", filename, json }))
   const a = document.createElement("a")
   a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }))
   a.download = filename
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
-export function imported(raw: any): World {
-  const error = Error("Choose a Weft 2 world export. Earlier saves work in beta 8.")
-  if (raw?.version !== 2 || !Array.isArray(raw.journal) || !raw.journal.length) throw error
-  const w: World = copy(raw)
-  const valid = (s: unknown) => typeof s === "string"
-  function check(v: World | NonNullable<World["journal"][number]["before"]>) {
-    if (
-      !Number.isSafeInteger(v.clock) ||
-      !Array.isArray(v.places) ||
-      !v.places[v.place] ||
-      !Array.isArray(v.people) ||
-      !Array.isArray(v.focus)
-    )
-      throw error
-    if (
-      v.journey &&
-      (!["outside", "aboard", "airborne"].includes(v.journey.kind) ||
-        !valid(v.journey.scene) ||
-        (v.journey.vehicle !== undefined && !valid(v.journey.vehicle)))
-    )
-      throw error
-    if (v.belongings && (!Array.isArray(v.belongings) || !v.belongings.every(valid))) throw error
-    if (v.clock < 0 || v.clock > 1e9 || !Number.isInteger(v.moons) || v.moons < 0 || v.moons > 3) throw error
-    if (
-      v.event &&
-      (!Number.isInteger(v.event.due) ||
-        !v.people[v.event.actor] ||
-        !v.places[v.event.location] ||
-        !valid(v.event.action) ||
-        !valid(v.event.blocked))
-    )
-      throw error
-    for (const pl of v.places)
-      if (
-        !valid(pl.name) ||
-        !valid(pl.scene) ||
-        (pl.exits !== undefined &&
-          (!Array.isArray(pl.exits) ||
-            pl.exits.length > 300 ||
-            pl.exits.some((x) => !Number.isInteger(x) || !v.places[x]))) ||
-        (pl.traces !== undefined &&
-          (!Array.isArray(pl.traces) ||
-            pl.traces.length > 2 ||
-            pl.traces.some((t) => !Number.isInteger(t?.at) || !valid(t.detail))))
-      )
-        throw error
-    for (const [index, p] of v.people.entries())
-      if (
-        p.id !== "p" + index ||
-        !v.places[p.location] ||
-        !v.places[p.destination] ||
-        (p.consideredAt !== undefined && (!Number.isInteger(p.consideredAt) || p.consideredAt > v.clock)) ||
-        (p.decision !== undefined &&
-          (!p.decision ||
-            !Number.isInteger(p.decision.at) ||
-            !Number.isInteger(p.decision.until) ||
-            !Number.isInteger(p.decision.place) ||
-            !v.places[p.decision.place] ||
-            !valid(p.decision.activity) ||
-            !valid(p.decision.model) ||
-            !["near", "regional", "distant"].includes(p.decision.detail))) ||
-        (p.belief !== undefined && !valid(p.belief)) ||
-        (p.localNews !== undefined &&
-          (!Array.isArray(p.localNews) ||
-            p.localNews.some((n) => !valid(n?.account) || !Number.isInteger(n.turn)))) ||
-        !Array.isArray(p.memories) ||
-        !p.memories.every(valid) ||
-        !Number.isSafeInteger(p.next) ||
-        Math.abs(p.next - v.clock) > 100000 ||
-        ![p.name, p.role, p.pronouns, p.goal, p.line, p.work, p.state].every(valid)
-      )
-        throw error
+
+/** A file somebody chose. It's always a new copy, and it's only trusted as far as its shape. */
+export function read(raw: any): World {
+  if (isOlder(raw)) return bringOver(raw)
+  if (raw?.version === 2) throw Error("That's a Weft 2 story. There isn't enough of a person in those to bring across.")
+  if (raw?.v !== 3 || !Array.isArray(raw.people) || !Array.isArray(raw.turns) || !raw.turns.length) throw Error("That isn't a Weft story.")
+  const fresh = blank()
+  const w: World = { ...fresh, ...copy(raw), id: fresh.id, revision: 0, updated: Date.now() }
+  for (const key of ["truths", "wishes", "places", "here", "chapters", "coming"] as const) if (!Array.isArray(w[key])) throw Error("That Weft story is damaged.")
+  for (const p of w.people) if (typeof p?.id !== "string" || typeof p.name !== "string" || !Array.isArray(p.diary) || !Array.isArray(p.marks)) throw Error("That Weft story is damaged.")
+  for (const t of w.turns) {
+    if (typeof t?.prose !== "string" || !Array.isArray(t.acts) || !Array.isArray(t.witnesses) || !Array.isArray(t.changes)) throw Error("That Weft story is damaged.")
+    delete t.before
   }
-  if (
-    !Number.isInteger(w.moons) ||
-    w.moons < 0 ||
-    w.moons > 3 ||
-    w.people.length > 300 ||
-    w.places.length > 300
-  )
-    throw error
-  if (![w.player, w.premise, w.name, w.weather].every(valid)) throw error
-  if ([w.commonKnowledge, w.known, w.landscape].some((x) => x !== undefined && !valid(x))) throw error
-  check(w)
-  for (const e of w.journal) {
-    if (
-      (e.offscreen !== undefined &&
-        (!Number.isInteger(e.offscreen?.attempted) || !Number.isInteger(e.offscreen.applied))) ||
-      (e.needsReply !== undefined && typeof e.needsReply !== "boolean") ||
-      (e.conversation !== undefined && typeof e.conversation !== "boolean") ||
-      (e.pending && (!e.command || !e.before || e !== w.journal.at(-1))) ||
-      (e.perception !== undefined &&
-        (!e.perception || typeof e.perception !== "object" || !Object.values(e.perception).every(valid))) ||
-      !Number.isInteger(e.clock) ||
-      !w.places[e.place] ||
-      !Array.isArray(e.lines) ||
-      !e.lines.every(valid) ||
-      !Array.isArray(e.targets) ||
-      !Array.isArray(e.witnesses) ||
-      (e.automatic && !e.automatic.every(valid)) ||
-      (e.command && (!valid(e.command.text) || !valid(e.command.mode))) ||
-      (e.fact && (!valid(e.fact.text) || !Array.isArray(e.fact.targets) || !Array.isArray(e.fact.witnesses))) ||
-      [e.model, e.notice, e.reply].some((v) => v !== undefined && !valid(v))
-    )
-      throw error
-    if (e.before) check(e.before)
-  }
-  w.id = "save_v2_" + crypto.randomUUID().replaceAll("-", "")
-  w.revision = 0
-  w.updated = Date.now()
   return w
 }
+
+export interface Old {
+  id: string
+  name: string
+  when: number
+  open: () => Promise<any>
+}
+/** Stories from the first Weft that are still on this device. */
+export async function older(): Promise<Old[]> {
+  try {
+    let all: any[]
+    if (host) {
+      const ids: string[] = JSON.parse(await native("list")).filter((id: string) => !id.startsWith("save_v2_") && !id.startsWith("save_v3_"))
+      all = await Promise.all(ids.map(async (id) => JSON.parse((await native("get", id)) || "null")))
+    } else {
+      const d = await open("weft")
+      if (!d.objectStoreNames.contains("saves")) return d.close(), []
+      all = await ask(d, "saves", (s) => s.getAll())
+    }
+    return all
+      .filter(isOlder)
+      .map((x) => ({ id: String(x.id ?? x.save_id ?? x.name), name: String(x.name ?? "An older story"), when: Date.parse(x.updated_at ?? x.last_played ?? "") || 0, open: async () => x }))
+      .sort((a, b) => b.when - a.when)
+  } catch {
+    return []
+  }
+}
+
+// ---------------------------------------------------------------- settings
+
+export const deepseek = "deepseek/deepseek-v4.1-flash-1214"
+const place = "weft-3-settings"
+export function settings(): Config {
+  const base: Config = { key: "", people: deepseek, page: deepseek, record: deepseek }
+  try {
+    const kept = { ...base, ...JSON.parse(localStorage.getItem(place) || "{}") }
+    // Whoever played before has already been asked for this once.
+    if (!kept.key) kept.key = localStorage.getItem("weft-openrouter-key") ?? ""
+    return kept
+  } catch {
+    return base
+  }
+}
+export const keep = (c: Config) => localStorage.setItem(place, JSON.stringify(c))
