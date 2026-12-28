@@ -165,6 +165,16 @@ test("what the player asks to have dropped is dropped for the day", async () => 
   assert.ok(!s.of("mind")[2].user.includes("left alone, so"))
 })
 
+test("doing what can't be done lands on everybody, and goes on landing", async () => {
+  const { s, w, turn } = await start({ read: { impossible: true } })
+  let now = await turn(w, "I lift the church into the sky")
+  assert.ok(s.of("mind").at(-1)!.user.includes("Nobody alive can do"))
+  s.twist.read = {}
+  now = await turn(now, "So?")
+  const later = s.of("mind").at(-1)!.user
+  assert.ok(later.includes("nowhere near over it") && !later.includes("Nobody alive can do"))
+})
+
 test("a question stays asked until somebody answers it", async () => {
   const { s, w, turn } = await start({ read: { asks: ["where the city is"] }, settle: { unanswered: ["where the city is"] } })
   let now = await turn(w, "Where's the city?")
