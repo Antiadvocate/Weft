@@ -8,7 +8,7 @@
 // premise or each other's reasons. The narrator never sees a reason at all.
 
 import { call as realCall, type Ask, type Caller } from "./model"
-import { cut, fresh, invented as said, lift, list, mend, names, pieces, same, str, weave, type Line } from "./text"
+import { aloud, cut, echoes, titled, fresh, invented as said, lift, list, mend, names, pieces, same, str, weave, type Line } from "./text"
 import type { Act, Coming, Config, Hooks, Person, Turn, Wish, World } from "./types"
 import { blank, by, called, copy, isYou, last, mark, newId, person, present, span, trim, when } from "./world"
 import * as words from "./words"
@@ -38,13 +38,18 @@ export function engine(caller: Caller = realCall) {
     const p = w.places.find((x) => x.name === w.place)
     return w.place + (p?.look ? ". " + p.look : "")
   }
+  const real = (p: Person) => p.called || p.name
+  const both = (p: Person) => p.name + (p.called ? ", whose real name is " + p.called : "")
+  const laws = (w: World) => w.truths.map((x) => x.text).join("\n")
+  /** What's going round about the player among people who weren't in on it. */
+  const news = (w: World) => w.turns.slice(-14).map((t) => t.word).filter(Boolean).join("\n")
   const you = (w: World) => w.you.name || "The stranger"
   const wishes = (w: World, who: string | undefined, kind: Wish["kind"]) =>
     w.wishes.filter((x) => (x.who || undefined) === who && x.kind === kind && x.done === undefined)
 
   /** Everything one person has to go on. Nothing gets in here that they weren't there for. */
   function pageOf(w: World, p: Person, tell: Tell) {
-    tell("WHO YOU ARE", p.name + ", " + p.age + ", " + p.pronouns + ". " + p.looks + "\n" + fresh(p.self))
+    tell("WHO YOU ARE", real(p) + ", " + p.age + ", " + p.pronouns + ". " + p.looks + "\n" + fresh(p.self))
     tell("HOW YOU TALK", [w.tongue, fresh(p.voice)].filter(Boolean).join("\n"))
     tell("WHAT HAS HAPPENED TO YOU THAT LASTS", p.marks.join("\n"))
     tell("ALWAYS SO ABOUT YOU, AND NOBODY KNOWS IT UNLESS YOU'VE TOLD THEM", wishes(w, p.id, "always").map((x) => x.text).join("\n"))
@@ -53,6 +58,7 @@ export function engine(caller: Caller = realCall) {
       wishes(w, p.id, "slowly").map((x) => x.text).join("\n"),
     )
     tell("WHAT ANYBODY AROUND HERE KNOWS", [w.common, ...w.truths.filter((t) => t.open).map((t) => t.text)].filter(Boolean).join("\n"))
+    if (p.age >= 18) tell("SOMETHING YOU FEEL AROUND " + you(w).toUpperCase() + " AND COULDN'T SAY WHY", w.you.pull)
     // Oldest first, and only the very oldest go if a life gets longer than a book.
     let room = 60000
     const kept: string[] = []
@@ -92,7 +98,13 @@ export function engine(caller: Caller = realCall) {
     drop: string
     asks: string[]
     impossible: boolean
+    into: string
+    apart: Person[]
+    /** Whether the place they end up in is shut to everybody who isn't in it. */
+    closed: boolean
     kills: Person[]
+    /** The words they used for whoever they killed. */
+    hit: string[]
     raises: Person[]
   }
 
@@ -101,7 +113,7 @@ export function engine(caller: Caller = realCall) {
     const author = lift(typed, "((", "))")
     const inner = lift(author.rest, "*", "*")
     const rest = inner.rest
-    const move: Move = { outward: "", thought: inner.inside.join(" "), to: [], declares: [...author.inside], people: [], minutes: 0, asked: "", drop: "", asks: [], impossible: false, kills: [], raises: [] }
+    const move: Move = { outward: "", thought: inner.inside.join(" "), to: [], declares: [...author.inside], people: [], minutes: 0, asked: "", drop: "", asks: [], impossible: false, into: "", apart: [], closed: false, kills: [], hit: [], raises: [] }
     const here = present(w)
     if (!rest && !author.inside.length) {
       move.outward = you(w) + " doesn't say anything."
@@ -116,7 +128,9 @@ export function engine(caller: Caller = realCall) {
       max: 1200,
       user: letter((tell) => {
         tell("THE STORY'S WORLD", w.common || w.premise)
-        tell("THE PLAYER'S CHARACTER", you(w))
+        tell("THINGS THAT ARE SO", laws(w))
+        tell("THE PLAYER'S CHARACTER", [you(w), w.you.pronouns, w.you.looks].filter(Boolean).join(". "))
+        tell("PLACES", w.places.map((x) => x.name).join("\n"))
         tell("PEOPLE THERE", here.map((p) => p.name + ", " + p.pronouns).join("\n") || "Nobody.")
         tell("OTHER PEOPLE THEY KNOW OF", w.people.filter((p) => !here.includes(p)).map((p) => p.name).join(", "))
         tell("DEAD", w.people.filter((p) => p.status === "dead").map((p) => p.name).join(", "))
@@ -131,7 +145,7 @@ export function engine(caller: Caller = realCall) {
     move.thought = [move.thought, str(data.thought, 2000)].filter(Boolean).join(" ")
     move.to = list(data.to).map((n) => called(w, n)).filter((p): p is Person => !!p && p.status === "alive")
     const those = (x: unknown) => list(x).map((n) => called(w, n)).filter((p): p is Person => !!p)
-    move.kills = those(data.kills).filter((p) => p.status !== "dead")
+    if (data.kills === true) move.kills = await deaths(w, move, typed, config, hooks)
     move.raises = those(data.raises).filter((p) => p.status === "dead")
     if (!author.inside.length) move.declares = list(data.declares)
     for (const x of Array.isArray(data.people) ? data.people.slice(0, 6) : []) {
@@ -152,7 +166,102 @@ export function engine(caller: Caller = realCall) {
     move.drop = str(data.drop, 200)
     move.asks = list(data.asks, 3)
     move.impossible = data.impossible === true
+    if (data.divides === true && rest) await divide(w, move, config, hooks)
     return move
+  }
+
+  /** The few questions a wrong answer would wreck the story over get asked twice, side by side. */
+  const twice = async (w: World, config: Config, hooks: Hooks, a: Omit<Ask, "signal">) => (await Promise.all([ask(w, config, hooks, a), ask(w, config, hooks, a)])).map((x) => x.data)
+
+  /**
+   * Who died. Shown a list of people, the model picks somebody off it, so "the woman" kills whoever's
+   * nearest. It only gets to say how they put it, and who that can be is worked out here.
+   */
+  async function deaths(w: World, move: Move, typed: string, config: Config, hooks: Hooks): Promise<Person[]> {
+    // Their own words, because the tidied-up move sometimes leaves the killing out.
+    const did = [lift(lift(typed, "((", "))").rest, "*", "*").rest, ...move.declares].join("\n")
+    const how = { model: config.record, system: words.killed, shape: words.killedShape, think: true, heat: 0, wait: 15000, max: 1000, user: letter((tell) => tell("WHAT THE READER JUST DID", did)) }
+    type Put = { words: string; how: string }
+    const said = (x: any): Put[] => (Array.isArray(x.killed) ? x.killed : []).map((k: any) => ({ words: str(k?.words, 200), how: str(k?.how, 40) })).filter((k: Put) => k.words && !["i", "me", "myself"].includes(k.words.toLowerCase()) && (k.how === "whoever they're talking to" || !isYou(w, k.words)))
+    let puts = (await twice(w, config, hooks, how)).map(said).filter((x) => x.length)
+    if (!puts.length) puts = (await twice(w, config, hooks, how)).map(said).filter((x) => x.length)
+    if (!puts.length) return []
+
+    const here = present(w)
+    const alive = w.people.filter((p) => p.status === "alive")
+    // Somebody they've been calling by name isn't "the woman" all of a sudden.
+    const spoken = [...w.turns.map((t) => t.typed), typed].join("\n").toLowerCase()
+    const strangers = alive.filter((p) => {
+      const parts = p.name.split(" ")
+      const small = (n: string) => n.toLowerCase() === n
+      // "Woman in a shawl" has a capital and still isn't a name.
+      const proper = parts.length > 1 && parts.slice(1).some(small) ? parts.slice(1).filter((n) => !small(n)) : parts
+      return !proper.some((n) => names(spoken, n.toLowerCase()))
+    })
+    const fits = new Map<Person, boolean>()
+    if (puts.some((x) => x.some((k) => k.how === "a description"))) {
+      const near = [...strangers.filter((p) => here.includes(p)), ...strangers.filter((p) => !here.includes(p)).reverse()].slice(0, 12)
+      const story = w.turns.slice(-3).map((t) => t.outward + "\n" + (t.seen || t.prose)).join("\n\n")
+      await Promise.all(
+        near.map(async (p) => {
+          const both = await twice(w, config, hooks, {
+            ...how,
+            system: words.death,
+            shape: words.deathShape,
+            user: letter((tell) => {
+              tell("THE PERSON", p.name + ". " + p.looks)
+              tell("WHERE THEY ARE", here.includes(p) ? "With the reader." : "Somewhere else. " + p.where)
+              tell("WHAT WAS JUST HAPPENING", story)
+              tell("WHAT THE READER JUST DID", did)
+            }),
+          })
+          fits.set(p, both.every((x) => x.is_them === true))
+        }),
+      )
+    }
+    const meant = (k: Put, p: Person) =>
+      k.how === "by name"
+        ? called(w, k.words) === p || names(k.words.toLowerCase(), p.name.toLowerCase())
+        : k.how === "everybody there"
+          ? here.includes(p)
+          : k.how === "whoever they're talking to"
+            ? here.includes(p) && (move.to.includes(p) || !move.to.length)
+            : fits.get(p) === true
+    const died = alive.filter((p) => puts.every((x) => x.some((k) => meant(k, p))))
+    move.hit = died.length ? died.map((p) => p.name) : puts[0].map((k) => k.words)
+    const told = move.outward.toLowerCase()
+    const missing = puts[0].filter((k) => (k.how === "by name" || k.how === "a description") && !names(told, k.words.toLowerCase())).map((k) => k.words)
+    if (missing.length) move.outward += " " + you(w) + " kills " + missing.join(" and ") + "."
+    return died
+  }
+
+  /** Who's on the player's side of the door. Asked on its own, because asked among other things it comes back wrong. */
+  async function divide(w: World, move: Move, config: Config, hooks: Hooks) {
+    const here = present(w).filter((p) => !move.kills.includes(p))
+    const both = await twice(w, config, hooks, {
+      model: config.record,
+      system: words.divide,
+      shape: words.divideShape,
+      think: true,
+      heat: 0,
+      wait: 15000,
+      max: 1200,
+      user: letter((tell) => {
+        tell("PLACES", w.places.map((x) => x.name).join("\n"))
+        tell("WHERE THE READER WAS", w.place + (w.shut ? ", shut in" : ""))
+        tell("PEOPLE THERE", here.map((p) => p.name).join("\n") || "Nobody.")
+        tell("THESE THINGS ARE SO", laws(w))
+        tell("WHAT WAS JUST HAPPENING", w.turns.slice(-2).map((t) => t.outward + "\n" + (t.seen || t.prose)).join("\n\n"))
+        tell("WHAT THE READER JUST DID", move.outward)
+      }),
+    })
+    const says = (x: unknown, p: Person) => list(x, 30).some((n) => called(w, n) === p)
+    move.into = str(both[0].place, 120)
+    move.closed = both.some((x) => x.closed === true)
+    // Only when it's said both ways, both times. Leaving somebody off a list doesn't put them out in the cold.
+    move.apart = here.filter((p) => both.every((x) => says(x.cut_off, p) && !says(x.with_them, p)))
+    // Everybody gone, with several there and some of them being talked to, is a slip.
+    if (here.length > 1 && move.apart.length === here.length) move.apart = here.filter((p) => !move.to.includes(p))
   }
 
   // ------------------------------------------------------------ one person, deciding
@@ -165,6 +274,9 @@ export function engine(caller: Caller = realCall) {
     job?: Wish
     arriving?: string
     awe?: words.Awe
+    asks: string[]
+    /** What's already been said, by them lately or by somebody just now, and doesn't want saying again. */
+    said: string[]
     many?: boolean
     /** Whether any of this was aimed at them. */
     aside?: boolean
@@ -186,6 +298,8 @@ export function engine(caller: Caller = realCall) {
       max: 1600,
       user: letter((tell) => {
         pageOf(w, p, tell)
+        tell("THESE THINGS ARE SO, AND YOU KNOW IT", laws(w))
+        tell("WHAT PEOPLE ARE SAYING ABOUT " + you(w).toUpperCase(), !near && news(w))
         tell("WHERE YOU ARE", near ? place(w) + "\n" + when(w.clock) : p.where + ", and now you're on your way to " + you(w) + ", who's at " + w.place + "\n" + when(w.clock))
         tell("WHO'S HERE", [you(w) + ". " + [w.you.looks, w.you.known].filter(Boolean).join(" "), ...others.map((q) => q.name + ". " + q.looks + (q.marks.length ? " " + q.marks.join(". ") : ""))].join("\n"))
         tell("THIS SCENE SO FAR, AS YOU'VE SEEN IT", near && lately(w, p, Math.max(p.written - 3, w.turns.length - 14, 0)))
@@ -195,10 +309,13 @@ export function engine(caller: Caller = realCall) {
         tell("AND JUST AFTER THAT", m.before.map((b) => b.name + ": " + [b.does, b.says && "“" + b.says + "”"].filter(Boolean).join(" ")).join("\n"))
         tell("WHAT HAS JUST BECOME TRUE OF YOU", m.become.join("\n"))
         tell("YOU'VE MADE UP YOUR MIND ABOUT THIS AND IT'S NOW, IN WHATEVER WAY YOU'D GO ABOUT IT", m.job?.text)
-        tell("SO", words.moment(p.name, you(w), !!m.aside && !m.job, m.job ? [] : w.dropped.map((x) => x.text), w.asking, m.awe, m.many))
+        tell("SO", words.moment(real(p), you(w), !!m.aside && !m.job, m.job ? [] : w.dropped.map((x) => x.text), m.asks, m.awe, m.many))
       }),
     })
-    return { who: p.id, does: fresh(str(data.does, 1500)), says: fresh(str(data.says, 4000)), thinks: str(data.thinks, 1500), leaves: data.leaves === true }
+    const says = fresh(aloud(str(data.says, 4000)))
+    // Somebody holding on to a point makes it once. If that was all they had, they've said it.
+    const anew = pieces(says).filter((x) => !echoes(x, m.said)).join(" ")
+    return { who: p.id, does: fresh(str(data.does, 1500)), says: anew || (m.aside || m.said.some((x) => echoes(says, [x])) ? "" : says), thinks: str(data.thinks, 1500), leaves: data.leaves === true }
   }
 
   // ------------------------------------------------------------ the page
@@ -210,7 +327,7 @@ export function engine(caller: Caller = realCall) {
     return letter((tell) => {
       tell("THE STORY", w.premise)
       tell("THESE THINGS ARE SO, WHATEVER ELSE ANYTHING SAYS", [...w.truths.map((x) => x.text), ...wishes(w, undefined, "always").map((x) => x.text)].join("\n"))
-      tell("THE READER", [w.you.name ? w.you.name + ", who is “you”" : "Nobody's said their name. Wherever this says the stranger, that's them, and they're “you”.", w.you.looks, w.you.known, w.you.secret && "Only they know this: " + w.you.secret].filter(Boolean).join("\n"))
+      tell("THE READER", [w.you.name ? [w.you.name, w.you.pronouns].filter(Boolean).join(", ") + ", who is “you”" : "Nobody's said their name. Wherever this says the stranger, that's them, and they're “you”.", w.you.looks, w.you.known, w.you.secret && "Only they know this: " + w.you.secret].filter(Boolean).join("\n"))
       tell("HOW IT READS", [w.style, w.tongue && "How people talk here: " + w.tongue].filter(Boolean).join("\n"))
       tell("BEFORE THIS", w.chapters.slice(-14).map((c) => c.text).join("\n\n"))
       tell("PEOPLE THERE", cast.map((p) => p.name + ", " + p.age + ", " + p.pronouns + ". " + p.looks + (p.marks.length ? " " + p.marks.join(". ") : "")).join("\n"))
@@ -218,14 +335,18 @@ export function engine(caller: Caller = realCall) {
       tell("WHERE AND WHEN", place(w) + "\n" + when(w.clock))
       tell(
         "THE LAST PAGES",
-        w.turns.slice(-PAGES).map((x) => (x.typed ? "[The reader typed: " + x.typed + "]\n" : "") + x.prose).join("\n\n"),
+        // Shut in, it reads only what's happened in here. A crowd on the last page is a crowd on the next.
+        (w.shut ? w.turns.slice(-PAGES).filter((x) => x.place === w.place || x === last(w)) : w.turns.slice(-PAGES)).map((x) => (x.typed ? "[The reader typed: " + x.typed + "]\n" : "") + x.prose).join("\n\n"),
       )
       tell("THE READER HAS JUST DONE THIS", move.outward)
       tell("AND THOUGHT THIS, PRIVATELY", move.thought)
-      tell("WHAT THAT WAS", move.impossible && words.marvel)
-      tell("WHAT'S IN THE AIR", !move.impossible && w.turns.slice(-8).some((x) => x.impossible) && words.after)
+      tell("WHAT THAT WAS", move.impossible && !w.shut && words.marvel)
+      tell("WHO'S IN THIS WITH THE READER", w.shut && "They're shut in at " + w.place + ". " + (cast.length ? cast.map((p) => p.name).join(" and ") + (cast.length > 1 ? " are" : " is") + " in there, and nobody else is" : "Nobody else is in there") + ". The page stays inside with them, and what goes on outside isn't on it" + (extras.length ? ", apart from what it says under ALSO, AROUND NOW." : "."))
+      tell("WHAT'S IN THE AIR", !move.impossible && !w.shut && w.turns.slice(-8).some((x) => x.impossible) && words.after)
       tell("AND THIS HAS BECOME TRUE, SO SHOW IT HAPPENING", [...move.declares].join("\n"))
       tell("KILLED BY IT, AND DEAD BY THE END OF THIS PAGE", move.kills.map((p) => p.name + ". " + p.looks).join("\n"))
+      const safe = move.hit.length ? cast.filter((p) => !move.kills.includes(p)).map((p) => p.name) : []
+      tell("ALIVE AND UNTOUCHED", safe.length > 0 && safe.join(" and ") + ". Whoever " + you(w) + " just killed (" + move.hit.join(", ") + "), it's nobody named here.")
       tell("WAS DEAD, AND IS ALIVE AGAIN", move.raises.map((p) => p.name + ". " + p.looks).join("\n"))
       tell(
         "WHAT PEOPLE DO ABOUT IT",
@@ -284,11 +405,14 @@ export function engine(caller: Caller = realCall) {
     }
     if (move.minutes >= 180) t.jump = move.minutes
     if (move.asked) t.asked = move.asked
+    if (move.into) t.into = true
+    if (move.apart.length) t.shut = move.apart.map((p) => p.id)
     for (const { p, what } of move.people) p.now = cut(p.now + "\n" + what, 3000)
 
     // Said once and it holds for the rest of the day, unless the player's the one who goes back to it.
     w.dropped = w.dropped.filter((x) => x.until > w.clock)
-    w.asking = [...new Set([...w.asking, ...move.asks])].slice(-3)
+    // Asked again if nobody answers, and let go of after that.
+    w.asking = [...w.asking.filter((x) => w.turns.length - x.turn < 2 && !move.asks.includes(x.text)), ...move.asks.map((text) => ({ text, turn: w.turns.length }))].slice(-3)
     if (move.drop) w.dropped = [...w.dropped, { text: move.drop, until: w.clock + 720 }].slice(-4)
 
     // Dead is dead from the moment it's done, so nobody's asked what they do about having been killed.
@@ -297,10 +421,32 @@ export function engine(caller: Caller = realCall) {
       p.where = w.place
       w.here = w.here.filter((id) => id !== p.id)
     }
+    if (move.hit.length) t.spared = present(w).filter((p) => !move.kills.includes(p)).map((p) => p.id)
     if (move.kills.length) t.fell = move.kills.map((p) => p.id)
     for (const p of move.raises) {
       p.status = "alive"
       if (p.where === w.place && !w.here.includes(p.id)) w.here.push(p.id)
+    }
+
+    // Whoever's been shut out or left behind is out before anybody decides anything, so they can't walk
+    // in, overhear or answer. They keep what they saw up to then.
+    for (const p of move.apart) {
+      if (p.status !== "alive") continue
+      w.here = w.here.filter((id) => id !== p.id)
+      p.where = "Outside " + (move.into || w.place) + ", cut off from " + you(w)
+      p.diary.push({ at: w.clock, text: "The last I saw or heard of " + you(w) + " before we were cut off: " + move.outward })
+      t.changes.push(p.name + " isn't with you")
+    }
+    if (move.into) {
+      const known = w.places.find((x) => x.name.toLowerCase() === move.into.toLowerCase())
+      if (!known) w.places.push({ name: move.into, look: "" })
+      if (w.place !== (known?.name ?? move.into)) t.changes.push(known?.name ?? move.into)
+      const old = w.place
+      w.place = known?.name ?? move.into
+      // What's locked stays locked till they're out of it.
+      w.shut = move.closed || (w.place === old && w.shut)
+      for (const p of present(w)) p.where = w.place
+      t.place = w.place
     }
 
     // Somebody the player turns to who's known to be in this place is close enough to have been turned to.
@@ -314,8 +460,18 @@ export function engine(caller: Caller = realCall) {
     if (due) w.coming = w.coming.filter((c) => c !== due)
     const extras: string[] = []
     const arriving: { p: Person; why: string }[] = []
-    if (due) {
-      const p = by(w, due.who)
+    const p0 = due && by(w, due.who)
+    // Whatever the player has put in the way is in the way of this too.
+    const met = due && w.truths.some((x) => x.made) && !(p0 && (p0.status !== "alive" || w.here.includes(p0.id))) ? await cross(w, due, p0, config, hooks) : undefined
+    if (met) {
+      // Shut in, there's nothing of it to notice.
+      if (met.noticed && !w.shut) extras.push(met.noticed)
+      if (met.dies && p0) {
+        p0.status = "dead"
+        t.fell = [...(t.fell ?? []), p0.id]
+      }
+    } else if (due) {
+      const p = p0
       if (!p) extras.push(due.what)
       else if (p.status === "alive" && !w.here.includes(p.id)) {
         if (due.inPerson) arriving.push({ p, why: due.what })
@@ -340,19 +496,31 @@ export function engine(caller: Caller = realCall) {
     t.impossible = move.impossible
     const ways = [...words.floored, ...(here.length > 2 ? [words.fled] : [])]
     const amazed = (p: Person): words.Awe | undefined => {
-      const again = w.turns.slice(-8).some((x) => x !== t && x.impossible && x.witnesses.includes(p.id))
-      if (!move.impossible && (!again || t.jump)) return undefined
-      return { now: move.impossible, again, how: ways.splice(Math.floor(Math.random() * ways.length), 1)[0] ?? words.floored[0] }
+      const lately = w.turns.slice(-12)
+      const marvels = lately.filter((x) => x.impossible)
+      const again = marvels.some((x) => x.witnesses.includes(p.id))
+      if (!move.impossible && (!marvels.length || t.jump)) return undefined
+      const deaths = lately.filter((x) => x.fell?.length || x.spared)
+      const killed = deaths.length > 0 || move.hit.length > 0
+      const heard = !again && !(killed && deaths.some((x) => x.witnesses.includes(p.id)))
+      return { now: move.impossible && w.here.includes(p.id), again, heard, killed, how: ways.splice(Math.floor(Math.random() * ways.length), 1)[0] ?? words.floored[0] }
     }
     const moment = (p: Person, before: Moment["before"] = [], why?: string): Moment => ({
       outward: move.outward,
       around: [...move.declares, ...move.kills.map((p) => p.name + " is dead."), ...move.raises.map((p) => p.name + ", who was dead, is alive."), ...extras],
       before,
-      become: move.people.filter((x) => x.p === p).map((x) => x.what),
+      become: [
+        // Otherwise anybody a bit like "the woman" takes it she's the one, and dies of it.
+        ...(move.hit.length && !why ? ["Nothing's happened to you. You're alive, you're not hurt, and you're not who " + you(w) + " just killed. That was " + move.hit.join(", ") + ", and it's over."] : []),
+        ...move.people.filter((x) => x.p === p).map((x) => x.what),
+      ],
       job: p === wanted ? job : undefined,
       arriving: why,
       jump: t.jump,
-      awe: why ? undefined : amazed(p),
+      awe: amazed(p),
+      // One person answers a question. Handed to everybody, everybody answers it.
+      asks: p === order[0] ? w.asking.map((x) => x.text) : [],
+      said: [...w.turns.slice(-8).flatMap((x) => x.acts.filter((a) => a.who === p.id)).flatMap((a) => pieces(a.says)), ...before.flatMap((b) => pieces(b.says))],
       many: here.length > 2,
       aside: !why && p !== order[0] && !move.to.includes(p),
     })
@@ -384,11 +552,11 @@ export function engine(caller: Caller = realCall) {
     for (const a of t.acts) {
       const name = by(w, a.who)!.name
       const mine = lines.filter((l) => l.who === name)
-      if (mine.length && !mine.some((l) => woven.used.has(l)) && move.to.some((p) => p.id === a.who)) t.prose += "\n\n" + name + " says, “" + a.says + "”"
+      if (mine.length && !mine.some((l) => woven.used.has(l)) && move.to.some((p) => p.id === a.who)) t.prose += "\n\n" + titled(name) + " says, “" + a.says + "”"
       else if (move.to.some((p) => p.id === a.who)) {
         // Or it stopped before they had, and what they finished on is usually the bit that wants an answer.
         const rest = mine.slice(mine.findLastIndex((l) => woven.used.has(l)) + 1)
-        if (rest.length && rest.length < mine.length) t.prose += "\n\n“" + rest.map((l) => l.text).join(" ") + "”"
+        if (rest.length && rest.length < mine.length) t.prose += "\n\n" + titled(name) + " says, “" + rest.map((l) => l.text).join(" ") + "”"
       }
     }
     t.model = got.model
@@ -406,9 +574,32 @@ export function engine(caller: Caller = realCall) {
   async function settle(w: World, config: Config, hooks: Hooks) {
     const t = last(w)!
     const was = present(w)
+    const went0 = t.into === true
+    const shut = t.shut ?? []
     const dead = new Set(w.people.filter((p) => p.status === "dead" && !t.fell?.includes(p.id)).map((p) => p.id))
     const arrivals = t.witnesses.map((id) => by(w, id)).filter((p): p is Person => !!p && !was.includes(p))
     const job = w.wishes.find((x) => x.id === t.wish)
+    // What they made gets a question to itself. Buried in the bookkeeping, half of it went missing.
+    const keeping = t.typed.trim()
+      ? twice(w, config, hooks, {
+          model: config.record,
+          system: words.keep,
+          shape: words.keepShape,
+          think: true,
+          heat: 0,
+          max: 1500,
+          user: letter((tell) => {
+            tell("THE PLAYER", you(w))
+            tell("WHERE THEY ARE", w.place)
+            tell("ALREADY SO", w.truths.map((x) => x.text).join("\n"))
+            tell("WHAT THEY TYPED", t.typed)
+          }),
+        }).catch((e) => {
+          if (hooks.signal.aborted) throw e
+          return []
+        })
+      : Promise.resolve([])
+    keeping.catch(() => {})
     const { data } = await ask(w, config, hooks, {
       model: config.record,
       system: words.settle,
@@ -419,21 +610,23 @@ export function engine(caller: Caller = realCall) {
         tell("THE READER", you(w) + (w.you.looks ? ". " + w.you.looks : ""))
         tell("WHERE THEY WERE", w.place)
         tell("PLACES", w.places.map((p) => p.name).join("\n"))
-        tell("PEOPLE THERE WITH THEM", was.map((p) => p.name).join("\n") || "Nobody.")
+        tell("PEOPLE THERE WITH THEM", was.map(both).join("\n") || "Nobody.")
         tell("PEOPLE WHO WERE ON THEIR WAY OR GETTING IN TOUCH", arrivals.map((p) => p.name).join("\n"))
-        tell("KNOWN PEOPLE WHO WERE SOMEWHERE ELSE", w.people.filter((p) => p.status === "alive" && !was.includes(p) && !arrivals.includes(p)).map((p) => p.name).join("\n"))
+        tell("KNOWN PEOPLE WHO WERE SOMEWHERE ELSE", w.people.filter((p) => p.status === "alive" && !was.includes(p) && !arrivals.includes(p)).map(both).join("\n"))
         tell("DEAD", w.people.filter((p) => p.status === "dead").map((p) => p.name).join("\n"))
-        tell("THESE THINGS ARE SO", w.truths.map((x) => x.text).join("\n"))
+        tell("THESE THINGS ARE SO", laws(w))
         tell("WHAT THE READER TYPED", t.typed)
         tell("WHICH LOOKED LIKE THIS TO ANYONE THERE", t.outward)
         tell("THE READER DECLARED THIS, SO IT ISN'T WRONG", t.declares.join("\n"))
         tell("THE READER HAD ASKED FOR THIS TO HAPPEN", job?.text)
-        tell("WHAT THE READER WANTS TO KNOW", w.asking.join("\n"))
+        tell("WHAT THE READER WANTS TO KNOW", w.asking.map((x) => x.text).join("\n"))
         tell("THE PAGE", t.prose)
       }),
     })
     t.seen = str(data.seen, 6000) || t.outward
+    const already = t.settled ? [] : t.changes
     t.changes = (t.fell ?? []).map((id) => by(w, id)).filter((p) => p?.status === "dead").map((p) => p!.name + " is dead")
+    t.changes.push(...already.filter((x) => !t.changes.includes(x)))
     const minutes = Number.isFinite(data.minutes) ? Math.max(1, Math.min(60 * 24 * 60, Math.round(data.minutes))) : 3
     // Time the player asked for has already been counted.
     const took = t.jump ? Math.max(1, Math.min(minutes, 60)) : minutes
@@ -442,23 +635,42 @@ export function engine(caller: Caller = realCall) {
     for (const n of Array.isArray(data.named) ? data.named.slice(0, 4) : []) {
       const p = called(w, n?.was)
       const name = str(n?.name, 80)
-      if (p && name && !called(w, name)) {
+      const other = called(w, name)
+      if (p && name && (!other || other === p) && p.name !== name) {
         t.changes.push(p.name + " is " + name)
         p.name = name
+        delete p.called
       }
     }
     for (const n of Array.isArray(data.newcomers) ? data.newcomers.slice(0, 5) : []) {
       const name = str(n?.name, 80)
-      if (!name || isYou(w, name) || called(w, name)) continue
+      // Nobody new turns up inside a locked house.
+      if (!name || isYou(w, name) || (w.shut && !arrivals.length && !t.impossible && !t.declares.length)) continue
+      const known = called(w, name)
+      if (known) {
+        // Somebody we'd met without catching their name.
+        if (known.called?.toLowerCase() === name.toLowerCase()) {
+          t.changes.push(known.name + " is " + known.called)
+          known.name = known.called
+          delete known.called
+        }
+        continue
+      }
       const p = person(w, { name, self: "", now: "" }, w.place)
       p.looks = str(n?.who, 500)
       p.written = w.turns.length - 1
       w.people.push(p)
       t.changes.push("Met " + name)
     }
+    let slipped: Person | undefined
     for (const n of list(data.dead)) {
       const p = called(w, n)
       if (!p || p.status !== "alive") continue
+      // The page got carried away. They were never the one being killed.
+      if (t.spared?.includes(p.id)) {
+        slipped = p
+        continue
+      }
       p.status = "dead"
       t.changes.push(p.name + " is dead")
     }
@@ -471,12 +683,16 @@ export function engine(caller: Caller = realCall) {
       }
     }
 
-    const spot = str(data.place, 120)
     const old = w.place
+    // Where the player said they were going is where they are, and the page has no say in it.
+    const spot = went0 ? "" : str(data.place, 120)
+    const here0 = w.places.find((x) => x.name === w.place)
+    if (went0 && here0 && !here0.look) here0.look = str(data.place_look, 400)
     const known = w.places.find((p) => p.name.toLowerCase() === spot.toLowerCase())
     if (spot && !known) w.places.push({ name: spot, look: str(data.place_look, 400) })
     if (spot) w.place = known?.name ?? spot
     const moved = w.place !== old
+    if (moved) w.shut = false
     if (moved) {
       t.changes.push(w.place)
       w.asking = []
@@ -487,7 +703,7 @@ export function engine(caller: Caller = realCall) {
       const p = called(w, n?.name)
       if (p) went.set(p.id, str(n?.where, 120))
     }
-    const listed = list(data.here, 30).map((n) => called(w, n)).filter((p): p is Person => !!p && p.status === "alive" && !went.has(p.id))
+    const listed = list(data.here, 30).map((n) => called(w, n)).filter((p): p is Person => !!p && p.status === "alive" && !went.has(p.id) && !shut.includes(p.id))
     // Nobody drops out of a room because a list forgot them. They're gone if the page saw them go.
     const stayed = moved ? [] : was.filter((p) => p.status === "alive" && !went.has(p.id))
     const now = [...new Set([...stayed, ...listed])]
@@ -504,13 +720,24 @@ export function engine(caller: Caller = realCall) {
     t.witnesses = [...new Set([...was.map((p) => p.id), ...w.here, ...arrivals.filter((p) => went.has(p.id)).map((p) => p.id)])]
     // A question's only good while there's somebody left who heard it.
     const left = list(data.unanswered)
-    w.asking = w.asking.filter((x) => left.includes(x))
-    if (t.typed.includes("(("))
-      for (const text of list(data.lasting, 3))
-        if (!w.truths.some((x) => same(x.text, text))) {
-          w.truths.push({ text, open: true })
-          t.changes.push("From now on: " + text)
-        }
+    w.asking = w.asking.filter((x) => left.includes(x.text))
+    t.word = str(data.word, 500)
+    // What the player makes stays made, whether they did it with their hands or in brackets.
+    const kept = await keeping
+    // A miss is the usual mistake, so the fuller answer wins. Taking something away needs both.
+    const lasting = kept.map((x) => list(x.lasting, 8)).sort((a, b) => b.length - a.length)[0] ?? []
+    // It's meant to copy the whole sentence and sometimes copies half.
+    const about = (x: any) => list(x.over, 6).map((o) => w.truths.filter((f) => f.made && (f.text.includes(o) || o.includes(f.text)))).flatMap((f) => (f.length === 1 ? f : []))
+    const gone = kept.length ? about(kept[0]).filter((f) => kept.every((k) => about(k).includes(f))) : []
+    for (const f of new Set(gone)) {
+      w.truths = w.truths.filter((x) => x !== f)
+      t.changes.push("No longer so: " + f.text)
+    }
+    for (const text of lasting)
+      if (!w.truths.some((x) => same(x.text, text))) {
+        w.truths.push({ text, open: t.typed.includes("(("), made: true })
+        t.changes.push("From now on: " + text)
+      }
     if (job && data.asked_for_happened === true) job.done = w.turns.length - 1
     // Two things worth stopping for, and both can be checked, so nobody's opinion gets on the page.
     const mouth = said(t.prose, t.typed) || str(data.put_in_mouth, 300)
@@ -519,7 +746,9 @@ export function engine(caller: Caller = realCall) {
       ? risen.name + " is dead, and is up and talking on this page."
       : mouth && t.prose.includes(mouth) && !same(t.typed, mouth) && !t.declares.some((d) => same(d, mouth))
         ? "This page has you say something you didn't: “" + mouth + "”"
-        : ""
+        : slipped
+          ? slipped.name + " is alive, and this page has them die."
+          : ""
     if (wrong) t.wrong = wrong
     else delete t.wrong
     t.settled = true
@@ -567,8 +796,12 @@ export function engine(caller: Caller = realCall) {
         pageOf(w, p, tell)
         tell("WHERE YOU WERE", p.where)
         tell("PLACES AROUND HERE", w.places.map((x) => x.name).join("\n"))
-        tell("PEOPLE AROUND HERE, SOME OF WHOM YOU KNOW", known.map((q) => q.name + ". " + q.looks).join("\n"))
+        tell("PEOPLE AROUND HERE, SOME OF WHOM YOU KNOW", known.map((q) => both(q) + ". " + q.looks).join("\n"))
         tell("THE READER, IF YOU KNOW THEM", you(w) + ". " + [w.you.looks, w.you.known].filter(Boolean).join(" "))
+        tell("WHERE THE READER IS, AND YOU'RE NOT", w.place + (present(w).length ? ", with " + present(w).map((q) => q.name).join(" and ") : ""))
+        tell("WHAT PEOPLE ARE SAYING ABOUT THE READER", news(w))
+        tell("THESE THINGS ARE SO", laws(w))
+        tell("DEAD", w.people.filter((q) => q.status === "dead").map(both).join("\n"))
         tell("HOW MUCH TIME", span(minutes) + ", up to now, which is " + when(w.clock))
       }),
     })
@@ -621,14 +854,38 @@ export function engine(caller: Caller = realCall) {
       max: 1600,
       user: letter((tell) => {
         tell("THE WORLD", w.common || w.premise)
+        tell("THESE THINGS ARE SO", laws(w))
         tell("THEM", p.name + ". " + p.looks)
         tell("WHAT THEY'VE BEEN PART OF", w.turns.slice(-4).map((t) => t.seen).join("\n\n"))
-        tell("PEOPLE AROUND HERE", w.people.filter((q) => q !== p).map((q) => q.name + ". " + q.looks).join("\n"))
+        tell("PEOPLE AROUND HERE", w.people.filter((q) => q !== p).map((q) => both(q) + ". " + q.looks).join("\n"))
         tell("THE READER", you(w) + ". " + w.you.known)
       }),
     })
     const made = person({ ...w, serial: 0 }, { ...data, name: p.name }, p.where)
+    // Known by a description so far, so the name waits until somebody says it.
+    const name = str(data.name, 80)
+    if (name && name.toLowerCase() !== p.name.toLowerCase() && !called(w, name) && !isYou(w, name)) p.called = name
     Object.assign(p, { age: made.age, pronouns: made.pronouns, looks: made.looks || p.looks, self: made.self, voice: made.voice, now: made.now })
+  }
+
+  /** Whether something on its way can get to the player past everything they've put up. Undefined if it can. */
+  async function cross(w: World, c: Coming, p: Person | undefined, config: Config, hooks: Hooks): Promise<{ dies: boolean; noticed: string } | undefined> {
+    const { data } = await ask(w, config, hooks, {
+      model: config.record,
+      system: words.cross,
+      shape: words.crossShape,
+      think: true,
+      heat: 0,
+      wait: 15000,
+      max: 1200,
+      user: letter((tell) => {
+        tell("WHERE THE READER IS", place(w))
+        tell("WHAT'S SO", laws(w))
+        tell("WHAT'S ON ITS WAY", (p ? p.name + ", " + (c.inPerson ? "in person, starting from " : "getting in touch from ") + p.where + ".\n" : "") + c.what)
+      }),
+    })
+    if (data.happens !== "stopped" && data.happens !== "dies") return undefined
+    return { dies: data.happens === "dies" && c.inPerson, noticed: str(data.noticed, 500) }
   }
 
   async function sum(w: World, config: Config, hooks: Hooks, upto: number) {
@@ -712,6 +969,7 @@ export function engine(caller: Caller = realCall) {
     t.prose = prose
     t.settled = false
     delete t.fell
+    delete t.spared
     t.witnesses = [...next.here]
     return after(next, config, hooks)
   }
@@ -741,7 +999,8 @@ export function engine(caller: Caller = realCall) {
     w.premise = str(data.premise, 4000) || brief
     w.common = str(data.common, 2000)
     w.tongue = str(data.tongue, 400)
-    w.you = { name: str(data.you?.name, 80), looks: str(data.you?.looks, 900), known: str(data.you?.known, 1500), secret: str(data.you?.secret, 1500) }
+    w.truths = list(data.laws, 8).map((text) => ({ text, open: true }))
+    w.you = { name: str(data.you?.name, 80), pronouns: str(data.you?.pronouns, 30), pull: str(data.you?.pull, 400), looks: str(data.you?.looks, 900), known: str(data.you?.known, 1500), secret: str(data.you?.secret, 1500) }
     w.style = str(data.style, 600) || w.style
     w.places = (Array.isArray(data.places) ? data.places : []).slice(0, 10).map((p: any) => ({ name: str(p?.name, 120), look: str(p?.look, 500) })).filter((p: any) => p.name)
     w.place = str(data.start, 120) || w.places[0]?.name || "Here"
@@ -830,7 +1089,7 @@ export type Job =
 /** Stories saved before something was added don't have it yet. */
 function whole(w: World): World {
   w.dropped ??= []
-  w.asking ??= []
+  w.asking = ((w.asking ?? []) as unknown[]).filter((x): x is { text: string; turn: number } => typeof x === "object")
   return w
 }
 function stamp(w: World) {

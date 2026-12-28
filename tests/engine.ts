@@ -112,7 +112,7 @@ test("two people in a row each get their own quotation", () => {
     { who: "Bea", n: 1, text: "Is it raining?" },
     { who: "Cal", n: 1, text: "It is." },
   ]
-  assert.equal(weave("{Bea 1} {Cal 1} He sits.", lines).text, "“Is it raining?”\n\n“It is.” He sits.")
+  assert.equal(weave("{Bea 1} {Cal 1} He sits.", lines).text, "Bea says, “Is it raining?”\n\nCal says, “It is.” He sits.")
   assert.equal(weave("Bea {Bea 1}\n\nCal says {Cal 1}", lines).text, "Bea says, “Is it raining?”\n\nCal says, “It is.”")
   // Half a marker never reaches the screen.
   assert.equal(weave("Bea looks up. {Be", lines, true).text, "Bea looks up.")
@@ -123,7 +123,7 @@ test("two people in a row each get their own quotation", () => {
 })
 
 test("killing somebody kills them, and they stay dead", async () => {
-  const { s, w, turn, bea } = await start({ read: { outward: "Ada stops Bea's heart.", kills: ["Bea"] } })
+  const { s, w, turn, bea } = await start({ read: { outward: "Ada stops Bea's heart.", kills: true } })
   let now = await turn(w, "I stop Bea's heart")
   assert.equal(by(now, bea.id)!.status, "dead")
   assert.ok(!now.here.includes(bea.id))
@@ -144,9 +144,9 @@ test("killing somebody kills them, and they stay dead", async () => {
 })
 
 test("a declaration is so, and lasts if it's the lasting kind", async () => {
-  const { s, w, turn } = await start({ settle: { lasting: ["There are two moons."] } })
+  const { s, w, turn } = await start({ keep: { lasting: ["There are two moons."] } })
   let now = await turn(w, "((There are two moons.)) I look up")
-  assert.deepEqual(now.truths, [{ text: "There are two moons.", open: true }])
+  assert.deepEqual(now.truths, [{ text: "There are two moons.", open: true, made: true }])
   assert.ok(s.of("mind")[0].user.includes("There are two moons."))
   assert.ok(s.of("narrate")[0].user.includes("There are two moons."))
   now = await turn(now, "I look down")
@@ -184,6 +184,68 @@ test("a question stays asked until somebody answers it", async () => {
   assert.ok(s.of("mind")[1].user.includes("where the city is"))
   await turn(now, "Thanks")
   assert.ok(!s.of("mind")[2].user.includes("where the city is"))
+})
+
+test("what the player makes stays made, and gets in everybody's way", async () => {
+  const wall = "Nobody can come within ten paces of the house and live."
+  const { s, w, turn, cal } = await start({ keep: { lasting: [wall] }, read: { impossible: true }, cross: { happens: "dies", noticed: "A hat lands on the grass." } })
+  let now = await turn(w, "I draw a line round the house")
+  assert.deepEqual(now.truths, [{ text: wall, open: false, made: true }])
+  now.coming = [{ who: cal.id, what: "Cal comes to the door.", inPerson: true, due: 0, dueTurn: 0 }]
+  s.calls.length = 0
+  now = await turn(now, "I wait")
+  assert.equal(by(now, cal.id)!.status, "dead")
+  assert.equal(s.of("mind").length, 1, "he never got to say anything")
+  const page = s.of("narrate")[0].user
+  assert.ok(page.includes(wall) && page.includes("A hat lands") && !page.includes("Cal comes to the door"))
+  s.twist.keep = { over: [wall] }
+  assert.deepEqual((await turn(now, "I rub the line out")).truths, [])
+})
+
+test("whoever's shut out hears nothing, says nothing and can't be written back in", async () => {
+  const { s, w, turn, bea } = await start({ read: { divides: true }, divide: { place: "The Tower", with_them: [], cut_off: ["Bea"], closed: true }, settle: { place: "The Kitchen" } })
+  const now = await turn(w, "I go up the tower and lock it")
+  assert.equal(s.of("mind").length, 0)
+  assert.deepEqual([now.place, now.here, now.shut], ["The Tower", [], true])
+  assert.ok(by(now, bea.id)!.diary.length > 0)
+})
+
+test("the woman isn't somebody you've been calling by name", async () => {
+  const { s, w, turn, bea } = await start({ read: { outward: "Ada shoots the woman.", kills: true }, killed: { killed: [{ words: "the woman", how: "a description" }] }, death: { is_them: true } })
+  w.turns.push({ ...w.turns[0], id: "t9", typed: "Hello, Bea" } as any)
+  assert.equal(by(await turn(w, "I shoot the woman"), bea.id)!.status, "alive")
+  assert.ok(!s.of("death").some((c) => c.user.includes("THE PERSON\nBea")), "she was never up for it")
+  s.twist.killed = { killed: [{ words: "you", how: "whoever they're talking to" }] }
+  assert.equal(by(await turn(w, "I shoot you"), bea.id)!.status, "dead")
+})
+
+test("whoever wasn't killed knows it, and the page can't kill them by mistake", async () => {
+  const { s, w, turn, bea } = await start({ read: { outward: "Ada shoots the woman.", kills: true }, killed: { killed: [{ words: "the woman", how: "a description" }] }, death: { is_them: false }, settle: { dead: ["Bea"] } })
+  const now = await turn(w, "I shoot the woman")
+  assert.equal(by(now, bea.id)!.status, "alive")
+  assert.ok(now.turns.at(-1)!.wrong?.includes("Bea is alive"))
+  assert.ok(s.of("mind")[0].user.includes("you're not who Ada just killed"))
+  assert.ok(s.of("narrate")[0].user.includes("ALIVE AND UNTOUCHED\nBea"))
+})
+
+test("a stranger is only killed if the words have to mean them", async () => {
+  const { s, w, turn, bea } = await start({ read: { kills: true }, killed: { killed: [{ words: "the woman", how: "a description" }] }, death: { is_them: false } })
+  bea.name = "Woman in a shawl"
+  assert.equal(by(await turn(w, "I shoot the woman"), bea.id)!.status, "alive")
+  s.twist.death = { is_them: true }
+  assert.equal(by(await turn(w, "I shoot the woman"), bea.id)!.status, "dead")
+})
+
+test("stage directions don't get said out loud", async () => {
+  const { w, turn } = await start({ mind: { says: "Morning. (she wipes her hands) Kettle's on." } })
+  assert.equal((await turn(w, "Morning")).turns.at(-1)!.acts[0].says, "Morning. Kettle's on.")
+})
+
+test("a point gets made once", async () => {
+  const { s, w, turn } = await start({ mind: { says: "There'll be trouble about that roof before Friday. Morning." } })
+  const now = await turn(w, "Morning")
+  s.twist.mind = { says: "There'll be trouble about that roof before Friday, mind. Tea?" }
+  assert.equal((await turn(now, "Hm")).turns.at(-1)!.acts[0].says, "Tea?")
 })
 
 test("a story saved before any of that still plays", async () => {

@@ -61,7 +61,7 @@ Everything a model is told is in [`src/engine/words.ts`](src/engine/words.ts). A
 
 ## Models
 
-**Settings** has three: the people, the page, and the record. They can be any OpenRouter model. If you spend more on one, make it the people.
+**Settings** has three: the people, the page, and the record. Pick each from OpenRouter's own list, which you can search, filter by maker or free, and sort by price, date, memory or name. If you spend more on one, make it the people.
 
 ## Stories from before
 
