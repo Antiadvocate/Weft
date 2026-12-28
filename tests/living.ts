@@ -527,3 +527,168 @@ test("a private choice before a long wait can change the offscreen ferry, with o
   assert.deepEqual(moment(undo(final)), moment(w))
   assert.deepEqual(final.journal[1].offscreen, { attempted: 1, applied: 1 })
 })
+
+import { partner } from "../src/conversation"
+
+const speakOnline = (w: World, text: string, target?: string) =>
+  enrich(play(w, { mode: "Speak", text, target }, "pending"), config, signal)
+test("Sigtuna: dialogue in Act and consecutive Speak turns remain with Helga without replaying scenery", async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const w = start()
+  w.places[0] = { name: "Sigtuna", scene: "The scent of herbs and roasting meat fills the square." }
+  w.people[0].name = "Helga"
+  w.people[0].role = "town elder"
+  w.journal[0].lines = [w.places[0].scene, "Helga walks through the crowd."]
+  const opening =
+    'I look around. "Ah I am here." I say to myself. I make an arcteryx jacket appear on me. I pull up the hood.'
+  const question = '"Hi. Can you tell me where one might go find the current lord of this place?"'
+  const followUp = '"Oh so it’s garbage. Ok cool. Can you point me to a real governance? Or a city?"'
+  const hello = '"Hello?"'
+  const requests: any[] = []
+  const queue = [
+    {
+      kind: "mixed",
+      view: "You draw the hood over your head.",
+      observations: [{ id: "p0", seen: "The visitor pulls up a hood." }],
+      speaker: null,
+      items: ["Arcteryx"],
+    },
+    {
+      kind: "speech",
+      view: "The scent of herbs and roasting meat fills the square.",
+      observations: [{ id: "p0", heard: question }],
+      speaker: null,
+    },
+    { detail: "Helga stops mid-step.", words: "We have a reeve." },
+    { words: "You can try Uppsala." },
+    { words: "I said Uppsala." },
+  ]
+  globalThis.fetch = async (_, opts) => {
+    requests.push(JSON.parse(JSON.parse(String(opts?.body)).messages[1].content))
+    return provider(queue.shift())()
+  }
+  const jacket = await enrich(pending(w, opening), config, signal)
+  const asked = await enrich(pending(jacket, question), config, signal)
+  assert.deepEqual(asked.journal[2].lines, [])
+  assert.equal(partner(asked)?.name, "Helga")
+  const next = await speakOnline(imported(asked), followUp)
+  const last = await speakOnline(next, hello)
+  assert.deepEqual(
+    last.journal.slice(2).map((e) => [e.voice, e.reply, e.lines]),
+    [
+      ["p0", "We have a reeve.", []],
+      ["p0", "You can try Uppsala.", []],
+      ["p0", "I said Uppsala.", []],
+    ],
+  )
+  assert.equal(last.clock, w.clock + 4)
+  assert.equal(requests.length, 5)
+  assert.doesNotMatch(JSON.stringify(requests[1].recent), /herbs|draw the hood/)
+  for (const r of requests.slice(2)) {
+    assert.equal(r.speaker.name, "Helga")
+    assert.doesNotMatch(JSON.stringify(r), /roasting meat|mid-step|Arcteryx|Ah I am here/)
+  }
+  assert.equal(requests[3].perceived, "Heard: " + followUp)
+  assert.equal(requests[4].perceived, "Heard: " + hello)
+  assert.match(JSON.stringify(requests[4].past), /try Uppsala/)
+  assert.equal(last.people[1].memories.length, 0)
+})
+test("explicit and group audiences, semantic choice, stopped time and absence", async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const inputs: any[] = []
+  globalThis.fetch = async (_, opts) => {
+    const input = JSON.parse(JSON.parse(String(opts?.body)).messages[1].content)
+    inputs.push(input)
+    return provider(input.people ? { speaker: "p1" } : { words: "Yes." })()
+  }
+  const w = start()
+  const first = await speakOnline(w, "Is there a crossing?")
+  assert.equal(first.journal[1].voice, "p1")
+  assert.deepEqual(Object.keys(inputs[0]).sort(), ["people", "words"])
+  const redirected = await speakOnline(first, "Can I ask you instead?", "p0")
+  assert.equal(redirected.journal[2].voice, "p0")
+  assert.deepEqual(redirected.journal[2].witnesses, ["p0"])
+  const all = await speakOnline(redirected, "Can anyone hear me?", "all")
+  assert.deepEqual(all.journal[3].witnesses, ["p0", "p1", "p2"])
+  assert.equal(inputs.length, 4)
+  w.stopped = true
+  const frozen = await speakOnline(w, "Hello?")
+  assert.equal(frozen.clock, w.clock)
+  assert.equal(frozen.journal[1].voice, undefined)
+  w.stopped = false
+  w.journey = { kind: "airborne", scene: "Clouds." }
+  const alone = await speakOnline(w, "Hello?")
+  assert.deepEqual(alone.journal[1].lines, ["No one is within earshot."])
+  assert.equal(inputs.length, 4)
+})
+test("a departing listener can reply before leaving. Retrying an empty reply never advances time twice", async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  let calls = 0
+  globalThis.fetch = async () => provider(++calls === 1 ? {} : { words: "I'm going to the quay." })()
+  const w = start()
+  w.people[0].next = w.clock + 1
+  const failed = await speakOnline(w, "Where are you going?", "p0")
+  assert.equal(failed.people[0].location, 2)
+  assert.equal(failed.journal[1].needsReply, true)
+  assert.equal(partner(failed), undefined)
+  const before = failed.people.map((p) => p.trips)
+  failed.journal[1].offscreen = { attempted: 1, applied: 1 }
+  const retried = await enrich(imported(failed), { ...config, offscreen: 2 }, signal)
+  assert.equal(calls, 2)
+  assert.equal(retried.clock, w.clock + 1)
+  assert.equal(retried.journal.length, 2)
+  assert.deepEqual(
+    retried.people.map((p) => p.trips),
+    before,
+  )
+  assert.equal(retried.journal[1].reply, "I'm going to the quay.")
+  assert.equal(retried.journal[1].needsReply, undefined)
+  assert.equal(retried.journal[1].notice, undefined)
+  assert.deepEqual(moment(undo(retried)), moment(w))
+})
+test("beta 3 saves continue after a missed reply without carrying old stage directions forward", async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const w = start()
+  w.focus = ["p0"]
+  w.journal.push({
+    command: { mode: "Act", text: "Where is he?" },
+    voice: "p0",
+    perception: { p0: "Heard: Where is he?" },
+    clock: w.clock,
+    place: 0,
+    targets: [],
+    witnesses: ["p0"],
+    lines: ["The square bustles."],
+    automatic: ["Marta stops mid-step.", "“Down the road.”"],
+  })
+  w.journal.push({
+    command: { mode: "Speak", text: "Hello?" },
+    clock: w.clock,
+    place: 0,
+    targets: [],
+    witnesses: [],
+    lines: ["The square bustles."],
+  })
+  let input: any
+  globalThis.fetch = async (_, opts) => {
+    input = JSON.parse(JSON.parse(String(opts?.body)).messages[1].content)
+    return provider({ words: "Where the road forks." })()
+  }
+  const done = await speakOnline(imported(w), "How far?")
+  assert.equal(input.speaker.name, "Marta")
+  assert.match(JSON.stringify(input), /Down the road/)
+  assert.doesNotMatch(JSON.stringify(input), /mid-step|bustles/)
+  assert.equal(done.journal.at(-1)?.reply, "Where the road forks.")
+})

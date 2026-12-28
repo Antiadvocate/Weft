@@ -1,4 +1,6 @@
-# Weft 2 · Beta 3
+# Weft 2 · Beta 4
+
+**Speak** goes straight to the displayed listener. You can switch people in the target menu. The narrator skips scene descriptions during conversation. If the character request fails, use **Retry reply** to recover without advancing the clock. Earlier entries stay in your journal.
 
 Offscreen residents can now decide what to do and where to go, share information locally and leave evidence of their work. Nearby residents get more detail and can decide more often. Check **Worlds** for the last turn’s count or open **Private life** on a character.
 
@@ -6,7 +8,7 @@ Offscreen residents can now decide what to do and where to go, share information
 
 Open **Worlds → Fresh arrival** to start a separate copy of a setting. Leave the character fields empty to arrive as a stranger. Characters can remember what they saw, heard or guessed. Follow the player's viewpoint when leaving a conversation.
 
-Free-form moves now use your selected JSON-capable OpenRouter model in **Settings**. Interpretation uses one request and a witness may use one more. Charges apply. If the first request fails, tap **Retry interpretation**. The world saves before a witness responds.
+Free-form moves now use your selected JSON-capable OpenRouter model in **Settings**. Direct speech uses one foreground request. Interpreting an action or choosing between several listeners can require one more. Charges apply. If the first request fails, tap **Retry interpretation**. The world saves before a witness responds.
 
 Offline, **Travel**, **Wait**, **Create** and schedules still work. Offline free-form moves are journal entries. **Make happen** also records a fact.
 

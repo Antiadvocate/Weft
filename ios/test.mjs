@@ -88,6 +88,7 @@ for (const variant of ["lives", "success", "interrupted", "blank", "cancel", "st
     variant === "success" || variant === "lives" ? "Ivar jumps back." : undefined,
   )
   if (variant === "stale") assert.equal(saved.revision, 4)
+  if (variant === "interrupted") assert.equal(saved.journal[1].needsReply, true)
   if (variant === "lives") {
     assert.equal(saved.journal[1].offscreen.applied, 2)
     assert.equal(saved.people[3].decision.activity, "folds a letter")

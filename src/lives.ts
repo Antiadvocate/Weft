@@ -54,7 +54,7 @@ export function candidates(w: World, limit?: number) {
   return w.people
     .flatMap((p) => {
       const d = distance[p.location]
-      if (!d || !awake(p) || p.fear >= 55 || activity(w, p)) return []
+      if (entry.voice === p.id || !d || !awake(p) || p.fear >= 55 || activity(w, p)) return []
       const detail: Detail = d <= 1 ? "near" : d === 2 ? "regional" : "distant"
       const { interval, tokens } = levels[detail]
       if (p.consideredAt !== undefined && w.clock - p.consideredAt < interval) return []

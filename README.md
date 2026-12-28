@@ -14,7 +14,9 @@ Choose **New world → Custom** to generate a place and residents from a brief. 
 
 ## Model and offline play
 
-In **Settings**, enter an OpenRouter key and a model ID that supports JSON. A free-form move uses one request for its meaning and physical results. A witness can respond in one more request to the same selected model. The first request saves its results before the second begins. If interpretation fails, use **Retry interpretation** on the saved move or undo it. Model interpretation and prose can still be wrong. OpenRouter charges may apply. See [data handling](SECURITY.md).
+In **Settings**, enter an OpenRouter key and a model ID that supports JSON. **Speak** continues with the displayed listener. Choose a different person or Everyone here from the target menu. A direct conversation uses one foreground request per turn. If several people are present without a clear listener, a separate request can select one. **Retry reply** asks for a missing response without taking another turn or repeating offscreen decisions.
+
+**Act** and **Make happen** use one request for meaning and physical results. A witness can respond in one more request to the same selected model. The first request saves its results before the second begins. If interpretation fails, use **Retry interpretation** on the saved move or undo it. Model interpretation and prose can still be wrong. OpenRouter charges may apply. See [data handling](SECURITY.md).
 
 **Travel**, **Wait**, **Create**, schedules, undo and the two built-in settings work offline. Offline free-form text goes into the journal. Offline **Make happen** also records the declaration as a fact. The game does not infer physical changes or dialogue from offline prose.
 
@@ -48,7 +50,9 @@ Use Node 24 and run `npm ci`, then `npm run dev`. For the full suite run `npm ru
 
 ```mermaid
 flowchart LR
-  A[Save online move] --> B[Interpret action and generate observations]
+  A[Save online move] -->|Act or Make happen| B[Interpret action and generate observations]
+  A -->|Speak| S[Resolve listener and record spoken words]
+  S --> D
   B -->|Invalid or unavailable| C[Retry or undo]
   C -->|Retry| B
   B -->|Valid| D[Apply state, viewpoint and schedules]
