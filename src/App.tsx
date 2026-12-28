@@ -1,3 +1,4 @@
+import { partner } from "./conversation"
 import { freshArrival } from "./arrival"
 import React, { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
@@ -106,6 +107,7 @@ function Game({ initial }: { initial: World }) {
   const locals = here(w),
     selected = w.people.find((p) => p.id === person)
   const command = { mode, text, target }
+  const listener = mode === "Speak" ? partner(w) : undefined
   const activeFacts = facts(w)
   const offscreen = w.journal.at(-1)?.offscreen
   const online = config.online && config.key && config.model
@@ -188,9 +190,18 @@ function Game({ initial }: { initial: World }) {
       if (["Make happen", "Act", "Speak"].includes(c.mode)) write("")
       if (c.mode !== "Speak" || !here(next).some((p) => p.id === target && awake(p))) aim("")
       if (!online || (!waitForPlans && !interpret && !candidates(next, config.offscreen).length)) return
-      setBusy(interpret ? "Saved · Interpreting move…" : "Saved · Updating residents…")
+      setBusy(
+        c.mode === "Speak"
+          ? "Saved · Awaiting reply…"
+          : interpret
+            ? "Saved · Interpreting move…"
+            : "Saved · Updating residents…",
+      )
       try {
-        setWorld(await reactToTurn(next, config, ctrl))
+        const finished = await reactToTurn(next, config, ctrl)
+        setWorld(finished)
+        if (c.mode === "Speak" && target !== "all" && !here(finished).some((p) => p.id === target && awake(p)))
+          aim("")
       } catch (e) {
         setWorld((await load(next.id)) ?? next)
         fail("Your move was saved. " + message(e))
@@ -319,7 +330,7 @@ function Game({ initial }: { initial: World }) {
                         {e.command.mode} · {time(e.clock)}
                         {e.fact && !e.fact.active ? " · past" : ""}
                       </div>
-                      <p>{e.command.mode === "Speak" ? "“" + e.command.text + "”" : e.command.text}</p>
+                      <p>{e.command.text}</p>
                     </div>
                   ) : (
                     <div className="eyebrow">
@@ -339,9 +350,7 @@ function Game({ initial }: { initial: World }) {
                         : ""}
                     </div>
                   )}
-                  {e.lines.map((l, j) => (
-                    <p key={j}>{l}</p>
-                  ))}
+                  {!e.conversation && e.lines.map((l, j) => <p key={j}>{l}</p>)}
                   {e.automatic && (
                     <>
                       {name && <div className="speaker">{name}</div>}
@@ -350,29 +359,35 @@ function Game({ initial }: { initial: World }) {
                       ))}
                     </>
                   )}
+                  {e.conversation && e.lines.map((line, i) => <p key={i}>{line}</p>)}
                   {e.model && <small className="reported">{e.model}</small>}
                   {e.notice && <div className="alert">{e.notice}</div>}
-                  {e.pending && !busy && turn === w.journal.length - 1 && (
+                  {(e.pending || e.needsReply) && !busy && turn === w.journal.length - 1 && (
                     <button
                       type="button"
                       className="primary"
                       onClick={() =>
                         online
-                          ? void task("Interpreting move…", async (ctrl) => {
-                              try {
-                                setWorld(await reactToTurn(w, config, ctrl))
-                              } catch (err) {
-                                setWorld((await load(w.id)) ?? w)
-                                throw err
-                              }
-                            })
+                          ? void task(
+                              e.needsReply ? "Requesting reply…" : "Interpreting move…",
+                              async (ctrl) => {
+                                try {
+                                  setWorld(await reactToTurn(w, config, ctrl))
+                                } catch (err) {
+                                  setWorld((await load(w.id)) ?? w)
+                                  throw err
+                                }
+                              },
+                            )
                           : open("Settings")
                       }
                     >
                       {online
-                        ? e.command?.mode === "Wait"
-                          ? "Finish wait"
-                          : "Retry interpretation"
+                        ? e.needsReply
+                          ? "Retry reply"
+                          : e.command?.mode === "Wait"
+                            ? "Finish wait"
+                            : "Retry interpretation"
                         : "Connect writer"}
                     </button>
                   )}
@@ -462,7 +477,9 @@ function Game({ initial }: { initial: World }) {
                 <label className="target">
                   <MapPin />
                   <select aria-label="Target" value={target} onChange={(e) => aim(e.target.value)}>
-                    <option value="">{online ? "In context" : "No target"}</option>
+                    <option value="">
+                      {online ? (listener ? "To " + listener.name : "In context") : "No target"}
+                    </option>
                     {mode !== "Speak" && <option value="world">Environment</option>}
                     <option value="all">Everyone here</option>
                     {(mode === "Speak" ? locals.filter(awake) : mode === "Act" ? locals : w.people).map((p) => (
@@ -590,10 +607,11 @@ function Game({ initial }: { initial: World }) {
                 Use writer
               </label>
               <p>
-                Your key stays on this device and goes directly to OpenRouter. Free-form moves send world
-                details and recent history for interpretation. One optional second request writes a witness’s
-                reaction. All requests use this model. Provider charges apply. Offline, free-form text is
-                journaled without interpretation.
+                Your key stays on this device and goes directly to OpenRouter. Speak sends your words directly
+                to a known listener. An ambiguous audience may need one more request. Act and Make happen send
+                world details for interpretation, with an optional second request for a reaction. All requests
+                use this model. Provider charges apply. Offline, free-form text is journaled without
+                interpretation.
               </p>
               <label>
                 Offscreen decisions

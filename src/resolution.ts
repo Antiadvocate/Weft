@@ -12,6 +12,7 @@ import {
 
 // IDs, bounded quantities and state enums only. Free text is never a game opcode.
 export interface Reading {
+  kind?: "speech" | "action" | "mixed"
   view: string
   targets?: string[]
   observations?: { id: string; seen: string; heard?: string; fear?: number }[]
@@ -42,9 +43,15 @@ export function targets(w: World, c: Command): Person[] {
 
 export function resolve(w: World, e: Entry, r: Reading) {
   const c = e.command!
-  if (!r || typeof r !== "object" || typeof r.view !== "string" || !Array.isArray(r.observations))
+  if (
+    !r ||
+    typeof r !== "object" ||
+    (r.kind !== "speech" && typeof r.view !== "string") ||
+    !Array.isArray(r.observations)
+  )
     throw Error("The model didn’t return a usable turn.")
-  const physical = c.mode !== "Speak"
+  const physical = c.mode !== "Speak" && !(c.mode === "Act" && r.kind === "speech")
+  if (!physical) e.conversation = true
   const present = here(w)
   const allowed = c.mode === "Make happen" ? w.people : present
   const selected = c.target
@@ -74,7 +81,7 @@ export function resolve(w: World, e: Entry, r: Reading) {
   if (physical && r.state && !selected.length)
     throw Error("The affected person wasn’t identified. Pick a target and try again.")
 
-  const visible = clean(r.view, 1700)
+  const visible = physical ? clean(r.view, 1700) : ""
   if (physical && !visible && !r.observations.some((o) => clean(o?.heard)))
     throw Error("Missing the result of the move.")
   if (visible) e.lines.push(visible)
@@ -85,7 +92,7 @@ export function resolve(w: World, e: Entry, r: Reading) {
       const report = r.observations.find((o) => o?.id === p.id)
       if (!report) continue
       const seen = physical ? clean(report.seen, 380) : ""
-      const heard = clean(report.heard, 600)
+      const heard = clean(report.heard, 3000)
       const evidence = [seen, heard && "Heard: " + heard].filter(Boolean).join(" ")
       if (!evidence) continue
       e.witnesses.push(p.id)
@@ -167,11 +174,24 @@ export function resolve(w: World, e: Entry, r: Reading) {
       }
   }
   if ((!e.moved || movement?.kind === "ground") && !w.stopped) {
-    const speaker = here(w).find((p) => p.id === r.speaker && e.witnesses.includes(p.id) && awake(p))
-    if (speaker && (!c.target || c.mode !== "Speak" || selected.includes(speaker))) {
+    const witnessesHere = here(w).filter(
+      (p) => awake(p) && e.witnesses.includes(p.id) && (!c.target || physical || selected.includes(p)),
+    )
+    const heard = witnessesHere.filter((p) => r.observations?.some((o) => o?.id === p.id && clean(o.heard)))
+    const speaker =
+      witnessesHere.find((p) => p.id === r.speaker) ??
+      heard.find((p) => selected.includes(p)) ??
+      heard.find((p) => w.focus.includes(p.id)) ??
+      (heard.length === 1 ? heard[0] : undefined)
+    if (speaker) {
       e.voice = speaker.id
       w.focus = [speaker.id]
     } else if (selected.length) w.focus = e.targets
+  }
+  if (e.conversation && !e.voice) {
+    if (c.mode === "Act" && witnesses.length && !w.stopped)
+      throw Error("The writer missed who heard your words.")
+    e.lines.push(w.stopped ? "Time is stopped." : "No one is within earshot.")
   }
   return minutes
 }

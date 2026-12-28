@@ -168,7 +168,7 @@ export function play(previous: World, input: Command, reading?: Reading | "pendi
     advance(w, minutes, w.journey ? [] : e.lines)
     const locals = here(w)
     w.focus = w.focus.filter((id) => locals.some((p) => p.id === id && awake(p)))
-    if (e.voice && !w.focus.includes(e.voice)) delete e.voice
+    if (e.voice && !e.conversation && !w.focus.includes(e.voice)) delete e.voice
     if (c.mode === "Travel")
       e.lines.push(
         w.places[w.place].scene,

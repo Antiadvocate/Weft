@@ -178,6 +178,8 @@ export function imported(raw: any): World {
     if (
       (e.offscreen !== undefined &&
         (!Number.isInteger(e.offscreen?.attempted) || !Number.isInteger(e.offscreen.applied))) ||
+      (e.needsReply !== undefined && typeof e.needsReply !== "boolean") ||
+      (e.conversation !== undefined && typeof e.conversation !== "boolean") ||
       (e.pending && (!e.command || !e.before || e !== w.journal.at(-1))) ||
       (e.perception !== undefined &&
         (!e.perception || typeof e.perception !== "object" || !Object.values(e.perception).every(valid))) ||
@@ -190,7 +192,7 @@ export function imported(raw: any): World {
       (e.automatic && !e.automatic.every(valid)) ||
       (e.command && (!valid(e.command.text) || !valid(e.command.mode))) ||
       (e.fact && (!valid(e.fact.text) || !Array.isArray(e.fact.targets) || !Array.isArray(e.fact.witnesses))) ||
-      [e.model, e.notice].some((v) => v !== undefined && !valid(v))
+      [e.model, e.notice, e.reply].some((v) => v !== undefined && !valid(v))
     )
       throw error
     if (e.before) check(e.before)

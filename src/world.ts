@@ -90,6 +90,9 @@ export interface Moment {
 }
 export interface Entry {
   pending?: boolean
+  conversation?: boolean
+  needsReply?: boolean
+  reply?: string
   offscreen?: { attempted: number; applied: number }
   perception?: Record<string, string>
   command?: Command
@@ -387,15 +390,13 @@ export function validateSeed(raw: any): Seed {
     if (!v) throw Error("A required world detail was missing.")
     return v
   }
-  const places: Place[] = raw.places
-    .slice(0, 8)
-    .map((p: any, i: number, all: any[]) => ({
-      name: required(p.name, 36),
-      scene: required(p.scene, 500),
-      exits: Array.isArray(p.exits)
-        ? p.exits.filter((x: unknown) => Number.isInteger(x) && Number(x) !== i && all[Number(x)]).slice(0, 8)
-        : undefined,
-    }))
+  const places: Place[] = raw.places.slice(0, 8).map((p: any, i: number, all: any[]) => ({
+    name: required(p.name, 36),
+    scene: required(p.scene, 500),
+    exits: Array.isArray(p.exits)
+      ? p.exits.filter((x: unknown) => Number.isInteger(x) && Number(x) !== i && all[Number(x)]).slice(0, 8)
+      : undefined,
+  }))
   const index = (x: unknown, i: number) =>
     Number.isInteger(x) && Number(x) >= 0 && Number(x) < places.length ? Number(x) : i
   const people: SeedPerson[] = raw.people.slice(0, 16).map((p: any, i: number) => {

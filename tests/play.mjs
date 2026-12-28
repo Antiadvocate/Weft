@@ -23,6 +23,9 @@ try {
           observations: [{ id: "p0", seen: "A metal object appeared from nowhere." }],
         },
         { detail: "Marta drops the basket.", words: "How did you do that?" },
+        { words: "Try the next stall." },
+        {},
+        { words: "I said the next stall." },
         {
           view: "The coast stretches below.",
           movement: { kind: "airborne", vehicle: "jet" },
@@ -104,11 +107,25 @@ try {
     await click("Retry interpretation")
     await p.getByText("Marta drops the basket.").waitFor()
     assert.doesNotMatch(requests[2], /handgun/)
+    await click("Speak")
+    await p.getByRole("option", { name: "To Marta" }).waitFor({ state: "attached" })
+    await move('"Where do I go?"')
+    await p.getByText("“Try the next stall.”").waitFor()
+    await move('"Hello?"')
+    await p.getByText('"Hello?"', { exact: true }).waitFor()
+    await p.reload()
+    await click("Retry reply")
+    await p.getByText("“I said the next stall.”").waitFor()
+    await shoot("replies")
+    for (const r of requests.slice(3, 6)) {
+      assert.equal(JSON.parse(r).speaker.name, "Marta")
+      assert.doesNotMatch(r, /handgun|drops the basket/)
+    }
     await move("I leave in a jet to look around.")
     await p.getByRole("heading", { name: "Above Market Square" }).waitFor()
     await p.getByText("The coast stretches below.").waitFor()
     await shoot("jet")
-    assert.deepEqual(models, Array(4).fill("deepseek/test"))
+    assert.deepEqual(models, Array(7).fill("deepseek/test"))
     await p.reload()
     await p.getByRole("heading", { name: "Above Market Square" }).waitFor()
     await click("Undo turn")
@@ -127,8 +144,8 @@ try {
     await click("Worlds")
     await p.getByText(/1 of 1 offscreen decisions/).waitFor()
     await click("Close")
-    assert.deepEqual(models, Array(5).fill("deepseek/test"))
-    assert.equal(JSON.parse(requests[4]).self.name, "Sora")
+    assert.deepEqual(models, Array(8).fill("deepseek/test"))
+    assert.equal(JSON.parse(requests[7]).self.name, "Sora")
     await p.reload()
     await click("Travel")
     await p.locator("dialog button").filter({ hasText: "Airlock" }).click()
