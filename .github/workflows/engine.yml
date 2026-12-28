@@ -15,13 +15,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci && npm install --no-save tsx@4.21.0 playwright@1.56.1
+      - run: npm ci
       - run: npm run lint:all
-      - run: npm run build && node ios/bundle.mjs && node ios/test.mjs
-      - run: node tests/map-browser.mjs
-      - name: Run engine fixtures
-        if: always()
-        run: |
-          find tests -maxdepth 1 -name '*.ts' -print0 | xargs -0 -P 4 -I{} bash -c '
-            output=$(node --import tsx "$1" 2>&1) || { echo "::error file=$1::Failed $1"; echo "$output" | tail -35; exit 1; }
-          ' _ {}
+      - run: npm test
+      - run: npm run build
+      - run: node tests/play.mjs
+      - run: node ios/bundle.mjs && node ios/test.mjs
