@@ -107,6 +107,7 @@ export function resolve(w: World, e: Entry, r: Reading) {
         .filter(Boolean)
     if (r.state)
       for (const p of selected) {
+        if (p.decision) p.decision.until = Math.min(w.clock, p.decision.until)
         p.state = r.state
         p.next = w.clock + minutes + (r.state === "burning" ? 2 : 8)
       }
@@ -119,6 +120,7 @@ export function resolve(w: World, e: Entry, r: Reading) {
       if (movement.kind === "ground") {
         delete w.journey
         for (const p of companions) {
+          if (p.decision) p.decision.until = Math.min(w.clock, p.decision.until)
           p.destination = p.location
           p.location = w.place
           p.next = w.clock + minutes + 10

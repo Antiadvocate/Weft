@@ -38,7 +38,15 @@ try {
         const payload = route.request().postDataJSON()
         models.push(payload.model)
         requests.push(payload.messages[1].content)
-        const reply = queue.shift()
+        const input = JSON.parse(payload.messages[1].content)
+        const reply = input.self
+          ? {
+              activity: "seals a letter",
+              minutes: 20,
+              destination: input.location,
+              trace: "A pool of wax cools on the table.",
+            }
+          : queue.shift()
         return route.fulfill({
           json: { model: "test/served", choices: [{ message: { content: JSON.stringify(reply) } }] },
         })
@@ -88,6 +96,8 @@ try {
     await click("Settings")
     await p.locator("dialog input[type=password]").fill("test")
     await p.locator("dialog input[placeholder='provider/model']").fill("deepseek/test")
+    assert.equal(await p.getByLabel("Offscreen decisions").inputValue(), "2")
+    await p.getByLabel("Offscreen decisions").selectOption("0")
     await click("Save settings")
     await move("I make a handgun appear in my hand.")
     await p.reload()
@@ -107,6 +117,33 @@ try {
     await p.locator("dialog select").selectOption("Pale Meridian")
     await click("Enter world")
     await p.getByRole("heading", { name: "Mess Hall" }).waitFor()
+    await click("Settings")
+    await p.getByLabel("Offscreen decisions").selectOption("1")
+    await shoot("lives")
+    await click("Save settings")
+    await click("Wait")
+    await p.locator("dialog button").filter({ hasText: "5 minutes" }).first().click()
+    await p.getByRole("button", { name: "Send move" }).waitFor()
+    await click("Worlds")
+    await p.getByText(/1 of 1 offscreen decisions/).waitFor()
+    await click("Close")
+    assert.deepEqual(models, Array(5).fill("deepseek/test"))
+    assert.equal(JSON.parse(requests[4]).self.name, "Sora")
+    await p.reload()
+    await click("Travel")
+    await p.locator("dialog button").filter({ hasText: "Airlock" }).click()
+    await p.getByText("Sora seals a letter.").waitFor()
+    await p.getByText("A pool of wax cools on the table.").waitFor()
+    await p.getByRole("button", { name: "Send move" }).waitFor()
+    await shoot("returned")
+    const previousRequests = requests.length
+    await click("Wait")
+    await p.locator("dialog button").filter({ hasText: "15 minutes" }).click()
+    await p.locator(".date").filter({ hasText: "18:05" }).waitFor()
+    await p.getByRole("button", { name: "Send move" }).waitFor()
+    assert.equal(requests.length, previousRequests + 1)
+    await click("Undo turn")
+    await p.locator(".date").filter({ hasText: "17:50" }).waitFor()
     assert.deepEqual(errors, [])
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await p.close()

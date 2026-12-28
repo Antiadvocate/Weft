@@ -10,6 +10,8 @@ export interface Command {
   person?: SeedPerson
 }
 export interface Place {
+  exits?: number[]
+  traces?: { at: number; detail: string }[]
   name: string
   scene: string
 }
@@ -43,7 +45,10 @@ export interface Seed {
   places: Place[]
   people: SeedPerson[]
 }
+export type Detail = "near" | "regional" | "distant"
 export interface Person extends SeedPerson {
+  consideredAt?: number
+  decision?: { at: number; until: number; place: number; activity: string; detail: Detail; model: string }
   id: string
   state: State
   fear: number
@@ -85,6 +90,7 @@ export interface Moment {
 }
 export interface Entry {
   pending?: boolean
+  offscreen?: { attempted: number; applied: number }
   perception?: Record<string, string>
   command?: Command
   clock: number
@@ -225,18 +231,25 @@ export const harbour: Seed = {
   places: [
     {
       name: "Market Square",
+      exits: [1, 2],
       scene: "Salt runs white between the cobbles. A row of stalls backs onto the sea wall.",
     },
     {
       name: "Old Chapel",
+      exits: [0, 3],
       scene: "Wet coats hang along the west wall. The bell rope reaches almost to the flags.",
     },
-    { name: "North Quay", scene: "A green ferry knocks against the piles. Empty lobster pots line the steps." },
+    {
+      name: "North Quay",
+      exits: [0, 3],
+      scene: "A green ferry knocks against the piles. Empty lobster pots line the steps.",
+    },
     {
       name: "The Lantern",
+      exits: [1, 2, 4],
       scene: "There’s a seat by the stove. The rest of the benches are stacked on the tables.",
     },
-    { name: "Salt Mill", scene: "The mill wheel churns dark water under a narrow footbridge." },
+    { name: "Salt Mill", exits: [3], scene: "The mill wheel churns dark water under a narrow footbridge." },
   ],
   people: [
     cast(
@@ -317,10 +330,10 @@ export const orbital: Seed = {
   opening:
     "A cup slides across the table and drops into your lap. The coffee stays where it was, a brown sphere turning slowly in the air.\n“Lost spin again,” says Ari. The lights on the docking board go green one by one.\nSomebody on the other side of the hatch knocks twice.",
   places: [
-    { name: "Mess Hall", scene: "Magnetic cups line the serving rail." },
-    { name: "Airlock", scene: "An amber lamp pulses over the outer hatch." },
-    { name: "Flight Deck", scene: "The screens show a thin white crescent." },
-    { name: "Hydroponics", scene: "Roots trail through a fine warm mist." },
+    { name: "Mess Hall", exits: [1, 3], scene: "Magnetic cups line the serving rail." },
+    { name: "Airlock", exits: [0, 2], scene: "An amber lamp pulses over the outer hatch." },
+    { name: "Flight Deck", exits: [1], scene: "The screens show a thin white crescent." },
+    { name: "Hydroponics", exits: [0], scene: "Roots trail through a fine warm mist." },
   ],
   people: [
     cast(
@@ -376,7 +389,13 @@ export function validateSeed(raw: any): Seed {
   }
   const places: Place[] = raw.places
     .slice(0, 8)
-    .map((p: any) => ({ name: required(p.name, 36), scene: required(p.scene, 500) }))
+    .map((p: any, i: number, all: any[]) => ({
+      name: required(p.name, 36),
+      scene: required(p.scene, 500),
+      exits: Array.isArray(p.exits)
+        ? p.exits.filter((x: unknown) => Number.isInteger(x) && Number(x) !== i && all[Number(x)]).slice(0, 8)
+        : undefined,
+    }))
   const index = (x: unknown, i: number) =>
     Number.isInteger(x) && Number(x) >= 0 && Number(x) < places.length ? Number(x) : i
   const people: SeedPerson[] = raw.people.slice(0, 16).map((p: any, i: number) => {
@@ -419,4 +438,18 @@ export function validateSeed(raw: any): Seed {
     places,
     people,
   }
+}
+
+export function activity(w: Moment, p: Person) {
+  const d = p.decision
+  return d && awake(p) && d.place === p.location && d.until > w.clock ? d.activity : undefined
+}
+export function traces(w: Moment, place: number) {
+  return (
+    w.places[place].traces?.filter((t) => t.at <= w.clock && w.clock - t.at < 240).map((t) => t.detail) ?? []
+  )
+}
+export function remember(w: World, p: Person, account: string, source?: string, turn = w.journal.length) {
+  p.localNews = [...(p.localNews ?? []), { turn, account, source }].slice(-8)
+  p.memories = [...p.memories, account].slice(-12)
 }

@@ -16,7 +16,7 @@ const fixture = await build({
   write: false,
 })
 const world = vm.runInNewContext(fixture.outputFiles[0].text + ";saved")
-for (const variant of ["success", "interrupted", "blank", "cancel", "stale", "disk"]) {
+for (const variant of ["lives", "success", "interrupted", "blank", "cancel", "stale", "disk"]) {
   let disk = JSON.stringify(world),
     calls = 0,
     finish
@@ -33,9 +33,10 @@ for (const variant of ["success", "interrupted", "blank", "cancel", "stale", "di
       disk = data
       return ""
     },
+    weftTimer: () => {},
     weftCancel: () => {},
     weftRequest: (id, url, headers, body) => {
-      calls++
+      const sequence = ++calls
       assert.equal(JSON.parse(body).model, "deepseek/fixture")
       assert.equal(headers.Authorization, "Bearer example")
       queueMicrotask(() => {
@@ -51,11 +52,17 @@ for (const variant of ["success", "interrupted", "blank", "cancel", "stale", "di
           observations: [{ id: "p1", seen: "Flames!" }],
           speaker: "p1",
         }
-        if (calls === 2) assert.equal(JSON.parse(disk).people[0].state, "burning")
+        if (sequence >= 2) assert.equal(JSON.parse(disk).people[0].state, "burning")
         const content =
           variant === "blank" || (variant === "interrupted" && calls === 2)
             ? ""
-            : JSON.stringify(calls === 1 ? report : { detail: "Ivar jumps back." })
+            : JSON.stringify(
+                sequence === 1
+                  ? report
+                  : sequence === 2
+                    ? { detail: "Ivar jumps back." }
+                    : { activity: "folds a letter", minutes: 8, destination: 3 },
+              )
         sandbox.receive(id, "status", "200")
         sandbox.receive(id, "chunk", JSON.stringify({ choices: [{ message: { content } }] }))
         sandbox.receive(id, "end", "")
@@ -66,20 +73,28 @@ for (const variant of ["success", "interrupted", "blank", "cancel", "stale", "di
   sandbox.startTurn({
     id: world.id,
     revision: world.revision,
-    config: { online: true, key: "example", model: "deepseek/fixture" },
+    config: { offscreen: variant === "lives" ? 2 : 0, online: true, key: "example", model: "deepseek/fixture" },
   })
   const status = await result
-  const resolved = ["success", "interrupted"].includes(variant)
-  assert.equal(calls, resolved ? 2 : 1)
+  const resolved = ["lives", "success", "interrupted"].includes(variant)
+  assert.equal(calls, variant === "lives" ? 4 : resolved ? 2 : 1)
   assert.equal(status.kind, ["stale", "disk"].includes(variant) ? "error" : "completed")
   const saved = JSON.parse(disk)
   assert.equal(saved.people[0].state, resolved ? "burning" : "well")
   assert.equal(!!saved.journal[1].pending, !resolved)
   assert.equal(saved.journal.length, 2)
-  assert.equal(saved.journal[1].automatic?.[0], variant === "success" ? "Ivar jumps back." : undefined)
+  assert.equal(
+    saved.journal[1].automatic?.[0],
+    variant === "success" || variant === "lives" ? "Ivar jumps back." : undefined,
+  )
   if (variant === "stale") assert.equal(saved.revision, 4)
+  if (variant === "lives") {
+    assert.equal(saved.journal[1].offscreen.applied, 2)
+    assert.equal(saved.people[3].decision.activity, "folds a letter")
+    assert.equal(saved.people[4].decision.detail, "regional")
+  }
   assert.ok(!disk.includes("example"))
 }
 console.log(
-  "PASS packaged iOS writer, blank, interrupted reaction, cancellation, stale revision and storage failure",
+  "PASS packaged iOS writer, concurrent offscreen decisions, blank, interrupted reaction, cancellation, stale revision and storage failure",
 )

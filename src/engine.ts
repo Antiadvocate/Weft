@@ -1,5 +1,8 @@
 import {
   awake,
+  activity,
+  traces,
+  remember,
   clean,
   copy,
   facts,
@@ -13,10 +16,6 @@ import {
 } from "./world"
 import { resolve, targets, type Reading } from "./resolution"
 const names = (people: Person[]) => people.map((p) => p.name).join(", ")
-function remember(w: World, p: Person, account: string, source?: string) {
-  p.localNews = [...(p.localNews ?? []), { turn: w.journal.length, account, source }].slice(-8)
-  p.memories = [...p.memories, account].slice(-12)
-}
 // Process departures in clock order, so two people can actually meet during a long wait.
 function advance(w: World, minutes: number, lines: string[]) {
   if (w.stopped) return
@@ -26,6 +25,7 @@ function advance(w: World, minutes: number, lines: string[]) {
   for (; w.clock < end; ) {
     w.clock = Math.min(end, event && !event.done ? event.due : end, ...w.people.map((p) => p.next))
     for (const p of w.people.filter((p) => p.next <= w.clock)) {
+      if (p.decision && p.decision.until > w.clock) p.decision.until = w.clock
       if (p.state === "burning") {
         p.state = "injured"
         p.fear = 95
@@ -50,6 +50,10 @@ function advance(w: World, minutes: number, lines: string[]) {
       p.location = p.destination
       p.destination = p.trips % 3 === 1 ? (from + 2) % w.places.length : from
       if (p.location === p.destination) p.destination = (p.location + 1) % w.places.length
+      if (p.location === from) {
+        p.next += 12
+        continue
+      }
       p.trips++
       p.next += 12 + (Number(p.id.slice(1)) % 5) * 3
       const there = w.places[p.location].name
@@ -73,6 +77,7 @@ function advance(w: World, minutes: number, lines: string[]) {
       const outcome = success ? event.action : event.blocked
       event.done = true
       const place = w.places[event.location]
+      delete place.traces
       place.scene = outcome
       for (const witness of w.people.filter((a) => a.location === event.location && awake(a)))
         remember(w, witness, outcome)
@@ -104,6 +109,11 @@ export function play(previous: World, input: Command, reading?: Reading | "pendi
     witnesses: [],
     targets: [],
   }
+  // Older saves have no route graph. Capture their existing commutes once.
+  if (!w.places.some((place) => place.exits?.length)) {
+    for (const pl of w.places) pl.exits = []
+    for (const p of w.people) if (p.location !== p.destination) w.places[p.location].exits!.push(p.destination)
+  }
   let minutes = 1
   switch (c.mode) {
     case "Travel": {
@@ -114,10 +124,10 @@ export function play(previous: World, input: Command, reading?: Reading | "pendi
       delete w.journey
       e.moved = true
       w.focus = []
-      e.lines.push(w.places[i].scene)
       break
     }
     case "Wait":
+      if (reading === "pending") e.pending = true
       minutes = Math.max(1, Math.min(1440, Math.round(c.minutes || 10)))
       break
     case "Create": {
@@ -131,7 +141,7 @@ export function play(previous: World, input: Command, reading?: Reading | "pendi
       } else {
         if (w.places.some((p) => p.name.toLowerCase() === c.text.toLowerCase()))
           throw Error("This place already exists.")
-        w.places.push({ name: c.text, scene: "You arrive at " + c.text + "." })
+        w.places.push({ name: c.text, exits: [w.place], scene: "You arrive at " + c.text + "." })
         e.lines.push(c.text + " takes shape beyond " + w.places[w.place].name + ".")
       }
       break
@@ -160,7 +170,17 @@ export function play(previous: World, input: Command, reading?: Reading | "pendi
     w.focus = w.focus.filter((id) => locals.some((p) => p.id === id && awake(p)))
     if (e.voice && !w.focus.includes(e.voice)) delete e.voice
     if (c.mode === "Travel")
-      e.lines.push(locals.length ? "Here: " + names(locals) + "." : "The place is empty.")
+      e.lines.push(
+        w.places[w.place].scene,
+        locals.length ? "Here: " + names(locals) + "." : "The place is empty.",
+      )
+    if (e.moved && !w.journey) {
+      e.lines.push(...traces(w, w.place))
+      for (const p of locals) {
+        const doing = activity(w, p)
+        if (doing) e.lines.push(p.name + " " + doing + ".")
+      }
+    }
     if (c.mode === "Wait" && !e.lines.length)
       e.lines.push(w.stopped ? "The clock stays still." : minutes + " minutes pass.")
     for (const f of facts(w)) {

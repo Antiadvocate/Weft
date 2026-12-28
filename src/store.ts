@@ -122,12 +122,35 @@ export function imported(raw: any): World {
         !valid(v.event.blocked))
     )
       throw error
-    for (const pl of v.places) if (!valid(pl.name) || !valid(pl.scene)) throw error
+    for (const pl of v.places)
+      if (
+        !valid(pl.name) ||
+        !valid(pl.scene) ||
+        (pl.exits !== undefined &&
+          (!Array.isArray(pl.exits) ||
+            pl.exits.length > 300 ||
+            pl.exits.some((x) => !Number.isInteger(x) || !v.places[x]))) ||
+        (pl.traces !== undefined &&
+          (!Array.isArray(pl.traces) ||
+            pl.traces.length > 2 ||
+            pl.traces.some((t) => !Number.isInteger(t?.at) || !valid(t.detail))))
+      )
+        throw error
     for (const [index, p] of v.people.entries())
       if (
         p.id !== "p" + index ||
         !v.places[p.location] ||
         !v.places[p.destination] ||
+        (p.consideredAt !== undefined && (!Number.isInteger(p.consideredAt) || p.consideredAt > v.clock)) ||
+        (p.decision !== undefined &&
+          (!p.decision ||
+            !Number.isInteger(p.decision.at) ||
+            !Number.isInteger(p.decision.until) ||
+            !Number.isInteger(p.decision.place) ||
+            !v.places[p.decision.place] ||
+            !valid(p.decision.activity) ||
+            !valid(p.decision.model) ||
+            !["near", "regional", "distant"].includes(p.decision.detail))) ||
         (p.belief !== undefined && !valid(p.belief)) ||
         (p.localNews !== undefined &&
           (!Array.isArray(p.localNews) ||
@@ -153,6 +176,8 @@ export function imported(raw: any): World {
   check(w)
   for (const e of w.journal) {
     if (
+      (e.offscreen !== undefined &&
+        (!Number.isInteger(e.offscreen?.attempted) || !Number.isInteger(e.offscreen.applied))) ||
       (e.pending && (!e.command || !e.before || e !== w.journal.at(-1))) ||
       (e.perception !== undefined &&
         (!e.perception || typeof e.perception !== "object" || !Object.values(e.perception).every(valid))) ||

@@ -47,6 +47,7 @@ import {
   type World,
 } from "./world"
 import { play, undo } from "./engine"
+import { candidates, capacity } from "./lives"
 import { defaults, generate, type Config } from "./writer"
 import { download, imported, library, load, reactToTurn, save } from "./store"
 import "./style.css"
@@ -106,6 +107,7 @@ function Game({ initial }: { initial: World }) {
     selected = w.people.find((p) => p.id === person)
   const command = { mode, text, target }
   const activeFacts = facts(w)
+  const offscreen = w.journal.at(-1)?.offscreen
   const online = config.online && config.key && config.model
   function open(p: Panel | null) {
     if (lock.current) return
@@ -176,15 +178,17 @@ function Game({ initial }: { initial: World }) {
     if (!c.text.trim()) return
     await task("Saving…", async (ctrl) => {
       const interpret = online && ["Speak", "Act", "Make happen"].includes(c.mode)
-      const next = play(w, c, interpret ? "pending" : undefined)
+      const waitForPlans =
+        online && c.mode === "Wait" && (c.minutes ?? 0) >= 15 && !w.stopped && capacity(config.offscreen) > 0
+      const next = play(w, c, interpret || waitForPlans ? "pending" : undefined)
       await save(next, w.revision)
       setWorld(next)
       if (c.mode === "Make happen") setMode("Act")
       panelTo(null)
       if (["Make happen", "Act", "Speak"].includes(c.mode)) write("")
       if (c.mode !== "Speak" || !here(next).some((p) => p.id === target && awake(p))) aim("")
-      if (!interpret) return
-      setBusy("Saved · Interpreting move…")
+      if (!online || (!waitForPlans && !interpret && !candidates(next, config.offscreen).length)) return
+      setBusy(interpret ? "Saved · Interpreting move…" : "Saved · Updating residents…")
       try {
         setWorld(await reactToTurn(next, config, ctrl))
       } catch (e) {
@@ -365,7 +369,11 @@ function Game({ initial }: { initial: World }) {
                           : open("Settings")
                       }
                     >
-                      {online ? "Retry interpretation" : "Connect writer"}
+                      {online
+                        ? e.command?.mode === "Wait"
+                          ? "Finish wait"
+                          : "Retry interpretation"
+                        : "Connect writer"}
                     </button>
                   )}
                 </article>
@@ -584,8 +592,26 @@ function Game({ initial }: { initial: World }) {
               <p>
                 Your key stays on this device and goes directly to OpenRouter. Free-form moves send world
                 details and recent history for interpretation. One optional second request writes a witness’s
-                reaction. Both use this model. Provider charges apply. Offline, free-form text is journaled
-                without interpretation.
+                reaction. All requests use this model. Provider charges apply. Offline, free-form text is
+                journaled without interpretation.
+              </p>
+              <label>
+                Offscreen decisions
+                <select
+                  aria-label="Offscreen decisions"
+                  value={capacity(draft.offscreen)}
+                  onChange={(ev) => tune({ ...draft, offscreen: Number(ev.target.value) })}
+                >
+                  <option value="0">Schedules only</option>
+                  <option value="1">Up to 1 extra request per turn</option>
+                  <option value="2">Up to 2 extra requests per turn</option>
+                  <option value="4">Up to 4 extra requests per turn</option>
+                </select>
+              </label>
+              <p>
+                When the writer is on, residents can make plans during any move, including Wait and Travel.
+                Nearby residents get more context and up to 360 output tokens. Distant residents get up to 140
+                and decide less often. No requests run between turns.
               </p>
               <button
                 className="primary"
@@ -604,6 +630,12 @@ function Game({ initial }: { initial: World }) {
             <>
               <p>{w.premise}</p>
               <p>Playing as {w.player}</p>
+              {offscreen && (
+                <p>
+                  Last turn · {offscreen.applied} of {offscreen.attempted} offscreen decisions completed. Missed
+                  decisions follow existing schedules.
+                </p>
+              )}
               {!!w.belongings?.length && <p>Carrying · {w.belongings.join(", ")}</p>}
               <button className="primary" onClick={() => open("Fresh arrival")}>
                 Fresh arrival
@@ -839,6 +871,20 @@ function Game({ initial }: { initial: World }) {
               </details>
               <details>
                 <summary>Private life</summary>
+                {selected.decision && (
+                  <>
+                    <p>
+                      Day {day(selected.decision.at)} · {time(selected.decision.at)} ·{" "}
+                      {w.places[selected.decision.place].name}
+                    </p>
+                    <p>
+                      {selected.name} {selected.decision.activity}.
+                    </p>
+                    <small>
+                      {selected.decision.detail} · {selected.decision.model}
+                    </small>
+                  </>
+                )}
                 <p>{selected.goal}</p>
                 {selected.belief && <p>Impression · {selected.belief}</p>}
                 <p>Next destination · {w.places[selected.destination].name}</p>
