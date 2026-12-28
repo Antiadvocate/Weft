@@ -99,7 +99,7 @@ export function engine(caller: Caller = realCall) {
     })
     const found = await Promise.all(
       [...words.always(you(w)), ...w.watch.asks, ...w.watch.mine].map((q) =>
-        ask(w, config, hooks, { model: config.record, system: words.check, shape: words.checkShape, think: true, heat: 0, wait: 20000, max: 900, user: letters + "\n\nTHE QUESTION\n" + q }).then(
+        ask(w, config, hooks, { model: config.record, system: words.check, shape: words.checkShape, think: true, heat: 0, wait: 20000, max: 900, user: letters + "\n\nTHE QUESTION\n" + q + "\n" + words.besides(you(w)) }).then(
           ({ data }) => (data.yes === true ? { quote: str(data.quote, 400), why: str(data.why, 400) } : undefined),
           (e) => {
             // One question that doesn't come back is no reason to lose the page.
@@ -572,13 +572,15 @@ export function engine(caller: Caller = realCall) {
     const job = w.wishes.find((x) => x.kind === "next" && x.done === undefined)
     if (job) t.wish = job.id
 
-    const due = w.coming.find((c) => c.due <= w.clock || c.dueTurn <= w.turns.length)
+    // If nobody's worked out yet whether it can get here, it gets here a page later. The player doesn't wait for it.
+    const soonest = dueNow(w)
+    const due = soonest && barred(w, soonest) && soonest.met?.of !== way(w, soonest) ? undefined : soonest
     if (due) w.coming = w.coming.filter((c) => c !== due)
     const extras: string[] = []
     const arriving: { p: Person; why: string }[] = []
     const p0 = due && by(w, due.who)
     // Whatever the player has put in the way is in the way of this too.
-    const met = due && w.truths.some((x) => x.made) && !(p0 && (p0.status !== "alive" || w.here.includes(p0.id))) ? await cross(w, due, p0, config, hooks) : undefined
+    const met = due && barred(w, due) ? due.met?.stopped : undefined
     if (met) {
       // Shut in, there's nothing of it to notice.
       if (met.noticed && !w.shut) extras.push(met.noticed)
@@ -643,7 +645,7 @@ export function engine(caller: Caller = realCall) {
     const shown = [typed, ...move.declares].join("\n")
     const caught: Catch[] = []
     const said3 = (a: Act) => [a.does, a.says && "“" + a.says + "”", a.thinks].filter(Boolean).join("\n")
-    const check = (a: Act) => watch(w, by(w, a.who)!.name + ", " + by(w, a.who)!.age + "\n" + said3(a), config, hooks, shown)
+    const check = (a: Act, on = hooks) => watch(w, by(w, a.who)!.name + ", " + by(w, a.who)!.age + "\n" + said3(a), config, on, shown)
     /** They have another go at it, as themselves, until it's something they could have said. */
     const sure = async (a: Act, found: Catch[], m: Moment) => {
       const p = by(w, a.who)!
@@ -654,36 +656,17 @@ export function engine(caller: Caller = realCall) {
       return said3(cleared) === said3(got.it) ? { ...cleared, does: "", says: "", thinks: "" } : cleared
     }
     // Whoever it was said to goes first. The rest see what that person did, and answer at the same time.
-    // Nobody waits for the watcher unless it finds something: what comes next is begun, and begun again if it has to be.
     const others = (first: Act | undefined) => {
       const so = first ? [{ name: by(w, first.who)!.name, does: first.does, says: first.says }] : []
       return [...order.slice(1).map((p) => ({ p, m: moment(p, so) })), ...arriving.map((a) => ({ p: a.p, m: moment(a.p, so, a.why) }))]
     }
-    const everybody = (them: { p: Person; m: Moment }[]) => Promise.all(them.map((x) => decide(w, x.p, x.m, config, hooks)))
-    let lead: Act | undefined
-    const m0 = order.length ? moment(order[0]) : undefined
-    if (m0) lead = await decide(w, order[0], m0, config, hooks)
-    let them = others(lead)
-    const guess = everybody(them)
-    guess.catch(() => {})
-    const found0 = lead ? await check(lead) : []
-    if (lead && found0.length) {
-      lead = await sure(lead, found0, m0!)
-      them = others(lead)
-    }
-    const rest = found0.length ? await everybody(them) : await guess
-    const checks = Promise.all(rest.map(check))
-    checks.catch(() => {})
-    t.acts = [...(lead ? [lead] : []), ...rest]
-
-    hooks.phase?.("writing")
-    let lines: Line[] = []
-    const draft = async (last?: string, found: Catch[] = []) => {
-      const got = await ask(w, config, hooks, {
+    const draft = async (acts: Act[], on: Hooks, last?: string, found: Catch[] = []) => {
+      const lines: Line[] = acts.flatMap((a) => pieces(a.says).map((text, i) => ({ who: by(w, a.who)!.name, n: i + 1, text })))
+      const got = await ask(w, config, on, {
         model: config.page,
         system: words.narrate,
         user:
-          page(w, t, move, extras, arriving.map((a) => a.p), job, note, lines) +
+          page(w, { ...t, acts }, move, extras, arriving.map((a) => a.p), job, note, lines) +
           (last ? "\n\n" + letter((tell) => {
             tell("YOU'VE WRITTEN THIS PAGE ONCE", last)
             tell("BUT THIS CAN'T BE IN THIS WORLD, SO WRITE THE PAGE AGAIN WITH IT AND WHATEVER CAME OF IT GONE, AND THE REST MUCH AS IT WAS", wrongs(found))
@@ -692,22 +675,59 @@ export function engine(caller: Caller = realCall) {
         max: 2500,
         wait: 90000,
       })
-      return { raw: got.text, model: got.model, ...weave(fresh(mend(got.text, lines, move.outward)), lines) }
+      return { raw: got.text, model: got.model, lines, ...weave(fresh(mend(got.text, lines, move.outward)), lines) }
     }
-    const spoken = () => (lines = t.acts.flatMap((a) => pieces(a.says).map((text, i) => ({ who: by(w, a.who)!.name, n: i + 1, text }))))
-    spoken()
-    const early = draft()
-    early.catch(() => {})
+
+    // Nobody waits for the watcher unless it finds something. Everything that comes next is begun as if
+    // it hadn't, and thrown away and begun again from there if it had.
+    const ahead = <T>(go: (on: Hooks) => Promise<T>) => {
+      const c = new AbortController()
+      const stop = () => c.abort()
+      if (hooks.signal.aborted) c.abort()
+      hooks.signal.addEventListener("abort", stop, { once: true })
+      const got = go({ ...hooks, signal: c.signal }).finally(() => hooks.signal.removeEventListener("abort", stop))
+      got.catch(() => {})
+      return { got, stop }
+    }
+    const paged = (acts: Act[]) =>
+      ahead(async (on) => {
+        const first = await draft(acts, on)
+        return { first, found: await watch(w, first.text, config, on, shown) }
+      })
+    const joined = (lead: Act | undefined) =>
+      ahead(async (on) => {
+        const them = others(lead)
+        const rest = await Promise.all(them.map((x) => decide(w, x.p, x.m, config, on)))
+        const checks = Promise.all(rest.map((a) => check(a, on)))
+        checks.catch(() => {})
+        return { them, rest, checks, next: paged([...(lead ? [lead] : []), ...rest]) }
+      })
+
+    const m0 = order.length ? moment(order[0]) : undefined
+    let lead = m0 && (await decide(w, order[0], m0, config, hooks))
+    let going = joined(lead)
+    const found0 = lead ? await check(lead) : []
+    if (lead && found0.length) {
+      going.stop()
+      going.got.then((x) => x.next.stop(), () => {})
+      lead = await sure(lead, found0, m0!)
+      going = joined(lead)
+    }
+    const { them, rest, checks, next } = await going.got
+    hooks.phase?.("writing")
+    t.acts = [...(lead ? [lead] : []), ...rest]
+    let written = next
     const slips = await checks
-    let first: Awaited<ReturnType<typeof draft>>
     if (slips.some((x) => x.length)) {
+      next.stop()
       const fixed = await Promise.all(rest.map((a, i) => (slips[i].length ? sure(a, slips[i], them[i].m) : a)))
       t.acts = [...(lead ? [lead] : []), ...fixed]
-      spoken()
-      first = await draft()
-    } else first = await early
+      written = paged(t.acts)
+    }
     hooks.phase?.("checking")
-    const done = await until(w, first, await watch(w, first.text, config, hooks, shown), (x, f) => draft(x.raw, f), (x) => x.text, TRIES, config, hooks, shown)
+    const { first, found } = await written.got
+    const done = await until(w, first, found, (x, f) => draft(t.acts, hooks, x.raw, f), (x) => x.text, TRIES, config, hooks, shown)
+    const lines = done.it.lines
     caught.push(...done.caught)
     const woven = done.it
     t.prose = done.found.length ? evenly(strike(woven.text, done.found)).trim() || woven.text : woven.text
@@ -1048,6 +1068,21 @@ export function engine(caller: Caller = realCall) {
     Object.assign(p, { age: made.age, pronouns: made.pronouns, looks: made.looks || p.looks, self: made.self, voice: made.voice, now: made.now })
   }
 
+  /** Whatever's turning up next. */
+  const dueNow = (w: World) => w.coming.find((c) => c.due <= w.clock || c.dueTurn <= w.turns.length)
+  /** Whether there's anything in its way to ask about. */
+  const barred = (w: World, c: Coming) => {
+    const p = by(w, c.who)
+    return w.truths.some((x) => x.made) && !(p && (p.status !== "alive" || w.here.includes(p.id)))
+  }
+  /** Everything that decides whether it gets here. */
+  const way = (w: World, c: Coming) => JSON.stringify([w.place, laws(w), by(w, c.who)?.where, c.what])
+  /** Worked out while the last page is being read, and only again if something's changed since. */
+  async function crossing(w: World, c: Coming, config: Config, hooks: Hooks) {
+    const of = way(w, c)
+    if (c.met?.of !== of) c.met = { of, stopped: await cross(w, c, by(w, c.who), config, hooks) }
+  }
+
   /** Whether something on its way can get to the player past everything they've put up. Undefined if it can. */
   async function cross(w: World, c: Coming, p: Person | undefined, config: Config, hooks: Hooks): Promise<{ dies: boolean; noticed: string } | undefined> {
     const { data } = await ask(w, config, hooks, {
@@ -1057,7 +1092,7 @@ export function engine(caller: Caller = realCall) {
       think: true,
       heat: 0,
       wait: 15000,
-      max: 1200,
+      max: 3000,
       user: letter((tell) => {
         tell("WHERE THE READER IS", place(w))
         tell("WHAT'S SO", laws(w))
@@ -1133,6 +1168,8 @@ export function engine(caller: Caller = realCall) {
     const done = w.chapters.length ? w.chapters[w.chapters.length - 1].upto : 0
     if (n - PAGES - done >= 6) jobs.push(sum(w, config, hooks, n - PAGES))
     jobs.push(rulebook(w, config, hooks))
+    const due = dueNow(w)
+    if (due && barred(w, due)) jobs.push(crossing(w, due, config, hooks))
     await Promise.all(jobs.map((j) => j.catch(quiet(hooks))))
     t.cost = (t.cost ?? 0) + (w.spent - spent)
     stamp(w)

@@ -61,6 +61,8 @@ export interface Coming {
   who: string
   what: string
   inPerson: boolean
+  /** Whether it can get past what the player's put up, worked out beforehand, and what that went by. */
+  met?: { of: string; stopped?: { dies: boolean; noticed: string } }
 }
 
 export interface Catch {

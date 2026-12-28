@@ -192,6 +192,10 @@ test("what the player makes stays made, and gets in everybody's way", async () =
   let now = await turn(w, "I draw a line round the house")
   assert.deepEqual(now.truths, [{ text: wall, open: false, made: true }])
   now.coming = [{ who: cal.id, what: "Cal comes to the door.", inPerson: true, due: 0, dueTurn: 0 }]
+  s.twist.keep = {}
+  now = await turn(now, "I wait")
+  assert.equal(by(now, cal.id)!.status, "alive", "nobody knows yet, so he isn't there yet")
+  assert.ok(!s.of("mind").some((c) => c.user.includes("Cal comes to the door")))
   s.calls.length = 0
   now = await turn(now, "I wait")
   assert.equal(by(now, cal.id)!.status, "dead")
@@ -424,7 +428,10 @@ test("nobody says, does or thinks what they couldn't, and nobody else hears it",
   const { s, w, turn } = await start({ check: wary("DRAGON"), mind: () => ({ does: "Bea waits.", says: n++ ? "Lovely morning for it, this." : "I saw a DRAGON.", thinks: "Hm." }) })
   const t = (await turn(w, "Morning")).turns.at(-1)!
   assert.equal(t.acts[0].says, "Lovely morning for it, this.")
-  for (const job of ["narrate", "settle"]) for (const c of s.of(job)) assert.ok(!c.user.includes("DRAGON"), job)
+  // A page may be begun before it's known, but that one's thrown away.
+  assert.ok(!s.of("narrate").at(-1)!.user.includes("DRAGON"))
+  assert.ok(!t.prose.includes("DRAGON"))
+  for (const c of s.of("settle")) assert.ok(!c.user.includes("DRAGON"))
   s.twist.mind = { does: "Bea waits.", says: "I saw a DRAGON. It's a nice morning for it.", thinks: "That DRAGON." }
   const u = (await turn(w, "Morning")).turns.at(-1)!
   assert.equal(u.acts[0].says.trim(), "It's a nice morning for it.")
@@ -535,4 +542,71 @@ test("everybody's words are put down in the language the player writes in", asyn
   w.tongue = "They all speak Swedish."
   await turn(w, "Morning")
   for (const job of ["mind", "narrate"]) assert.ok(s.of(job)[0].user.includes("put down here in English"), job)
+})
+
+test("a page begun on something that turned out wrong is never the page", async () => {
+  // Bea's the one it's said to, and Cal answers what she says. Everything after her is begun before she's been checked.
+  let n = 0
+  const { w, turn, cal } = await start({ check: wary("DRAGON"), mind: () => ({ does: "", says: n++ ? "It's a fine morning, that it is." : "I saw a DRAGON out there.", thinks: "" }) })
+  w.here.push(cal.id)
+  cal.where = w.place
+  const now = await turn(w, "“Morning, Bea.”")
+  const t = now.turns.at(-1)!
+  assert.ok(!JSON.stringify([t.prose, t.acts, t.seen, now.people]).includes("DRAGON"))
+  assert.ok(t.caught!.length)
+  assert.equal(now.turns.length, w.turns.length + 1)
+})
+
+test("what's on its way is worked out while the page is being read, and again only if something's changed", async () => {
+  const wall = "There's a wall all the way round and nothing gets through it."
+  const { s, w, turn, cal } = await start({ cross: { happens: "stopped", noticed: "A knock." } })
+  w.truths.push({ text: wall, open: true, made: true })
+  w.coming = [{ due: 1e9, dueTurn: w.turns.length + 1, who: cal.id, what: "Cal comes by.", inPerson: true }]
+  const one = await turn(w, "Morning")
+  assert.equal(s.of("cross").length, 1)
+  const two = await s.play(one, "Morning", config, hooks())
+  assert.equal(s.of("cross").length, 1, "nothing's changed")
+  assert.ok(!two.here.includes(cal.id))
+  assert.ok(two.turns.at(-1)!.prose && !two.coming.length, "and that was that")
+  one.truths.push({ text: "The wall has a door in it.", open: true, made: true })
+  const late = await s.play(one, "Morning", config, hooks())
+  assert.equal(s.of("cross").length, 1, "the player doesn't wait for it")
+  assert.equal(late.coming.length, 1, "so it's a page later")
+  await s.after(late, config, hooks())
+  assert.equal(s.of("cross").length, 2)
+})
+
+test("a machine that's stuck isn't waited for", async () => {
+  const before = globalThis.fetch
+  let n = 0
+  let dropped = 0
+  globalThis.fetch = (async (_: string, o: RequestInit) => {
+    if (++n === 4) return new Promise((_, no) => o.signal!.addEventListener("abort", () => (dropped++, no(new Error("aborted")))))
+    return new Response('data: {"choices":[{"delta":{"content":"hello"}}]}\n\ndata: [DONE]\n')
+  }) as typeof fetch
+  try {
+    const one = () => real(config, { model: "m", system: "stuck", user: "u", max: 10, signal: hooks().signal })
+    for (let i = 0; i < 3; i++) await one()
+    const at = Date.now()
+    assert.equal((await one()).text, "hello")
+    assert.ok(Date.now() - at < 4000)
+    assert.deepEqual([n, dropped], [5, 1])
+    // And stopping stops all of them.
+    n = 3
+    const quit = new AbortController()
+    const waiting = real(config, { model: "m", system: "stuck", user: "u", max: 10, signal: quit.signal })
+    setTimeout(() => quit.abort(), 50)
+    await assert.rejects(waiting, (e: Error) => e.message === "Stopped.")
+    assert.equal(dropped, 2)
+  } finally {
+    globalThis.fetch = before
+  }
+})
+
+test("no question the watcher asks counts what the player's done themselves", async () => {
+  const { s, w, turn } = await start()
+  w.watch!.mine.push("Is there wine in it?")
+  await turn(w, "I pour the wine.")
+  assert.ok(s.of("check").length)
+  for (const c of s.of("check")) assert.ok(c.user.split("THE QUESTION")[1].includes("has done, made or brought"))
 })
