@@ -1,33 +1,29 @@
 {
   "name": "weft",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node tools/engine-map.mjs dist/engine-map.html",
+    "build": "vite build",
     "preview": "vite preview",
-    "lint": "tsc --noEmit",
-    "lint:tests": "tsc --noEmit -p tsconfig.tests.json",
-    "lint:prompts": "npx tsx tools/promptlint.ts src && npx tsx tools/promptlint.ts tools && npx tsx tools/promptlint.ts relay",
-    "lint:all": "npm run lint && npm run lint:tests && npm run lint:prompts"
+    "lint:all": "tsc --noEmit -p tsconfig.tests.json",
+    "test": "node --import tsx tests/living.ts"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "wink-eng-lite-web-model": "^1.8.1",
-    "wink-nlp": "^2.4.0"
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.1.14",
-    "@types/node": "^22.10.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
+    "@types/node": "22.20.1",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "^5.0.4",
-    "tailwindcss": "^4.1.14",
     "typescript": "^5.8.0",
-    "vite": "^6.0.0"
+    "vite": "^6.0.0",
+    "tsx": "4.21.0",
+    "playwright": "1.56.1",
+    "esbuild": "0.25.12"
   }
 }

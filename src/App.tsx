@@ -1,282 +1,873 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { BookOpen, Feather, Users, Globe2, BarChart3, Moon, Sun, Settings2, ScrollText, HelpCircle } from "lucide-react";
-import { api, type ClientSave } from "./lib/api";
-import { hasApiKey, setApiKey } from "./config";
-import { watchForUpdate } from "./lib/freshness";
-import Library from "./views/Library";
-import Play from "./views/Play";
-import Cast from "./views/Cast";
-import World from "./views/World";
-import Chronicle from "./views/Chronicle";
-import Journal from "./views/Journal";
-import Forge from "./views/Forge";
-import Settings, { applyProseFont } from "./views/Settings";
-import Coach from "./lib/Coach";
-import Primer from "./lib/Primer";
-import { TOURS, type TourId, tourSeen, markTourSeen, guidesOff, setGuidesOff, firstRun, markVisited } from "./lib/tour";
+import React, { useEffect, useRef, useState } from "react"
+import { createRoot } from "react-dom/client"
+import {
+  ArrowUp,
+  ArrowUpRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock3,
+  Compass,
+  WandSparkles,
+  Download,
+  Feather,
+  Footprints,
+  Hourglass,
+  Landmark,
+  MapPin,
+  MessageCircle,
+  Plus,
+  Settings2,
+  Sparkles,
+  Square,
+  Sun,
+  Undo2,
+  Upload,
+  Users,
+  X,
+} from "lucide-react"
+import { Sigil, Landscape, Atlas } from "./Art"
+import {
+  awake,
+  begin,
+  copy,
+  day,
+  facts,
+  harbour,
+  here,
+  label,
+  orbital,
+  time,
+  type Command,
+  type Mode,
+  type Voice,
+  type World,
+} from "./world"
+import { play, targets, undo } from "./engine"
+import { defaults, generate, type Config } from "./writer"
+import { download, imported, library, load, reactToTurn, save } from "./store"
+import "./style.css"
 
-export type Tab = "play" | "cast" | "world" | "journal" | "chronicle" | "settings";
-
-const TABS: { id: Tab; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
-  { id: "play", label: "Play", icon: Feather },
-  { id: "cast", label: "Cast", icon: Users },
-  { id: "world", label: "World", icon: Globe2 },
-  { id: "journal", label: "Journal", icon: ScrollText },
-  { id: "chronicle", label: "Chronicle", icon: BarChart3 },
-  { id: "settings", label: "Tuning", icon: Settings2 },
-];
-
-export default function App() {
-  const [save, setSave] = useState<ClientSave | null>(null);
-  const [tab, setTab] = useState<Tab>("play");
-  /* THE FORGE IS THE FRONT DOOR. A first-time player opening on the library sees a list of other
-     people's worlds and one dashed card at the bottom that happens to be the actual product. Land
-     them in the Forge; the library is one tap away and becomes the landing once they have a save. */
-  const [mode, setMode] = useState<"library" | "forge" | "game">(() => (firstRun() ? "forge" : "library"));
-  const [lightMode, setLightMode] = useState(() => localStorage.getItem("weft-mode") === "light");
-  const [needKey, setNeedKey] = useState(!hasApiKey());
-  const [keyInput, setKeyInput] = useState("");
-  /* ONBOARDING — a welcome card on the very first run, a spotlight guide per screen, and the full
-     primer behind the "?" forever after. See lib/tour.ts. */
-  const [welcome, setWelcome] = useState(() => firstRun());
-  const [coach, setCoach] = useState<TourId | null>(null);
-  const [primer, setPrimer] = useState(false);
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-mode", lightMode ? "light" : "dark");
-    localStorage.setItem("weft-mode", lightMode ? "light" : "dark");
-  }, [lightMode]);
-
-  const theme = save?.world_bible.era_theme && save.world_bible.era_theme !== "auto"
-    ? save.world_bible.era_theme : "ember";
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
-
-  useEffect(() => { applyProseFont(localStorage.getItem("weft-prose-font") ?? "newsreader"); }, []);
-
-  /* iOS KEYBOARD — 100dvh ignores the software keyboard, so a focused composer
-     used to slide under it. Track the visual viewport and size the shell to what
-     is actually visible; the composer then docks just above the keys. */
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const apply = () => {
-      document.documentElement.style.setProperty("--app-h", `${vv.height}px`);
-      // keep the focused field in view when the keyboard shoves the layout up
-      window.scrollTo(0, 0);
-    };
-    apply();
-    vv.addEventListener("resize", apply);
-    vv.addEventListener("scroll", apply);
-    return () => {
-      vv.removeEventListener("resize", apply);
-      vv.removeEventListener("scroll", apply);
-      document.documentElement.style.removeProperty("--app-h");
-    };
-  }, []);
-
-  /* Which guide belongs to what is on screen right now. The game tabs share their id with their
-     tour, so a new tab needs no wiring here. */
-  const currentTour: TourId | null =
-    mode === "library" ? "library" : mode === "forge" ? "forge" : (mode === "game" && save) ? (tab as TourId) : null;
-
-  /* A screen explains itself the first time you reach it — once, ever, and never while the key gate
-     or the welcome card is still up. The delay lets the view finish animating in, so the spotlight
-     lands on where the button ACTUALLY is rather than where it was mid-transition. */
-  useEffect(() => {
-    if (welcome || needKey || !currentTour) return;
-    if (guidesOff() || tourSeen(currentTour)) return;
-    const id = currentTour;
-    const t = window.setTimeout(() => { markTourSeen(id); setCoach(id); }, 480);
-    return () => window.clearTimeout(t);
-  }, [currentTour, welcome, needKey]);
-
-  const openSave = useCallback(async (id: string) => {
-    const s = await api.save(id);
-    markVisited();
-    setSave(s); setTab("play"); setMode("game");
-  }, []);
-
-  const closeSave = useCallback(() => { setSave(null); setMode("library"); }, []);
-
-  const title = mode === "game" && save ? save.world_bible.name : mode === "forge" ? "The Forge" : "Weaver";
-  const subtitle = mode === "game" && save ? `${save.world.current_time} · turn ${save.world.current_turn}` : "a world that reacts";
-
-  // FRESHNESS — watch for a newer deploy and offer a reload. See lib/freshness.ts.
-  const [updateReady, setUpdateReady] = useState(false);
-  useEffect(() => watchForUpdate(() => setUpdateReady(true)), []);
-
-  if (needKey) {
-    return (
-      <div className="shell">
-        <div className="flex-1 flex items-center justify-center px-6">
-          <div className="card p-6 max-w-sm w-full">
-            <div className="font-display text-[22px] mb-1" style={{ fontVariationSettings: '"SOFT" 60, "WONK" 1' }}>Weaver</div>
-            <div className="text-[13.5px] mb-4" style={{ color: "var(--text-mid)" }}>
-              Weft runs in your browser and calls models with your own OpenRouter key. Paste it once to start.
-            </div>
-            <input className="field" style={{ fontFamily: "var(--font-mono)", fontSize: 13 }} type="password"
-              placeholder="sk-or-..." value={keyInput} onChange={(e) => setKeyInput(e.target.value)} />
-            <button className="btn btn-accent w-full mt-3" disabled={!keyInput.trim()}
-              onClick={() => { setApiKey(keyInput.trim()); setNeedKey(false); }}>
-              Begin
-            </button>
-            {/* A KEY IS NOT ACTUALLY A REQUIREMENT ANY MORE. Point the four model slots at a local
-                server and Weft never touches OpenRouter — so this gate must have a door in it, or a
-                fully-local setup can't reach the settings screen that would configure it. */}
-            <button className="btn w-full mt-2" onClick={() => setNeedKey(false)}>
-              Skip — I'll use a local model
-            </button>
-            <div className="text-[11px] italic mt-3" style={{ color: "var(--text-lo)" }}>
-              Stored only in this browser (localStorage), sent only to OpenRouter. Free & paid models at openrouter.ai/keys. You can change it later in Tuning — which is also where you point Weft at a local model (KoboldCpp, llama.cpp, LM Studio, Ollama) instead.
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+const configKey = "weft2.settings",
+  lastKey = "weft2.last"
+type Panel =
+  | "Worlds"
+  | "New world"
+  | "Settings"
+  | "Travel"
+  | "People"
+  | "Create"
+  | "Changes"
+  | "Wait"
+  | "Person"
+const modes = [
+  ["Act", Footprints],
+  ["Speak", MessageCircle],
+  ["Make happen", WandSparkles],
+] as const
+const message = (err: unknown) => (err instanceof Error ? err.message : "Couldn’t save. Check device storage.")
+const cfg = (): Config => {
+  try {
+    return JSON.parse(localStorage.getItem(configKey) || "null") || defaults
+  } catch {
+    return defaults
   }
+}
 
+function Game({ initial }: { initial: World }) {
+  const [w, setWorld] = useState(initial)
+  const [panel, panelTo] = useState<Panel | null>(null),
+    [error, fail] = useState("")
+  const [worlds, setWorlds] = useState<World[]>([])
+  const [mode, setMode] = useState<Mode>("Act"),
+    [text, write] = useState(""),
+    [target, aim] = useState("")
+  const [person, inspect] = useState(""),
+    [limit, show] = useState(30)
+  const [config, configure] = useState(cfg),
+    [draft, tune] = useState(config)
+  const [busy, setBusy] = useState("")
+  const [seed, pick] = useState("Greyhaven")
+  const [brief, describe] = useState(""),
+    [player, identify] = useState("")
+  const [creation, create] = useState("Person")
+  const dialog = useRef<HTMLDialogElement>(null),
+    input = useRef<HTMLTextAreaElement>(null),
+    end = useRef<HTMLDivElement>(null)
+  const stop = useRef<AbortController | null>(null),
+    lock = useRef(false)
+  const locals = here(w),
+    selected = w.people.find((p) => p.id === person)
+  const command = { mode, text, target }
+  const current = targets(w, command)
+  const activeFacts = facts(w)
+  const online = config.online && config.key && config.model
+  function open(p: Panel | null) {
+    if (lock.current) return
+    fail("")
+    if (p === "Settings") tune(config)
+    if (p === "Worlds")
+      library()
+        .then(setWorlds)
+        .catch((e) => fail(message(e)))
+    panelTo(p)
+  }
+  function choose(id: string) {
+    inspect(id)
+    open("Person")
+  }
+  function visit(i: number) {
+    if (w.place !== i) void send({ mode: "Travel", text: w.places[i].name })
+  }
+  useEffect(() => {
+    if (panel) {
+      dialog.current?.showModal()
+      dialog.current?.scrollTo(0, 0)
+    } else dialog.current?.close()
+  }, [panel])
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" })
+  }, [w.id, w.revision, busy])
+  async function task(status: string, fn: (controller: AbortController) => Promise<void>) {
+    if (lock.current) return
+    const ctrl = new AbortController()
+    lock.current = true
+    stop.current = ctrl
+    setBusy(status)
+    fail("")
+    const timer = setTimeout(() => ctrl.abort(), 90000)
+    try {
+      await fn(ctrl)
+    } catch (err) {
+      fail(ctrl.signal.aborted ? "Stopped." : message(err))
+    } finally {
+      clearTimeout(timer)
+      stop.current = null
+      lock.current = false
+      setBusy("")
+    }
+  }
+  function enter(world: World) {
+    localStorage.setItem(lastKey, world.id)
+    setWorld(world)
+    setMode("Act")
+    write("")
+    aim("")
+    show(30)
+    panelTo(null)
+  }
+  async function send(c: Command) {
+    if (!c.text.trim()) return
+    await task("Saving…", async (ctrl) => {
+      const next = play(w, c)
+      await save(next, w.revision)
+      setWorld(next)
+      if (c.mode === "Make happen") setMode("Act")
+      panelTo(null)
+      if (["Make happen", "Act", "Speak"].includes(c.mode)) write("")
+      if (c.mode !== "Speak" || !here(next).some((p) => p.id === target && awake(p))) aim("")
+      if (!online || c.mode === "Create") return
+      setBusy("Saved · Writing reactions…")
+      try {
+        setWorld(await reactToTurn(next, config, ctrl))
+      } catch (e) {
+        fail("Your move was saved. " + message(e))
+      }
+    })
+  }
+  async function start() {
+    if (seed === "Custom" && !online) {
+      open("Settings")
+      return
+    }
+    await task("Building world…", async (ctrl) => {
+      const source =
+        seed === "Custom"
+          ? await generate(config, brief, player, ctrl.signal)
+          : seed === "Greyhaven"
+            ? harbour
+            : orbital
+      const game = begin(source, player.trim() || "A stranger")
+      await save(game)
+      enter(game)
+      describe("")
+    })
+  }
+  const nearby = locals.map((p) => (
+    <button className="person" key={p.id} onClick={() => choose(p.id)}>
+      <span className={"seal s" + (Number(p.id.slice(1)) % 5)}>{p.name.split(" ").at(-1)?.[0]}</span>
+      <span>
+        <b>{p.name}</b>
+        <small>
+          {p.role} · {label(p)}
+        </small>
+      </span>
+      <ChevronRight size={15} />
+    </button>
+  ))
+  const panelTitle = panel === "Person" ? selected?.name : panel
   return (
-    <div className="shell">
-      {updateReady && (
-        // A tab left open keeps running the bundle it loaded. Without this the only signal that the
-        // code in front of you is stale is hitting a bug that was fixed an hour ago.
-        <button
-          onClick={() => location.reload()}
-          className="w-full text-center py-1.5 font-mono text-[10.5px] uppercase tracking-widest z-40"
-          style={{ background: "var(--accent-soft)", color: "var(--accent)", borderBottom: "1px solid var(--accent-glow)" }}>
-          a newer version of Weaver is available — tap to reload
-        </button>
-      )}
-      <header className="topbar z-30">
-        <div className="flex items-center justify-between px-4 py-2">
-          <button className="text-left min-w-0" onClick={mode === "game" ? closeSave : undefined}>
-            <div className="font-display text-[16.5px] leading-tight truncate" style={{ fontVariationSettings: '"SOFT" 60, "WONK" 1' }}>
-              {title}
-            </div>
-            <div className="font-mono text-[9.5px] tracking-wider uppercase truncate" style={{ color: "var(--text-lo)" }}>
-              {subtitle}
-            </div>
+    <>
+      <header>
+        <div className="bar">
+          <button className="brand" onClick={() => open("Worlds")}>
+            <Sigil />
+            Weft
           </button>
-          <div className="flex items-center gap-1 shrink-0">
-            {/* THE WAY BACK IN. Every screen's guide runs itself once; this is how you get it again,
-                and it is the only control that is in the same place on every screen. */}
-            {currentTour && (
-              <button className="icon-btn" data-tour="help" onClick={() => setCoach(currentTour)}
-                aria-label="what does everything on this screen do" title="what does everything on this screen do">
-                <HelpCircle size={15} />
-              </button>
-            )}
-            <button className="icon-btn" onClick={() => setLightMode((v) => !v)} aria-label="toggle light and dark" title="toggle light and dark">
-              {lightMode ? <Moon size={14} /> : <Sun size={14} />}
+          <nav>
+            <button onClick={() => open("Worlds")}>
+              <BookOpen /> Worlds
             </button>
-            {mode === "game" && (
-              <button className="icon-btn" onClick={closeSave} aria-label="back to library" title="back to library">
-                <BookOpen size={14} />
-              </button>
-            )}
-          </div>
+            <button className="settings" onClick={() => open("Settings")} aria-label="Settings">
+              <Settings2 />
+              <span>Settings</span>
+            </button>
+            <button className="primary" onClick={() => open("New world")}>
+              <Plus /> New world
+            </button>
+          </nav>
         </div>
       </header>
-
-      <main className="flex-1 min-h-0 relative">
-        <AnimatePresence mode="wait">
-          {mode === "library" && (
-            <motion.div key="library" className="absolute inset-0"
-              initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}>
-              <Library onOpen={openSave} onForge={() => setMode("forge")} onCreated={(s) => { markVisited(); setSave(s); setMode("game"); setTab("play"); }} />
-            </motion.div>
-          )}
-          {mode === "forge" && (
-            <motion.div key="forge" className="absolute inset-0"
-              initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}>
-              <Forge onBack={() => setMode("library")} onGuide={() => setPrimer(true)}
-                onCreated={(s) => { markVisited(); setSave(s); setMode("game"); setTab("play"); }} />
-            </motion.div>
-          )}
-          {mode === "game" && save && (
-            <motion.div key={`game-${tab}`} className="absolute inset-0"
-              initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}>
-              {tab === "play" && <Play save={save} setSave={setSave} />}
-              {tab === "cast" && <Cast save={save} setSave={setSave} />}
-              {tab === "world" && <World save={save} onSave={setSave} />}
-              {tab === "chronicle" && <Chronicle save={save} onSave={setSave} />}
-              {tab === "journal" && <Journal save={save} onSave={setSave} />}
-              {tab === "settings" && <Settings save={save} setSave={setSave} onGuide={() => setPrimer(true)} />}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </main>
-
-      {/* ── FIRST RUN ── the only thing between a stranger and the Forge. Three sentences on what
-          this is, the one piece of syntax that is not guessable, and a door marked "I have played
-          this sort of thing". Never shown twice. */}
-      <AnimatePresence>
-        {welcome && (
-          <motion.div style={{ position: "fixed", inset: 0, zIndex: 110, display: "flex", alignItems: "center", justifyContent: "center", padding: 18 }}
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <div className="drawer-veil" style={{ position: "absolute", inset: 0 }} />
-            <motion.div className="card p-5" style={{ position: "relative", width: "100%", maxWidth: 400, maxHeight: "100%", overflowY: "auto" }}
-              initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.34, ease: [0.2, 0.8, 0.2, 1] }}>
-              <div className="font-display text-[23px] leading-tight mb-2" style={{ fontVariationSettings: '"SOFT" 60, "WONK" 1' }}>
-                Build a world, then play in it.
-              </div>
-              <div className="text-[13.5px] leading-relaxed space-y-2" style={{ color: "var(--text-mid)" }}>
-                <p>Describe a place. The engine creates the characters, what each of them wants, and the problems already underway.</p>
-                <p>Then you play a character there. There is no fixed plot.</p>
-                <p style={{ color: "var(--text-lo)" }}>
-                  The one thing to know: in the message box{" "}
-                  <span style={{ fontFamily: "var(--font-mono)", color: "var(--accent)" }}>"quotes"</span> are spoken,{" "}
-                  <span style={{ fontFamily: "var(--font-mono)", color: "var(--accent)" }}>*asterisks*</span> are private thoughts,
-                  and the rest is what you do.
-                </p>
-              </div>
-
-              <button className="btn btn-accent w-full mt-4" style={{ height: 46 }}
-                onClick={() => { markVisited(); setWelcome(false); }}>
-                Build a world
+      <main>
+        <section className="play">
+          <div className="hero">
+            <Landscape kind={w.name} moons={w.moons} night={w.clock % 1440 >= 1200 || w.clock % 1440 < 360} />
+            <div className="caption">
+              <button className="worldname" onClick={() => open("Worlds")}>
+                <Landmark />
+                {w.name}
+                <ChevronDown />
               </button>
-              <div className="flex gap-2 mt-2">
-                <button className="btn flex-1" onClick={() => setPrimer(true)}>Cheat sheet</button>
-                <button className="btn flex-1" onClick={() => { markVisited(); setGuidesOff(true); setWelcome(false); }}>
-                  Skip the guides
+              <h1>{w.places[w.place].name}</h1>
+              <div className="date">
+                <Sun /> Day {day(w.clock)} <i /> {time(w.clock)}{" "}
+                {w.stopped ? " · Time stopped" : w.weather ? " · " + w.weather : ""}
+              </div>
+            </div>
+          </div>
+          <div className="mobile">
+            <button onClick={() => open("Travel")}>
+              <Compass />
+              Travel
+            </button>
+            <button onClick={() => open("People")}>
+              <Users />
+              {locals.length} here
+            </button>
+            <button onClick={() => open("Changes")}>
+              <Feather />
+              Changes
+            </button>
+            <button onClick={() => open("Create")}>
+              <Plus />
+              Create
+            </button>
+          </div>
+          <div className="story" aria-label="Story">
+            {w.journal.length > limit && (
+              <button className="link" onClick={() => show(limit + 30)}>
+                Show earlier events
+              </button>
+            )}
+            {w.journal.slice(-limit).map((e, i) => {
+              const turn = w.journal.length - Math.min(limit, w.journal.length) + i
+              const name = w.people.find((p) => p.id === e.voice)?.name
+              return (
+                <article key={turn}>
+                  {e.command ? (
+                    <div className="command">
+                      <div className="eyebrow">
+                        {e.command.mode === "Make happen" ? <WandSparkles /> : <Feather />}
+                        {e.command.mode} · {time(e.clock)}
+                        {e.fact && !e.fact.active ? " · past" : ""}
+                      </div>
+                      <p>{e.command.mode === "Speak" ? "“" + e.command.text + "”" : e.command.text}</p>
+                    </div>
+                  ) : (
+                    <div className="eyebrow">
+                      <Sparkles /> Opening scene
+                    </div>
+                  )}
+                  {e.command?.mode === "Make happen" && (
+                    <div className="bound">
+                      <Check />
+                      {e.fact?.active ? "Saved" : "Superseded"}
+                      {e.targets.length
+                        ? " · " +
+                          w.people
+                            .filter((p) => e.targets.includes(p.id))
+                            .map((p) => p.name)
+                            .join(", ")
+                        : ""}
+                    </div>
+                  )}
+                  {e.lines.map((l, j) => (
+                    <p key={j}>{l}</p>
+                  ))}
+                  {e.automatic && (
+                    <>
+                      {name && <div className="speaker">{name}</div>}
+                      {e.automatic.map((s, j) => (
+                        <p key={j}>{s}</p>
+                      ))}
+                    </>
+                  )}
+                  {e.model && <small className="reported">{e.model}</small>}
+                  {e.notice && <div className="alert">{e.notice}</div>}
+                </article>
+              )
+            })}
+            <div ref={end} />
+          </div>
+          <footer>
+            {error && !panel && (
+              <div className="alert" role="alert">
+                {error}
+              </div>
+            )}
+            <form
+              className="composer"
+              onSubmit={(ev) => {
+                ev.preventDefault()
+                void send(command)
+              }}
+            >
+              <div className="tools">
+                {modes.map(([m, Icon]) => (
+                  <button
+                    className={mode === m ? "active" : ""}
+                    type="button"
+                    key={m}
+                    onClick={() => {
+                      setMode(m)
+                      aim("")
+                      input.current?.focus()
+                    }}
+                  >
+                    <Icon />
+                    {m}
+                  </button>
+                ))}
+                <span className="spacer" />
+                <button type="button" aria-label="Wait" onClick={() => open("Wait")}>
+                  <Hourglass />
+                  <span>Wait</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Undo turn"
+                  disabled={!w.journal.at(-1)?.before || !!busy}
+                  onClick={() =>
+                    void task("Undoing…", async () => {
+                      const prev = undo(w)
+                      await save(prev, w.revision)
+                      setWorld(prev)
+                      aim("")
+                    })
+                  }
+                >
+                  <Undo2 />
                 </button>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {coach && <Coach key={coach} steps={TOURS[coach]} onDone={() => setCoach(null)} />}
-      {primer && <Primer onClose={() => setPrimer(false)} />}
-
-      {mode === "game" && save && (
-        <nav className="tabbar z-30">
-          <div className="flex items-stretch px-2" data-tour="tabs">
-            {TABS.map(({ id, label, icon: Icon }) => {
-              const active = tab === id;
-              return (
-                <button key={id} onClick={() => setTab(id)}
-                  className={active ? "tab-btn on" : "tab-btn"}
-                  aria-label={label} aria-current={active ? "page" : undefined} title={label}>
-                  <Icon size={20} />
-                  {active && (
-                    <motion.div layoutId="tab-dot" className="tab-dot"
-                      transition={{ type: "spring", stiffness: 500, damping: 38 }} />
-                  )}
-                </button>
-              );
-            })}
+              <textarea
+                aria-label="Your move"
+                maxLength={3000}
+                ref={input}
+                rows={2}
+                value={text}
+                disabled={!!busy}
+                onChange={(e) => write(e.target.value)}
+                placeholder={
+                  mode === "Make happen"
+                    ? "Set the outcome. For example, the ferry arrives early."
+                    : mode === "Speak"
+                      ? "What do you say?"
+                      : "What do you do?"
+                }
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing &&
+                    matchMedia("(pointer:fine)").matches
+                  ) {
+                    e.preventDefault()
+                    void send(command)
+                  }
+                }}
+              />
+              <div className="sendbar">
+                <label className="target">
+                  <MapPin />
+                  <select aria-label="Target" value={target} onChange={(e) => aim(e.target.value)}>
+                    <option value="">
+                      Auto{current.length ? " · " + current.map((p) => p.name).join(", ") : " target"}
+                    </option>
+                    {mode !== "Speak" && <option value="world">Environment</option>}
+                    <option value="all">Everyone here</option>
+                    {(mode === "Speak" ? locals.filter(awake) : w.people).map((p) => (
+                      <option value={p.id} key={p.id}>
+                        {p.name}
+                        {p.location !== w.place ? " · " + w.places[p.location].name : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="spacer" />
+                {busy ? (
+                  <button type="button" className="stop" onClick={() => stop.current?.abort()}>
+                    <Square />
+                    {busy}
+                  </button>
+                ) : (
+                  <button type="submit" className="send" aria-label="Send move" disabled={!text.trim()}>
+                    <ArrowUp />
+                  </button>
+                )}
+              </div>
+            </form>
+            <div className="footnote">
+              <button onClick={() => open("Settings")}>
+                <span className="dot" />
+                {online ? config.model : "Local simulation · Connect a writer"}
+              </button>
+              <span>Turn {w.journal.length - 1}</span>
+            </div>
+          </footer>
+        </section>
+        <aside>
+          <div className="card">
+            <div className="railTitle">
+              <Compass />
+              World map
+              <button onClick={() => open("Travel")}>
+                Travel <ArrowUpRight />
+              </button>
+            </div>
+            <Atlas world={w} travel={visit} />
           </div>
-        </nav>
-      )}
-    </div>
-  );
+          <div className="card">
+            <div className="railTitle">
+              <Users />
+              Nearby <b>{locals.length}</b>
+              <button onClick={() => open("People")}>
+                All people
+                <ChevronRight />
+              </button>
+            </div>
+            {nearby.length ? nearby : <small>You’re alone here.</small>}
+          </div>
+          <div className="card extras">
+            <button onClick={() => open("Changes")}>
+              <Feather />
+              Changes <b>{activeFacts.length}</b>
+              <ChevronRight />
+            </button>
+            <button onClick={() => open("Create")}>
+              <Plus />
+              Create a person or place
+            </button>
+          </div>
+        </aside>
+      </main>
+      <dialog
+        ref={dialog}
+        onCancel={(e) => {
+          e.preventDefault()
+          open(null)
+        }}
+        onClick={(e) => {
+          if (e.target === dialog.current) open(null)
+        }}
+      >
+        <div className="sheet">
+          <div className="sheetTop">
+            <h2>{panelTitle}</h2>
+            <button aria-label="Close" onClick={() => open(null)}>
+              <X />
+            </button>
+          </div>
+          {panel === "Settings" && (
+            <>
+              <p>
+                Play locally with a small set of rules and replies. For open-ended conversation and custom
+                worlds, connect an OpenRouter model that supports JSON.
+              </p>
+              <label>
+                OpenRouter key
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={draft.key}
+                  onChange={(e) => tune({ ...draft, key: e.target.value.trim(), online: true })}
+                />
+              </label>
+              {!draft.key && localStorage.getItem("weft-openrouter-key") && (
+                <button
+                  onClick={() =>
+                    tune({ ...draft, key: localStorage.getItem("weft-openrouter-key")!, online: true })
+                  }
+                >
+                  Use my saved Weft key
+                </button>
+              )}
+              <label>
+                Exact model ID
+                <input
+                  value={draft.model}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="provider/model"
+                  onChange={(e) => tune({ ...draft, model: e.target.value.trim(), online: true })}
+                />
+              </label>
+              <label className="row">
+                <input
+                  type="checkbox"
+                  checked={draft.online}
+                  onChange={(e) => tune({ ...draft, online: e.target.checked })}
+                />
+                Use writer
+              </label>
+              <p>
+                Your key stays on this device and goes directly to OpenRouter. Each online move sends scene
+                details and recent history. Provider charges apply. No substitute model.
+              </p>
+              <button
+                className="primary"
+                disabled={draft.online && (!draft.key || !draft.model)}
+                onClick={() => {
+                  localStorage.setItem(configKey, JSON.stringify(draft))
+                  configure(draft)
+                  open(null)
+                }}
+              >
+                Save settings
+              </button>
+            </>
+          )}
+          {panel === "Worlds" && (
+            <>
+              <p>{w.premise}</p>
+              <p>Playing as {w.player}</p>
+              <div className="row">
+                <button onClick={() => void download(w).catch((e) => fail(message(e)))}>
+                  <Download />
+                  Export
+                </button>
+                <label className="upload">
+                  <Upload />
+                  Import
+                  <input
+                    type="file"
+                    accept=".json"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file)
+                        void task("Reading…", async () => {
+                          const game = imported(JSON.parse(await file.text()))
+                          await save(game)
+                          enter(game)
+                        })
+                    }}
+                  />
+                </label>
+                <button onClick={() => open("New world")}>
+                  <Plus />
+                  New
+                </button>
+              </div>
+              {worlds.map((game) => (
+                <button
+                  key={game.id}
+                  className="item"
+                  onClick={() => void task("Opening…", async () => enter((await load(game.id))!))}
+                >
+                  <BookOpen />
+                  {game.name}
+                  <small>
+                    Day {day(game.clock)} · {game.journal.length - 1} moves
+                  </small>
+                </button>
+              ))}
+              <p>Weft 2 keeps its worlds separate. Earlier saves stay on your device for use with beta 8.</p>
+            </>
+          )}
+          {panel === "New world" && (
+            <>
+              <p>Start a separate story. Your current world stays in Worlds.</p>
+              <label>
+                Setting
+                <select value={seed} onChange={(e) => pick(e.target.value)}>
+                  <option>Greyhaven</option>
+                  <option>Pale Meridian</option>
+                  <option>Custom</option>
+                </select>
+              </label>
+              {seed === "Custom" ? (
+                <label>
+                  World brief
+                  <textarea
+                    rows={4}
+                    value={brief}
+                    onChange={(e) => describe(e.target.value)}
+                    placeholder="Where and when? Who lives here? What’s happening?"
+                  />
+                </label>
+              ) : (
+                <p>{seed === "Greyhaven" ? harbour.premise : orbital.premise}</p>
+              )}
+              <label>
+                Your character
+                <input
+                  value={player}
+                  onChange={(e) => identify(e.target.value)}
+                  placeholder="A traveler looking for work"
+                  maxLength={350}
+                />
+              </label>
+              <button
+                className="primary"
+                disabled={!!busy || (seed === "Custom" && !!online && !brief.trim())}
+                onClick={start}
+              >
+                {busy || (seed === "Custom" && !online ? "Connect writer" : "Enter world")}
+              </button>
+              {busy && <button onClick={() => stop.current?.abort()}>Cancel</button>}
+            </>
+          )}
+
+          {panel === "Travel" && (
+            <>
+              <p>Walking to another location takes five minutes. People keep moving while you travel.</p>
+              {w.places.map((l, i) => (
+                <button key={i} disabled={i === w.place} className="item" onClick={() => visit(i)}>
+                  <MapPin />
+                  {l.name}
+                  <small>{i === w.place ? "Here" : "Go →"}</small>
+                </button>
+              ))}
+            </>
+          )}
+          {panel === "People" &&
+            w.people.map((p) => (
+              <button className="item" key={p.id} onClick={() => choose(p.id)}>
+                {p.name}
+                <small>
+                  {p.state === "gone" ? "Gone" : w.places[p.location].name} · {label(p)}
+                </small>
+              </button>
+            ))}
+          {panel === "Person" && selected && (
+            <>
+              <p>
+                {selected.role} · {selected.pronouns} · {label(selected)}
+              </p>
+              <p>{selected.state === "gone" ? "Banished" : w.places[selected.location].name}</p>
+              <div className="row">
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setMode("Make happen")
+                    aim(person)
+                    open(null)
+                    input.current?.focus()
+                  }}
+                >
+                  <WandSparkles />
+                  Make happen
+                </button>
+                {locals.includes(selected) && ["well", "injured"].includes(selected.state) && (
+                  <button
+                    onClick={() => {
+                      setMode("Speak")
+                      aim(person)
+                      open(null)
+                      input.current?.focus()
+                    }}
+                  >
+                    <MessageCircle />
+                    Speak
+                  </button>
+                )}
+              </div>
+              <details>
+                <summary>Edit identity</summary>
+                <form
+                  onSubmit={(ev) => {
+                    ev.preventDefault()
+                    const fields = new FormData(ev.currentTarget)
+                    const next = copy(w)
+                    const p = next.people.find((a) => a.id === person)!
+                    p.role = String(fields.get("role")).trim()
+                    p.pronouns = String(fields.get("pronouns")) as Voice
+                    next.revision++
+                    next.updated = Date.now()
+                    void task("Saving…", async () => {
+                      await save(next, w.revision)
+                      setWorld(next)
+                      panelTo(null)
+                    })
+                  }}
+                >
+                  <label>
+                    Role
+                    <input name="role" maxLength={55} required defaultValue={selected.role} />
+                  </label>
+                  <label>
+                    Pronouns
+                    <select name="pronouns" defaultValue={selected.pronouns}>
+                      <option>she/her</option>
+                      <option>he/him</option>
+                      <option>they/them</option>
+                    </select>
+                  </label>
+                  <button className="primary">Save identity</button>
+                </form>
+              </details>
+              <details>
+                <summary>Private life</summary>
+                <p>{selected.goal}</p>
+                <p>Next destination · {w.places[selected.destination].name}</p>
+                {selected.memories
+                  .slice()
+                  .reverse()
+                  .map((s, i) => (
+                    <p key={i}>{s}</p>
+                  ))}
+              </details>
+            </>
+          )}
+          {panel === "Wait" &&
+            [5, 15, 60, 360, 1440].map((n) => (
+              <button
+                key={n}
+                className="item"
+                onClick={() => void send({ mode: "Wait", text: n + " minutes", minutes: n })}
+              >
+                <Clock3 />
+                {n < 60 ? n + " minutes" : n / 60 + " hours"}
+                <small>{time(w.clock + n)}</small>
+              </button>
+            ))}
+          {panel === "Changes" && (
+            <>
+              <p>
+                Play your character with Act and Speak. Use Make happen once to set an outcome, such as “The
+                ferry arrives early” or “My friend finds a job.” Then you return to Act. People see the event
+                without automatically knowing its cause.
+              </p>
+              {activeFacts
+                .slice()
+                .reverse()
+                .map((f) => (
+                  <p key={f.turn}>
+                    <small>
+                      Turn {f.turn} · {w.places[f.place].name}
+                    </small>
+                    <br />
+                    {f.text}
+                  </p>
+                ))}
+              <button
+                className="primary"
+                onClick={() => {
+                  setMode("Make happen")
+                  open(null)
+                  input.current?.focus()
+                }}
+              >
+                Make something happen
+              </button>
+            </>
+          )}
+          {panel === "Create" && (
+            <form
+              onSubmit={(ev) => {
+                ev.preventDefault()
+                const form = new FormData(ev.currentTarget)
+                const read = (k: string) => String(form.get(k) || "").trim()
+                const name = read("name")
+                if (!name) return
+                void send({
+                  mode: "Create",
+                  text: name,
+                  person:
+                    creation === "Person"
+                      ? {
+                          name,
+                          role: read("role"),
+                          pronouns: read("pronouns") as Voice,
+                          location: w.place,
+                          destination: (w.place + 1) % w.places.length,
+                          goal: read("goal") || "Get to know the area",
+                          line: read("line") || "Do I know you?",
+                          work: "looks around",
+                        }
+                      : undefined,
+                })
+              }}
+            >
+              <label>
+                Create
+                <select value={creation} onChange={(e) => create(e.target.value)}>
+                  <option>Person</option>
+                  <option>Place</option>
+                </select>
+              </label>
+              <label>
+                Name
+                <input name="name" required maxLength={36} />
+              </label>
+              {creation === "Person" && (
+                <>
+                  <label>
+                    Role
+                    <input name="role" required maxLength={55} />
+                  </label>
+                  <label>
+                    Pronouns
+                    <select name="pronouns">
+                      <option>she/her</option>
+                      <option>he/him</option>
+                      <option>they/them</option>
+                    </select>
+                  </label>
+                  <label>
+                    Private goal
+                    <input name="goal" maxLength={200} />
+                  </label>
+                  <label>
+                    First reply
+                    <input name="line" maxLength={220} />
+                  </label>
+                </>
+              )}
+              <button className="primary">Create {creation.toLowerCase()}</button>
+            </form>
+          )}
+          {error && (
+            <p className="alert" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      </dialog>
+    </>
+  )
 }
+const root = createRoot(document.getElementById("root")!)
+async function boot() {
+  const last = localStorage.getItem(lastKey)
+  let world = last ? await load(last) : undefined
+  if (!world) world = (await library())[0]
+  if (!world) {
+    world = begin(harbour)
+    await save(world)
+  }
+  localStorage.setItem(lastKey, world.id)
+  root.render(<Game initial={world} />)
+}
+void boot().catch((e) => root.render(<p>Could not open local storage. {message(e)}</p>))
