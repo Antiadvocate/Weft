@@ -1,3 +1,4 @@
+import { freshArrival } from "./arrival"
 import React, { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import {
@@ -39,12 +40,13 @@ import {
   label,
   orbital,
   time,
+  view,
   type Command,
   type Mode,
   type Voice,
   type World,
 } from "./world"
-import { play, targets, undo } from "./engine"
+import { play, undo } from "./engine"
 import { defaults, generate, type Config } from "./writer"
 import { download, imported, library, load, reactToTurn, save } from "./store"
 import "./style.css"
@@ -54,6 +56,7 @@ const configKey = "weft2.settings",
 type Panel =
   | "Worlds"
   | "New world"
+  | "Fresh arrival"
   | "Settings"
   | "Travel"
   | "People"
@@ -90,7 +93,9 @@ function Game({ initial }: { initial: World }) {
   const [busy, setBusy] = useState("")
   const [seed, pick] = useState("Greyhaven")
   const [brief, describe] = useState(""),
-    [player, identify] = useState("")
+    [player, identify] = useState(""),
+    [known, share] = useState(""),
+    [startAt, arrive] = useState(0)
   const [creation, create] = useState("Person")
   const dialog = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
@@ -100,13 +105,23 @@ function Game({ initial }: { initial: World }) {
   const locals = here(w),
     selected = w.people.find((p) => p.id === person)
   const command = { mode, text, target }
-  const current = targets(w, command)
   const activeFacts = facts(w)
   const online = config.online && config.key && config.model
   function open(p: Panel | null) {
     if (lock.current) return
     fail("")
     if (p === "Settings") tune(config)
+    if (p === "Fresh arrival") {
+      describe(w.premise)
+      identify(w.player)
+      share("")
+      arrive(w.place)
+    }
+    if (p === "New world" && panel === "Fresh arrival") {
+      describe("")
+      identify("")
+      share("")
+    }
     if (p === "Worlds")
       library()
         .then(setWorlds)
@@ -118,7 +133,7 @@ function Game({ initial }: { initial: World }) {
     open("Person")
   }
   function visit(i: number) {
-    if (w.place !== i) void send({ mode: "Travel", text: w.places[i].name })
+    if (w.journey || w.place !== i) void send({ mode: "Travel", place: i, text: w.places[i].name })
   }
   useEffect(() => {
     if (panel) {
@@ -160,38 +175,52 @@ function Game({ initial }: { initial: World }) {
   async function send(c: Command) {
     if (!c.text.trim()) return
     await task("Saving…", async (ctrl) => {
-      const next = play(w, c)
+      const interpret = online && ["Speak", "Act", "Make happen"].includes(c.mode)
+      const next = play(w, c, interpret ? "pending" : undefined)
       await save(next, w.revision)
       setWorld(next)
       if (c.mode === "Make happen") setMode("Act")
       panelTo(null)
       if (["Make happen", "Act", "Speak"].includes(c.mode)) write("")
       if (c.mode !== "Speak" || !here(next).some((p) => p.id === target && awake(p))) aim("")
-      if (!online || c.mode === "Create") return
-      setBusy("Saved · Writing reactions…")
+      if (!interpret) return
+      setBusy("Saved · Interpreting move…")
       try {
         setWorld(await reactToTurn(next, config, ctrl))
       } catch (e) {
+        setWorld((await load(next.id)) ?? next)
         fail("Your move was saved. " + message(e))
       }
     })
   }
   async function start() {
-    if (seed === "Custom" && !online) {
+    const fresh = panel === "Fresh arrival"
+    if (!fresh && seed === "Custom" && !online) {
       open("Settings")
       return
     }
     await task("Building world…", async (ctrl) => {
+      if (fresh) {
+        const game = freshArrival(w, startAt, player, known.trim(), brief.trim() || w.name)
+        await save(game)
+        enter(game)
+        describe("")
+        identify("")
+        share("")
+        return
+      }
       const source =
         seed === "Custom"
-          ? await generate(config, brief, player, ctrl.signal)
+          ? await generate(config, brief, ctrl.signal)
           : seed === "Greyhaven"
             ? harbour
             : orbital
-      const game = begin(source, player.trim() || "A stranger")
+      const game = begin(source, player.trim() || "A stranger", known.trim())
       await save(game)
       enter(game)
       describe("")
+      identify("")
+      share("")
     })
   }
   const nearby = locals.map((p) => (
@@ -232,14 +261,18 @@ function Game({ initial }: { initial: World }) {
       <main>
         <section className="play">
           <div className="hero">
-            <Landscape kind={w.name} moons={w.moons} night={w.clock % 1440 >= 1200 || w.clock % 1440 < 360} />
+            <Landscape
+              kind={w.art ?? "other"}
+              moons={w.moons}
+              night={w.clock % 1440 >= 1200 || w.clock % 1440 < 360}
+            />
             <div className="caption">
               <button className="worldname" onClick={() => open("Worlds")}>
                 <Landmark />
                 {w.name}
                 <ChevronDown />
               </button>
-              <h1>{w.places[w.place].name}</h1>
+              <h1>{view(w).name}</h1>
               <div className="date">
                 <Sun /> Day {day(w.clock)} <i /> {time(w.clock)}{" "}
                 {w.stopped ? " · Time stopped" : w.weather ? " · " + w.weather : ""}
@@ -292,7 +325,7 @@ function Game({ initial }: { initial: World }) {
                   {e.command?.mode === "Make happen" && (
                     <div className="bound">
                       <Check />
-                      {e.fact?.active ? "Saved" : "Superseded"}
+                      {e.pending ? "Pending" : e.fact?.active ? "Saved" : "Superseded"}
                       {e.targets.length
                         ? " · " +
                           w.people
@@ -315,6 +348,26 @@ function Game({ initial }: { initial: World }) {
                   )}
                   {e.model && <small className="reported">{e.model}</small>}
                   {e.notice && <div className="alert">{e.notice}</div>}
+                  {e.pending && !busy && turn === w.journal.length - 1 && (
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() =>
+                        online
+                          ? void task("Interpreting move…", async (ctrl) => {
+                              try {
+                                setWorld(await reactToTurn(w, config, ctrl))
+                              } catch (err) {
+                                setWorld((await load(w.id)) ?? w)
+                                throw err
+                              }
+                            })
+                          : open("Settings")
+                      }
+                    >
+                      {online ? "Retry interpretation" : "Connect writer"}
+                    </button>
+                  )}
                 </article>
               )
             })}
@@ -401,12 +454,10 @@ function Game({ initial }: { initial: World }) {
                 <label className="target">
                   <MapPin />
                   <select aria-label="Target" value={target} onChange={(e) => aim(e.target.value)}>
-                    <option value="">
-                      Auto{current.length ? " · " + current.map((p) => p.name).join(", ") : " target"}
-                    </option>
+                    <option value="">{online ? "In context" : "No target"}</option>
                     {mode !== "Speak" && <option value="world">Environment</option>}
                     <option value="all">Everyone here</option>
-                    {(mode === "Speak" ? locals.filter(awake) : w.people).map((p) => (
+                    {(mode === "Speak" ? locals.filter(awake) : mode === "Act" ? locals : w.people).map((p) => (
                       <option value={p.id} key={p.id}>
                         {p.name}
                         {p.location !== w.place ? " · " + w.places[p.location].name : ""}
@@ -430,7 +481,7 @@ function Game({ initial }: { initial: World }) {
             <div className="footnote">
               <button onClick={() => open("Settings")}>
                 <span className="dot" />
-                {online ? config.model : "Local simulation · Connect a writer"}
+                {online ? config.model : "Offline journal · Connect a writer"}
               </button>
               <span>Turn {w.journal.length - 1}</span>
             </div>
@@ -491,8 +542,8 @@ function Game({ initial }: { initial: World }) {
           {panel === "Settings" && (
             <>
               <p>
-                Play locally with a small set of rules and replies. For open-ended conversation and custom
-                worlds, connect an OpenRouter model that supports JSON.
+                Travel, Wait and Create work offline. For free-form moves, conversation and custom worlds,
+                connect an OpenRouter model that supports JSON.
               </p>
               <label>
                 OpenRouter key
@@ -531,8 +582,10 @@ function Game({ initial }: { initial: World }) {
                 Use writer
               </label>
               <p>
-                Your key stays on this device and goes directly to OpenRouter. Each online move sends scene
-                details and recent history. Provider charges apply. No substitute model.
+                Your key stays on this device and goes directly to OpenRouter. Free-form moves send world
+                details and recent history for interpretation. One optional second request writes a witness’s
+                reaction. Both use this model. Provider charges apply. Offline, free-form text is journaled
+                without interpretation.
               </p>
               <button
                 className="primary"
@@ -551,6 +604,11 @@ function Game({ initial }: { initial: World }) {
             <>
               <p>{w.premise}</p>
               <p>Playing as {w.player}</p>
+              {!!w.belongings?.length && <p>Carrying · {w.belongings.join(", ")}</p>}
+              <button className="primary" onClick={() => open("Fresh arrival")}>
+                Fresh arrival
+              </button>
+              <p>Enter a copy of this setting with no prior encounters. This playthrough stays here.</p>
               <div className="row">
                 <button onClick={() => void download(w).catch((e) => fail(message(e)))}>
                   <Download />
@@ -595,6 +653,28 @@ function Game({ initial }: { initial: World }) {
               <p>Weft 2 keeps its worlds separate. Earlier saves stay on your device for use with beta 8.</p>
             </>
           )}
+          {panel === "Fresh arrival" && (
+            <>
+              <p>
+                Start a separate copy with the same places and cast. Review the setting and remove any unwanted
+                backstory. Prior dialogue, assignments and introductions stay in the original.
+              </p>
+              <label>
+                Starting place
+                <select value={startAt} onChange={(e) => arrive(Number(e.target.value))}>
+                  {w.places.map((pl, i) => (
+                    <option value={i} key={i}>
+                      {pl.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Setting
+                <textarea rows={4} value={brief} onChange={(e) => describe(e.target.value)} />
+              </label>
+            </>
+          )}
           {panel === "New world" && (
             <>
               <p>Start a separate story. Your current world stays in Worlds.</p>
@@ -619,21 +699,40 @@ function Game({ initial }: { initial: World }) {
               ) : (
                 <p>{seed === "Greyhaven" ? harbour.premise : orbital.premise}</p>
               )}
+            </>
+          )}
+          {(panel === "New world" || panel === "Fresh arrival") && (
+            <>
               <label>
-                Your character
-                <input
+                Your character · private notes
+                <textarea
+                  rows={2}
                   value={player}
                   onChange={(e) => identify(e.target.value)}
-                  placeholder="A traveler looking for work"
-                  maxLength={350}
+                  placeholder="Optional. Name, age, background…"
+                  maxLength={1200}
                 />
               </label>
+              <label>
+                What locals already know
+                <input
+                  value={known}
+                  onChange={(e) => share(e.target.value)}
+                  placeholder="Nothing. We’ve never met."
+                  maxLength={600}
+                />
+              </label>
+              <p>
+                Leave both blank to just be there. Private notes stay on this device. Only the setting goes to
+                the world generator.
+              </p>
               <button
                 className="primary"
-                disabled={!!busy || (seed === "Custom" && !!online && !brief.trim())}
+                disabled={!!busy || (panel === "New world" && seed === "Custom" && !!online && !brief.trim())}
                 onClick={start}
               >
-                {busy || (seed === "Custom" && !online ? "Connect writer" : "Enter world")}
+                {busy ||
+                  (panel === "New world" && seed === "Custom" && !online ? "Connect writer" : "Enter world")}
               </button>
               {busy && <button onClick={() => stop.current?.abort()}>Cancel</button>}
             </>
@@ -641,12 +740,23 @@ function Game({ initial }: { initial: World }) {
 
           {panel === "Travel" && (
             <>
-              <p>Walking to another location takes five minutes. People keep moving while you travel.</p>
+              <p>
+                {w.journey
+                  ? "Choose where to return to the ground."
+                  : "Walking to another location takes five minutes. People keep moving while you travel."}
+              </p>
               {w.places.map((l, i) => (
-                <button key={i} disabled={i === w.place} className="item" onClick={() => visit(i)}>
+                <button
+                  key={i}
+                  disabled={!w.journey && i === w.place}
+                  className="item"
+                  onClick={() => visit(i)}
+                >
                   <MapPin />
                   {l.name}
-                  <small>{i === w.place ? "Here" : "Go →"}</small>
+                  <small>
+                    {!w.journey && i === w.place ? "Here" : w.journey?.kind === "airborne" ? "Land →" : "Go →"}
+                  </small>
                 </button>
               ))}
             </>
@@ -730,6 +840,7 @@ function Game({ initial }: { initial: World }) {
               <details>
                 <summary>Private life</summary>
                 <p>{selected.goal}</p>
+                {selected.belief && <p>Impression · {selected.belief}</p>}
                 <p>Next destination · {w.places[selected.destination].name}</p>
                 {selected.memories
                   .slice()

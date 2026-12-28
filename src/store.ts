@@ -67,9 +67,14 @@ export async function reactToTurn(w: World, config: Config, controller: AbortCon
     if (result?.kind !== "completed") throw Error(result?.message || "Writer interrupted.")
     return (await load(w.id))!
   }
-  const updated = await enrich(w, config, controller.signal)
-  updated.revision++
-  await save(updated, w.revision)
+  let expected = w.revision
+  const commit = async (next: World) => {
+    next.revision = expected + 1
+    await save(next, expected)
+    expected++
+  }
+  const updated = await enrich(w, config, controller.signal, commit)
+  await commit(updated)
   return updated
 }
 async function nativeCancel(token: string) {
@@ -99,6 +104,14 @@ export function imported(raw: any): World {
       !Array.isArray(v.focus)
     )
       throw error
+    if (
+      v.journey &&
+      (!["outside", "aboard", "airborne"].includes(v.journey.kind) ||
+        !valid(v.journey.scene) ||
+        (v.journey.vehicle !== undefined && !valid(v.journey.vehicle)))
+    )
+      throw error
+    if (v.belongings && (!Array.isArray(v.belongings) || !v.belongings.every(valid))) throw error
     if (v.clock < 0 || v.clock > 1e9 || !Number.isInteger(v.moons) || v.moons < 0 || v.moons > 3) throw error
     if (
       v.event &&
@@ -115,6 +128,10 @@ export function imported(raw: any): World {
         p.id !== "p" + index ||
         !v.places[p.location] ||
         !v.places[p.destination] ||
+        (p.belief !== undefined && !valid(p.belief)) ||
+        (p.localNews !== undefined &&
+          (!Array.isArray(p.localNews) ||
+            p.localNews.some((n) => !valid(n?.account) || !Number.isInteger(n.turn)))) ||
         !Array.isArray(p.memories) ||
         !p.memories.every(valid) ||
         !Number.isSafeInteger(p.next) ||
@@ -132,9 +149,13 @@ export function imported(raw: any): World {
   )
     throw error
   if (![w.player, w.premise, w.name, w.weather].every(valid)) throw error
+  if ([w.commonKnowledge, w.known, w.landscape].some((x) => x !== undefined && !valid(x))) throw error
   check(w)
   for (const e of w.journal) {
     if (
+      (e.pending && (!e.command || !e.before || e !== w.journal.at(-1))) ||
+      (e.perception !== undefined &&
+        (!e.perception || typeof e.perception !== "object" || !Object.values(e.perception).every(valid))) ||
       !Number.isInteger(e.clock) ||
       !w.places[e.place] ||
       !Array.isArray(e.lines) ||

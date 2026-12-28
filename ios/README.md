@@ -1,8 +1,10 @@
-# Weft 2 · First beta
+# Weft 2 · Beta 2
 
-Start in Greyhaven or Pale Meridian. Use **Act** or **Speak** to play an ordinary character. Use **Make happen** for one guaranteed event. The game then returns to Act.
+Open **Worlds → Fresh arrival** to start a separate copy of a setting. Leave the character fields empty to arrive as a stranger. Characters can remember what they saw, heard or guessed. Follow the player's viewpoint when leaving a conversation.
 
-Both starting worlds play locally. For open-ended conversations and custom settings, enter an OpenRouter key and a JSON-capable model ID in **Settings**. The game saves the move before the optional writer starts. A failed response leaves the move intact.
+Free-form moves now use your selected JSON-capable OpenRouter model in **Settings**. Interpretation uses one request and a witness may use one more. Charges apply. If the first request fails, tap **Retry interpretation**. The world saves before a witness responds.
+
+Offline, **Travel**, **Wait**, **Create** and schedules still work. Offline free-form moves are journal entries. **Make happen** also records a fact.
 
 ## Install
 

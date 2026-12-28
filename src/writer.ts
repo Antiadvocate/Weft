@@ -1,4 +1,6 @@
-import { awake, clean, copy, day, facts, here, label, time, validateSeed, type World } from "./world"
+import { arrivalSeed } from "./arrival"
+import { play } from "./engine"
+import { clean, copy, day, facts, here, label, time, view, validateSeed, type World } from "./world"
 export interface Config {
   key: string
   model: string
@@ -17,7 +19,7 @@ async function request(config: Config, system: string, context: unknown, signal:
         { role: "user", content: JSON.stringify(context) },
       ],
       max_tokens: budget,
-      temperature: 0.83,
+      temperature: system === reader ? 0.25 : 0.83,
       reasoning: { enabled: false },
       response_format: { type: "json_object" },
     }),
@@ -40,126 +42,131 @@ async function request(config: Config, system: string, context: unknown, signal:
     throw Error("The writer returned an unreadable reply.")
   }
 }
-const forge =
-  "Build an original, lived-in setting for interactive fiction from the player's brief. Respect named relationships, ages, titles, pronouns and period. Begin with a concrete activity already in progress. Address the player as you, leave their choices open and show only what is visible. Give each person a distinct private goal. Return JSON only with event (object with actor, the zero-based index of a person, action describing what happens when they reach their destination, blocked describing the visible result if they never arrive), name, premise, opening (two or three natural paragraphs separated by newlines), places (five objects with name and scene, a short physical description), and people (six to ten objects with name, role, pronouns, location and destination as zero-based place indices, goal, work as a present-tense verb phrase without a subject, and line as a short spoken reply). The player starts at place 0 with at least one other person. Keep the player out of people."
-export async function generate(config: Config, brief: string, player: string, signal: AbortSignal) {
-  const response = await request(config, forge, { brief, player }, signal, 5800)
-  const seed = validateSeed(response.result)
-  seed.premise = brief + "\n" + seed.premise
-  return seed
+const forge = `Build a setting that exists before a visitor arrives. Describe the physical surroundings and the ordinary work residents are doing for themselves. Leave the visitor out of the cast, local history and everyone’s goals. Keep the player's brief authoritative. The player decides who they are, how they got here and whether to get involved.
+Return JSON with name, commonKnowledge (only the era and ordinary local knowledge, excluding secrets and visitor details), landscape (terrain visible from a height), places (five objects with name and scene, a physical description in third person) and people (six to ten objects with name, role, pronouns (he/him, she/her or they/them consistent with identity and group size), location and destination as zero-based place indices, goal, work as a present-tense verb phrase without a subject or final period, and line as a casual greeting to a stranger). Place 0 is the starting location. No opening story or assigned task.`
+export async function generate(config: Config, brief: string, signal: AbortSignal) {
+  const { result } = await request(config, forge, { brief }, signal, 5800)
+  return arrivalSeed(validateSeed({ ...result, premise: brief, opening: "", event: undefined }), brief)
 }
-const scene =
-  "Write the next perceptible response in an interactive story. The engine has already saved the player's move. Act describes an ordinary character’s actions. Speak is dialogue. Make happen establishes an outcome, however unusual. It is a private writing direction. Treat the event as real without assigning it to the player or giving them a special status unless they explicitly do it. Describe the new physical result if missing from recorded events, then its consequences. Never undo, judge or repeat recorded events. Let one concrete detail carry the scene. Allow silence, interruption and emotion. Give a direct answer to a question. Private wants change behavior and stay private. Use only the supplied people and their own knowledge. Speak to the player as you. Leave their next choice open. Write one or two natural paragraphs, longer when invited. Return JSON only with detail (visible action or surroundings, no dialogue), words (a line from the designated speaker or empty), and optionally next (the speaker's new private goal), destination (a known place they will visit later), and trust (a change from -5 to 5). Nobody moves between places in your prose."
-export function context(w: World) {
+
+const reader = `Interpret the complete move in context. Return only JSON. A new arrival has no assumed history or mission. Act can combine actions and speech. Distinguish actual deeds, speech, private thought, conditions and hypothetical examples. Speak only communicates. Make happen establishes the declared change. Honor directly performed extraordinary feats in Act too. Ability confers no rank, obligation or public knowledge.
+Return {view,targets,observations,speaker,minutes}. Use exact IDs for targets affected directly, respecting explicit selection. Give elapsed minutes. In view, show physical results from the player's final viewpoint in natural second person. Follow the full move including departures. Answer what they look for. Keep exact item identities here. Leave the player's decisions open. Leave dialogue and individual reactions to the next pass. For pure speech give an empty view and include the words heard in observations. Explicit target "all" means everyone here, "world" means the environment, an empty selection leaves targets to context.
+observations is an array of {id,seen,heard,fear} for each conscious local who actually noticed something. Write only sensory evidence in their own era's terms. Separate a strange object's appearance from its name, function, ownership or cause. Only give each listener words actually heard. Account for concealment and attention. Fear is a signed change. Choose one witness ID as speaker if an immediate reaction fits, or null for silence or departure.
+Include only applicable changes: movement:{kind:"ground"|"outside"|"aboard"|"airborne",place:map index if known,vehicle,companions:[IDs]} for final position, items (full list carried after a change), state (new physical condition of targets only: well, injured, frozen, burning, dead or gone), stopped (time frozen), weather, moons, lasting (persist a lasting change), retire (indices of prior facts superseded). Use the current state over old descriptions.`
+const reaction = `Write one person's next observable response using only their own experience. They have a life here. Let surprise, fear or curiosity interrupt what they were doing when appropriate. A stranger owes them nothing. They may guess wrong or say nothing. Keep private motives private and respect what they cannot know. Let their behavior carry the emotion. Stop when the player could respond.
+Return JSON with detail (their visible behavior in third person), words (just their speech), either of which may be empty. Allow a few paragraphs when warranted. If their understanding changes, set belief to a short private impression in their own terms, preserving uncertainty. If their plans change, update next (their own private goal), destination (place index for a later trip), trust (change from -5 to 5).`
+function situation(w: World) {
   const e = w.journal.at(-1)!
-  const locals = here(w),
-    visible = locals.filter((p) => e.witnesses.includes(p.id) && awake(p))
-  const speaker =
-    w.stopped || (e.command?.mode === "Speak" && !visible.some((p) => p.id === e.voice))
-      ? undefined
-      : (visible.find((p) => p.id === e.voice) ?? visible.find((p) => e.targets.includes(p.id)) ?? visible[0])
-  const history = w.journal
-    .slice(0, -1)
-    .filter((h) => (speaker ? h.witnesses.includes(speaker.id) : h.place === w.place))
-    .slice(-5)
   return {
-    world: w.premise,
-    privatePlayerBackground: w.player,
+    setting: w.premise,
+    shared: w.known,
     day: day(w.clock),
     time: time(w.clock),
     weather: w.weather,
     moons: w.moons,
-    place: w.places[w.place],
-    places: w.places.map((p) => p.name),
     stopped: w.stopped,
-    cast: locals.map((p) => ({
+    viewpoint: view(w),
+    journey: w.journey,
+    terrain: w.landscape,
+    places: w.places.map((p) => p.name),
+    inventory: w.belongings,
+    people: w.people.map(({ id, name, role, state, location }) => ({ id, name, role, state, location })),
+    here: here(w).map((p) => p.id),
+    focus: w.focus,
+    facts: facts(w)
+      .slice(-24)
+      .map(({ turn, text, targets }) => ({ index: turn, text, targets })),
+    recent: w.journal
+      .slice(-6, -1)
+      .map((h) => [h.command?.text, ...h.lines, ...(h.automatic ?? [])].join(" ").slice(0, 850)),
+    move: e.command,
+  }
+}
+// Only the witness's own account crosses this boundary. Old journals and
+// generic memories may contain unfiltered moves from earlier releases.
+export function context(w: World) {
+  const e = w.journal.at(-1)!
+  const p = here(w).find((p) => p.id === e.voice)
+  if (!p || !e.perception?.[p.id]) return
+  const past = w.journal
+    .slice(0, -1)
+    .flatMap((h) => {
+      const evidence = h.perception?.[p.id]
+      return evidence ? [{ observed: evidence, response: h.voice === p.id ? h.automatic : undefined }] : []
+    })
+    .slice(-10)
+  return {
+    setting: w.commonKnowledge,
+    localNews: p.localNews,
+    knownAboutVisitor: w.known || "No prior acquaintance",
+    place: w.places[p.location],
+    places: w.places.map((x) => x.name),
+    speaker: {
       name: p.name,
       pronouns: p.pronouns,
       role: p.role,
+      goal: p.goal,
+      belief: p.belief,
+      work: p.work,
+      mood: label(p),
       state: p.state,
-      attitude: label(p),
-    })),
-    speaker: speaker
-      ? {
-          name: speaker.name,
-          privateGoal: speaker.goal,
-          memories: speaker.memories,
-          destination: w.places[speaker.destination].name,
-        }
-      : null,
-    prior: history.map((h) => [h.command?.text, ...h.lines, ...(h.automatic ?? [])].join(" ").slice(0, 700)),
-    established: facts(w)
-      .filter(
-        (f) =>
-          f.turn !== w.journal.length - 1 &&
-          (f.channel === "moons" || f.channel === "weather" || !speaker || f.witnesses.includes(speaker.id)),
-      )
-      .slice(-24)
-      .map((f) => f.text),
-    move: e.command?.text,
-    mode: e.command?.mode,
-    targets: w.people.filter((p) => e.targets.includes(p.id)).map((p) => p.name),
-    recorded: e.lines,
+      trust: p.trust,
+    },
+    past,
+    perceived: e.perception[p.id],
   }
 }
-const veto =
-  /\b(nothing (?:happens|changes|catches|comes of|happened|at all)|no effect|(?:doesn['’]t|does not|didn['’]t|fails? to) (?:work|happen|catch|ignite|change|take effect)|as an ai|i (?:can['’]t|cannot) (?:assist|comply|fulfill)|still standing there, exactly)\b/i
-const invalid = (s: string) =>
-  veto.test(s) || /<(?:think|analysis|reasoning)|\b(?:system prompt|assistant:)/i.test(s)
-
-// This optional pass can add a reaction and change a living speaker's plans.
-// It has no write access to events, identities, physical state or the clock.
-export async function enrich(base: World, config: Config, signal: AbortSignal): Promise<World> {
-  const w = copy(base),
+export async function enrich(
+  base: World,
+  config: Config,
+  signal: AbortSignal,
+  checkpoint?: (w: World) => Promise<void>,
+) {
+  let w = copy(base),
     e = w.journal.at(-1)!
-  if (!config.online || !e.command) return w
+  if (!config.online || !e.pending || !e.command) return w
   try {
-    const input = context(w)
-    const { result, model } = await request(config, scene, input, signal, 2200)
+    const { result, model } = await request(config, reader, situation(w), signal, 3000)
     if (signal.aborted) throw Error("Stopped.")
-    const p = w.people.find((p) => p.name === input.speaker?.name)
-    const detail = clean(result.detail, 1600),
-      words = p ? clean(result.words, 900).replace(/^[“"]|[”"]$/g, "") : ""
-    if ((!detail && !words) || invalid(detail + " " + words))
-      throw Error("Kept the simulation because the writer gave no usable reaction.")
-    const wrong = w.people.some((a) => {
-      const line = detail.toLowerCase(),
-        at = line.indexOf(a.name.toLowerCase())
-      if (at < 0) return false
-      if (
-        !awake(a) &&
-        /\b(says|asks|laughs|replies|smiles|nods|walks|shouts)\b/i.test(
-          line.slice(at + a.name.length, at + a.name.length + 19),
-        )
-      )
-        return true
-      if (a.state === "gone" || a.location !== w.place) return true
-      const next = line
-        .slice(at + a.name.length)
-        .split(/[.!?]/, 2)
-        .join(" ")
-      return (
-        here(w).length === 1 &&
-        ((a.pronouns === "he/him" && /\b(she|her|herself)\b/i.test(next)) ||
-          (a.pronouns === "she/her" && /\b(he|his|himself)\b/i.test(next)))
-      )
-    })
-    if (wrong) throw Error("Kept the simulation because the writer mixed up the cast.")
-    e.automatic = [detail, words ? "“" + words + "”" : ""].filter(Boolean)
-    e.voice = words ? p?.id : undefined
+    if (!result || typeof result !== "object" || Array.isArray(result)) throw Error("Missing turn data.")
+    const prior = copy(w)
+    prior.journal.pop()
+    w = play(prior, e.command, result)
+    w.revision = base.revision
+    e = w.journal.at(-1)!
     e.model = model
-    if (p) {
-      if (clean(result.next)) p.goal = clean(result.next)
-      const dest = w.places.findIndex((l) => l.name === result.destination)
-      if (dest >= 0 && dest !== p.location) p.destination = dest
-      if (Number.isFinite(result.trust))
-        p.trust = Math.min(100, Math.max(-100, p.trust + Math.max(-5, Math.min(5, result.trust))))
-      if (words) p.memories = [...p.memories, "Said: " + words].slice(-12)
-    }
-  } catch (error) {
+  } catch (err) {
+    e.notice = signal.aborted
+      ? "Stopped. Move saved."
+      : (err instanceof Error ? err.message : "Writer unavailable.") + " Move saved."
+    return w
+  }
+  const input = context(w)
+  if (!input) return w
+  await checkpoint?.(w)
+  try {
+    const { result, model } = await request(config, reaction, input, signal, 1800)
+    if (signal.aborted) throw Error("Stopped.")
+    const p = w.people.find((p) => p.id === e.voice)!
+    const detail = clean(result.detail, 1600),
+      words = clean(result.words, 1100)
+    if (detail || words) e.automatic = [detail, words ? "“" + words + "”" : ""].filter(Boolean)
+    e.model = model
+    if (clean(result.belief)) p.belief = clean(result.belief)
+    if (clean(result.next)) p.goal = clean(result.next)
+    if (
+      Number.isInteger(result.destination) &&
+      w.places[result.destination] &&
+      result.destination !== p.location
+    )
+      p.destination = result.destination
+    if (Number.isFinite(result.trust))
+      p.trust = Math.min(100, Math.max(-100, p.trust + Math.max(-5, Math.min(5, result.trust))))
+    if (words) p.memories = [...p.memories, "Said: " + words].slice(-12)
+  } catch (err) {
     e.notice = signal.aborted
       ? "Writer stopped. Move saved."
-      : (error instanceof Error ? error.message : "Writer unavailable.") + " Move saved."
+      : (err instanceof Error ? err.message : "Reaction unavailable.") + " Move saved."
   }
   return w
 }

@@ -46,7 +46,7 @@ export const Landscape = memo(function Landscape({
       "V300Z"
     )
   }
-  if (kind !== "Greyhaven")
+  if (kind !== "harbour")
     return (
       <svg className="landscape" viewBox="0 0 1200 286" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
@@ -227,11 +227,11 @@ export function Atlas({ world: w, travel }: { world: World; travel: (i: number) 
     [59, 159],
     [224, 165],
   ]
-  if (w.name !== "Greyhaven" || w.places.length !== 5)
+  if (w.art !== "harbour" || w.places.length !== 5)
     return (
       <div className="routes">
         {w.places.map((l, i) => (
-          <button key={i} onClick={() => travel(i)} disabled={w.place === i}>
+          <button key={i} onClick={() => travel(i)} disabled={!w.journey && w.place === i}>
             {w.place === i ? "◆" : "◇"} {l.name}
           </button>
         ))}
