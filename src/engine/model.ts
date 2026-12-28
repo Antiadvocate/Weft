@@ -134,13 +134,17 @@ async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
 /** One retry, and only for things a retry can fix. */
 export const call: Caller = async (config, ask) => {
   if (!config.key) throw new ModelError("Weft needs an OpenRouter key. Add one in Settings.")
-  try {
-    return await once(config, ask, false)
-  } catch (e: any) {
-    if (ask.signal.aborted || !(e.again || e.shape)) throw e
-    ask.delta?.("")
-    if (e.busy) await new Promise((r) => setTimeout(r, 2500))
-    // It gets longer the second time, in case the model's slow and not stuck.
-    return once(config, { ...ask, wait: undefined }, !!e.shape)
+  let plain = false
+  for (let tries = 0; ; tries++) {
+    try {
+      // It gets longer after the first time, in case the model's slow and not stuck.
+      return await once(config, tries ? { ...ask, wait: undefined } : ask, plain)
+    } catch (e: any) {
+      if (ask.signal.aborted || !(e.again || e.shape) || tries === 2) throw e
+      // An empty answer is worth asking for again the same way before giving up on its form.
+      plain = !!e.shape && (!e.again || tries > 0)
+      ask.delta?.("")
+      if (e.busy) await new Promise((r) => setTimeout(r, 2500))
+    }
   }
 }

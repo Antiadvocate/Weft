@@ -18,7 +18,11 @@ export function cut(s: string, max: number): string {
 }
 
 export const list = (x: unknown, max = 12): string[] =>
-  Array.isArray(x) ? x.map((v) => str(v, 600)).filter(Boolean).slice(0, max) : []
+  // One thing on its own sometimes comes without its list.
+  (Array.isArray(x) ? x : typeof x === "string" ? [x] : []).map((v) => str(v, 600)).filter(Boolean).slice(0, max)
+
+/** What somebody says, without any stage directions they've put in brackets. */
+export const aloud = (s: string) => lift(s, "(", ")").rest.split(" ").filter(Boolean).join(" ").trim()
 
 /** Pull out everything between two marks. Returns what's left and what was inside. */
 export function lift(s: string, open: string, close: string): { rest: string; inside: string[] } {
@@ -133,6 +137,17 @@ function bare(s: string) {
   return out
 }
 
+const long = (s: string) => plain(s).filter((x) => x.length > 3)
+/** Saying over again what's in one of these, near enough word for word. */
+export function echoes(line: string, before: string[]): boolean {
+  const mine = long(line)
+  if (mine.length < 4) return false
+  return before.some((b) => {
+    const theirs = new Set(long(b))
+    return mine.filter((x) => theirs.has(x)).length >= mine.length * 0.7
+  })
+}
+
 /** A sentence somebody says, under the name the page calls it by: {Nora 1}, {Nora 2}. */
 export interface Line {
   who: string
@@ -215,6 +230,23 @@ const quotes = "\"“”"
  * standing for lines, so whichever model writes it, what somebody said is what they said.
  * `partial` hides a marker that's still arriving.
  */
+/** Whoever, of the people talking on this page, was named last. */
+function nearest(out: string, lines: Line[]): string {
+  let who = ""
+  let at = -1
+  for (const l of lines) {
+    const i = out.toLowerCase().lastIndexOf(l.who.toLowerCase())
+    if (i > at) {
+      at = i
+      who = l.who
+    }
+  }
+  return who
+}
+
+/** Somebody known by a description needs an article in front of it at the start of a sentence. */
+export const titled = (name: string) => (name[0] && name[0] === name[0].toLowerCase() && name[0] !== name[0].toUpperCase() ? "The " + name : name)
+
 export function weave(page: string, lines: Line[], partial = false): { text: string; used: Set<Line> } {
   const used = new Set<Line>()
   let out = ""
@@ -259,6 +291,14 @@ export function weave(page: string, lines: Line[], partial = false): { text: str
         if (lead && letters(lead.slice(-1))) {
           const word = lead.slice(lead.lastIndexOf(" ") + 1)
           out = out.trimEnd() + (word[0] !== word[0].toLowerCase() ? " says, " : ", ")
+        }
+        // A line with nobody's name near it could be anybody's, so say whose it is.
+        else if (!lead && lines.some((x) => x.who !== l.who)) {
+          const from = page.lastIndexOf("\n", b) + 1
+          const to = page.indexOf("\n", b)
+          const whole = to >= 0 || !partial
+          const about = bare(page.slice(from, to < 0 ? page.length : to))
+          if (whole && !names(about, l.who) && !names(about, l.who.split(" ")[0]) && nearest(out, lines) !== l.who) out += titled(l.who) + " says, "
         }
         out += "“" + l.text
         who = l.who

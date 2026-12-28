@@ -9,6 +9,8 @@ export interface Page {
 export interface Person {
   id: string
   name: string
+  /** Their real name, while the player only knows them as the woman with the stool. */
+  called?: string
   age: number
   pronouns: string
   /** What anyone in the room can see. The narrator gets this and nothing else about them. */
@@ -81,6 +83,13 @@ export interface Turn {
   wrong?: string
   settled: boolean
   jump?: number
+  /** The player's own move took them somewhere closed off, and who it left on the other side. */
+  into?: boolean
+  shut?: string[]
+  /** There when the player killed somebody, and it wasn't them. */
+  spared?: string[]
+  /** What anybody who wasn't in on it would have seen or heard about it, as they'd tell it. */
+  word?: string
   /** The player did something nobody can do, where people could see it. */
   impossible?: boolean
   /** Who the player's own move killed. */
@@ -110,14 +119,24 @@ export interface World {
   /** Which way of talking people grew up with here, so a kitchen in Tacoma doesn't drift to Kent. */
   tongue: string
   /** Things that are so. The player's word, above everything else. */
-  truths: { text: string; open: boolean }[]
+  truths: { text: string; open: boolean; made?: boolean }[]
   wishes: Wish[]
-  you: { name: string; looks: string; known: string; secret: string }
+  you: {
+    name: string
+    looks: string
+    known: string
+    secret: string
+    pronouns?: string
+    /** What grown people feel around them without knowing why, when that's part of the story. */
+    pull?: string
+  }
   style: string
   pace: "quiet" | "ordinary" | "eventful"
   clock: number
   place: string
   places: Place[]
+  /** The player's behind something nobody else gets through, so what's outside stays off the page. */
+  shut?: boolean
   /** Who is in the scene. Kept as a list on purpose: never worked out from place names. */
   here: string[]
   people: Person[]
@@ -125,7 +144,7 @@ export interface World {
   chapters: { upto: number; text: string }[]
   coming: Coming[]
   /** What the player has asked and nobody's told them yet. */
-  asking: string[]
+  asking: { text: string; turn: number }[]
   /** What the player asked people to leave alone, and when that wears off. */
   dropped: { text: string; until: number }[]
   turns: Turn[]

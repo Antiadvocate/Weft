@@ -7,6 +7,15 @@ import { answer, jobOf } from "./fake.mjs"
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }))
 const types = { html: "text/html", js: "text/javascript", css: "text/css", png: "image/png", webmanifest: "application/json" }
 
+const model = (id, name, price, created, more = {}) => ({ id, name, created, context_length: 128000, pricing: { prompt: String(price / 1e6), completion: String((price * 4) / 1e6) }, supported_parameters: ["structured_outputs"], architecture: { output_modalities: ["text"] }, ...more })
+const models = [
+  model("deepseek/deepseek-v4.1-flash-1214", "DeepSeek: V4.1 Flash", 0.02, 1765700000),
+  model("acme/big", "Acme: Big One", 5, 1798000000),
+  model("acme/gift", "Acme: Gift", 0, 1700000000),
+  model("acme/loose", "Acme: Loose", 0.01, 1700000000, { supported_parameters: [] }),
+  model("acme/painter", "Acme: Painter", 1, 1700000000, { architecture: { output_modalities: ["image"] } }),
+]
+
 async function session([width, height], colorScheme) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme })
   const p = await context.newPage()
@@ -19,6 +28,7 @@ async function session([width, height], colorScheme) {
   await p.route("**/*", async (route) => {
     const u = new URL(route.request().url())
     if (u.origin === "https://openrouter.ai") {
+      if (u.pathname.endsWith("/models")) return route.fulfill({ json: { data: models } })
       const { messages, model } = route.request().postDataJSON()
       const job = jobOf(messages[0].content)
       jobs.push([job, model])
@@ -74,6 +84,31 @@ async function session([width, height], colorScheme) {
   await p.getByText("“Morning. You’re up early for once.”").waitFor()
   assert.ok(jobs.every(([, model]) => model === "deepseek/deepseek-v4.1-flash-1214"))
   assert.ok(await p.getByText("With you: Bea").isVisible())
+
+  // Choosing models: sorted, searched, filtered, and one picked.
+  await button("Stories").click()
+  await button("Settings").click()
+  await button("The page V4.1 Flash", false).click()
+  const listed = () => p.getByRole("list", { name: "The page, models" }).locator("strong").allTextContents()
+  await p.getByText("3 models.", { exact: false }).waitFor()
+  assert.deepEqual(await listed(), ["Gift", "V4.1 Flash", "Big One"])
+  await p.getByLabel("Sort by").selectOption("newest")
+  assert.equal((await listed())[0], "Big One")
+  await p.getByLabel("Has what Weft needs").uncheck()
+  assert.equal((await listed()).length, 4)
+  await p.getByLabel("Free only").check()
+  assert.deepEqual(await listed(), ["Gift"])
+  await p.getByLabel("Free only").uncheck()
+  await p.getByLabel("Search models").fill("acme big")
+  assert.deepEqual(await listed(), ["Big One"])
+  assert.equal(await wide(), 0)
+  await p.getByRole("list", { name: "The page, models" }).getByRole("button").click()
+  await button("The page Big One", false).waitFor()
+  await button("Save").click()
+  await button("Mornings", false).first().click()
+  jobs.length = 0
+  await say("“Tea?”")
+  assert.ok(jobs.every(([job, model]) => model === (job === "narrate" ? "acme/big" : "deepseek/deepseek-v4.1-flash-1214")))
 
   // Failing gives the words back and leaves the story where it was.
   refuse = "mind"
@@ -162,7 +197,7 @@ async function session([width, height], colorScheme) {
 
 try {
   await Promise.all([session([390, 844], "dark"), session([1280, 800], "light")])
-  console.log("PASS browser: old story, new story, a turn, failure, rewrite, edit, undo, people, story, files, delete")
+  console.log("PASS browser: old story, new story, a turn, models, failure, rewrite, edit, undo, people, story, files, delete")
 } finally {
   await browser.close()
 }

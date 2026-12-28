@@ -20,7 +20,7 @@ export const last = (w: World): Turn | undefined => w.turns[w.turns.length - 1]
 export function called(w: World, name: string): Person | undefined {
   const n = str(name, 100).toLowerCase()
   if (!n) return
-  const whole = w.people.find((p) => p.name.toLowerCase() === n || p.id === n)
+  const whole = w.people.find((p) => p.name.toLowerCase() === n || p.id === n) ?? w.people.find((p) => p.called?.toLowerCase() === n)
   if (whole) return whole
   const part = w.people.filter((p) => names(p.name.toLowerCase(), n) || names(n, p.name.toLowerCase()))
   return part.length === 1 ? part[0] : undefined
