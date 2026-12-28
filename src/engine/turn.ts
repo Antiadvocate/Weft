@@ -82,8 +82,11 @@ export function engine(caller: Caller = realCall) {
 
   const world = (w: World, tell: Tell) => {
     tell("THE WORLD", [w.premise, w.common].join("\n"))
-    tell("THESE THINGS ARE SO", [laws(w), ...wishes(w, undefined, "always").map((x) => x.text)].join("\n"))
+    tell("THESE THINGS ARE SO", [...w.truths.filter((x) => !x.made).map((x) => x.text), ...wishes(w, undefined, "always").map((x) => x.text)].join("\n"))
     tell("THE PLAYER", [you(w), w.you.looks, w.you.known].filter(Boolean).join(". "))
+    // Said apart from the rules, or half of what the player builds gets thrown out for not being medieval.
+    tell("MADE SO BY THE PLAYER, SO IT BELONGS THERE", w.truths.filter((x) => x.made).map((x) => x.text).join("\n"))
+    tell("HOW IT WAS WHEN THE STORY STARTED, WHICH IS ALL FINE", w.turns[0]?.prose)
   }
 
   /** Whatever in this can't be in the world. */
@@ -125,6 +128,15 @@ export function engine(caller: Caller = realCall) {
     }
     return { ...best, caught }
   }
+  /** A sentence can take one end of a quotation with it. */
+  const evenly = (s: string) =>
+    s
+      .split("\n")
+      .map((x) => {
+        const open = x.split("“").length - x.split("”").length
+        return open > 0 ? x.trimEnd() + "”" : open < 0 ? x.replace("”", "") : x
+      })
+      .join("\n")
   /** The sentences that couldn't be got right come out. */
   const strike = (s: string, found: Catch[]) => found.reduce((t, c) => without(t, (one) => same(one, c.quote) || one.includes(c.quote) || (one.trim().length > 12 && c.quote.includes(one.trim()))), s)
 
@@ -698,7 +710,7 @@ export function engine(caller: Caller = realCall) {
     const done = await until(w, first, await watch(w, first.text, config, hooks, shown), (x, f) => draft(x.raw, f), (x) => x.text, TRIES, config, hooks, shown)
     caught.push(...done.caught)
     const woven = done.it
-    t.prose = done.found.length ? strike(woven.text, done.found).trim() || woven.text : woven.text
+    t.prose = done.found.length ? evenly(strike(woven.text, done.found)).trim() || woven.text : woven.text
     const stuck = done.found.find((c) => t.prose.includes(c.quote))
     if (stuck) t.slip = "The watcher couldn't get this off the page: “" + stuck.quote + "” " + stuck.why
     if (caught.length) t.caught = caught
@@ -1151,13 +1163,13 @@ export function engine(caller: Caller = realCall) {
     const w = blank()
     if (id) w.id = id
     const steps = ["places", "people", "opening"]
-    const { data, model } = await ask(w, config, hooks, {
+    const build = (wrong = "") => ask(w, config, hooks, {
       model: config.page,
       system: words.forge,
       shape: words.forgeShape,
       heat: 1,
       max: 9000,
-      user: brief,
+      user: brief + wrong,
       wait: 180000,
       delta: (text) => {
         while (steps.length && text.includes('"' + steps[0] + '"')) {
@@ -1166,12 +1178,44 @@ export function engine(caller: Caller = realCall) {
         }
       },
     })
+    const listen = async (data: any) => {
+      const { data: got } = await ask(w, config, hooks, {
+        model: config.record,
+        system: words.heard,
+        shape: words.heardShape,
+        think: true,
+        heat: 0,
+        max: 1500,
+        user: letter((tell) => {
+          tell("WHAT WAS ASKED FOR", brief)
+          tell("WHAT WAS WRITTEN", [data.premise, data.common].map((x) => str(x, 4000)).join("\n"))
+          tell("THE LAWS", list(data.laws, 8).join("\n"))
+          tell("THE PLAYER, AS WRITTEN", JSON.stringify(data.you ?? {}))
+        }),
+      })
+      const twisted: Catch[] = (Array.isArray(got.twisted) ? got.twisted : []).map((x: any) => ({ quote: str(x?.quote, 400), why: str(x?.why, 400) })).filter((x: Catch) => x.quote && x.why)
+      return { twisted, extra: list(got.extra, 8), player: str(got.player, 80), pronouns: str(got.pronouns, 30) }
+    }
+    // The world's built on what they said, so if it's been misheard there's no patching it.
+    let { data, model } = await build()
+    hooks.phase?.("checking")
+    let heard = await listen(data)
+    if (heard.twisted.length) {
+      steps.push("places", "people", "opening")
+      const second = await build("\n\nThis was built once already and somebody hadn't listened, so mind these:\n" + heard.twisted.map((x) => "It said “" + x.quote + "” " + x.why).join("\n"))
+      const again = await listen(second.data)
+      if (again.twisted.length <= heard.twisted.length) {
+        data = second.data
+        model = second.model
+        heard = again
+      }
+    }
     w.name = str(data.name, 80) || "Untitled"
     w.premise = str(data.premise, 4000) || brief
     w.common = str(data.common, 2000)
     w.tongue = str(data.tongue, 400)
-    w.truths = list(data.laws, 8).map((text) => ({ text, open: true }))
-    w.you = { name: str(data.you?.name, 80), pronouns: str(data.you?.pronouns, 30), pull: str(data.you?.pull, 400), looks: str(data.you?.looks, 900), known: str(data.you?.known, 1500), secret: str(data.you?.secret, 1500) }
+    w.truths = list(data.laws, 8).filter((x) => !heard.extra.includes(x)).map((text) => ({ text, open: true }))
+    w.you = { name: str(data.you?.name, 80) || heard.player, pronouns: str(data.you?.pronouns, 30) || heard.pronouns, pull: str(data.you?.pull, 400), looks: str(data.you?.looks, 900), known: str(data.you?.known, 1500), secret: str(data.you?.secret, 1500) }
     w.style = str(data.style, 600) || w.style
     w.places = (Array.isArray(data.places) ? data.places : []).slice(0, 10).map((p: any) => ({ name: str(p?.name, 120), look: str(p?.look, 500) })).filter((p: any) => p.name)
     w.place = str(data.start, 120) || w.places[0]?.name || "Here"

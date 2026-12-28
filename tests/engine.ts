@@ -499,3 +499,32 @@ test("a model that has to think is allowed to", async () => {
   assert.deepEqual(sent.map((b) => b.reasoning.effort ?? "none"), ["none", "low", "low"], "and it's only asked the wrong way once")
   assert.ok(sent[1].max_tokens > 3000)
 })
+
+test("a world that wasn't listened to is built again, and rules nobody asked for are left out", async () => {
+  let n = 0
+  const s = shop({
+    forge: () => (n++ ? { common: "SECOND", laws: ["No ships.", "MADE UP"], you: { name: "" } } : { common: "FIRST" }),
+    heard: (user: string) => ({ player: "Rabi", pronouns: "he/him", twisted: user.includes("FIRST") ? [{ quote: "FIRST", why: "They said second." }] : [], extra: ["MADE UP"] }),
+  })
+  const w = await s.forge("Rabi goes to a house", config, hooks())
+  assert.equal(w.common, "SECOND")
+  assert.ok(s.of("forge")[1].user.includes("They said second."))
+  assert.deepEqual(w.truths.map((x) => x.text), ["No ships."])
+  assert.equal(w.you.name, "Rabi", "and they've still got their name")
+})
+
+test("an answer with nothing in it is asked for again, with more room", async () => {
+  const sent: any[] = []
+  const was = globalThis.fetch
+  globalThis.fetch = (async (_: string, o: any) => {
+    sent.push(JSON.parse(o.body))
+    return new Response(sent.length < 3 ? 'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n' : 'data: {"choices":[{"delta":{"content":"Yes."},"finish_reason":"stop"}]}\n\n')
+  }) as any
+  try {
+    assert.equal((await real(config, { model: "slow", system: "s", user: "u", max: 100, think: true, signal: new AbortController().signal })).text, "Yes.")
+  } finally {
+    globalThis.fetch = was
+  }
+  assert.ok(sent[1].max_tokens > sent[0].max_tokens)
+  assert.equal(sent[2].reasoning.enabled, false)
+})

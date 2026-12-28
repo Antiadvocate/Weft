@@ -18,6 +18,7 @@ export const jobs = {
   ask: "You're one person from a story",
   rules: "Somebody has made a world",
   check: "You hold something written",
+  heard: "Somebody asked for a world",
   fix: "Something's been written",
 }
 export const jobOf = (system) => Object.keys(jobs).find((k) => system.startsWith(jobs[k])) ?? "?"
@@ -46,6 +47,7 @@ const base = {
   live: { did: "I went to work.", where: "The Yard", now: "Tired.", others: [], to_reader: "", in_person: false, after_minutes: 30 },
   rules: { questions: [{ question: "Is there a dragon in it?", private: false }, { question: "PRIVATE QUESTION?", private: true }], for_kids: "FOR KIDS" },
   check: { quote: "", why: "", yes: false },
+  heard: { player: "Ada", pronouns: "she/her", twisted: [], extra: [] },
   fix: {},
   weather: { happens: "The bins get collected.", after_minutes: 10 },
   killed: { killed: [{ words: "Bea", how: "by name" }] },

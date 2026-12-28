@@ -36,7 +36,7 @@ export type Caller = (config: Config, ask: Ask) => Promise<Answer>
 /** Models that won't answer without thinking first. They say so when they're asked not to, and it's remembered. */
 const thinkers = new Set<string>()
 
-async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
+async function once(config: Config, ask: Ask, plain: boolean, more = 0): Promise<Answer> {
   const think = ask.think || thinkers.has(ask.model)
   const quit = new AbortController()
   const stop = () => quit.abort()
@@ -57,7 +57,7 @@ async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
         { role: "user", content: ask.user },
       ],
       // Left to itself a model may think as well, and that comes out of the same allowance.
-      max_tokens: think || plain ? ask.max + 3000 : ask.max,
+      max_tokens: (think || plain ? ask.max + 3000 : ask.max) + more,
       stream: true,
       usage: { include: true },
     }
@@ -144,18 +144,22 @@ async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
 export const call: Caller = async (config, ask) => {
   if (!config.key) throw new ModelError("Weft needs an OpenRouter key. Add one in Settings.")
   let plain = false
+  // Nothing back usually means it was still thinking when the room ran out. So it gets more of it, and
+  // then it's asked to just answer.
+  let empty = 0
   for (let tries = 0; ; tries++) {
     try {
       // It gets longer after the first time, in case the model's slow and not stuck.
-      return await once(config, tries ? { ...ask, wait: undefined } : ask, plain)
+      return await once(config, tries ? { ...ask, wait: undefined, think: ask.think && empty < 2 } : ask, plain, empty * 4000)
     } catch (e: any) {
       if (e.anew && !ask.signal.aborted) {
         tries--
         continue
       }
-      if (ask.signal.aborted || !(e.again || e.shape) || tries === 2) throw e
+      if (ask.signal.aborted || !(e.again || e.shape) || tries === 3) throw e
       // An empty answer is worth asking for again the same way before giving up on its form.
-      plain = !!e.shape && (!e.again || tries > 0)
+      if (e.again && e.shape) empty++
+      plain = !!e.shape && (!e.again || tries > 1)
       ask.delta?.("")
       if (e.busy) await new Promise((r) => setTimeout(r, 2500))
     }

@@ -366,10 +366,20 @@ for_kids: what somebody under eighteen there would know about their world and ab
 
 Answer as JSON with exactly those fields.`
 
+export const heardShape = O({ player: S, pronouns: S, twisted: L(O({ quote: S, why: S })), extra: L(S) })
+export const heard = `Somebody asked for a world to play a story in, and somebody else has written it up. Make sure they were listened to. You're given what was asked for, word for word, and what was written.
+
+player: the name of whoever the player is, if they gave one. Somebody asking for a story may say "I", or may tell it about a person with a name, and that person's who they are. Empty if there's no name.
+pronouns: that person's pronouns, if they're clear from what was asked for, or empty.
+twisted: anything written that goes against what was asked for or makes something else of it. quote: the words of it, copied exactly. why: what they really asked for. Filling in what they left open isn't twisting it. Usually empty.
+extra: any of the laws, copied exactly, that make a rule for the world they never asked for and that doesn't plainly follow. Usually empty.
+
+Answer as JSON with exactly those fields.`
+
 export const checkShape = O({ quote: S, why: S, yes: B })
 export const check = `You hold something written for a story up against the world it's set in, before anybody reads it. You're told about the world, what the player has done in it, the writing, and one question about it.
 
-The player can do and make anything, so whatever they've done or made belongs there, and so does whatever plainly comes with it. People there can know what the player has shown or told them, and saying a word back or asking what it means isn't knowing about it. Go by the world as it's described and not by what's usual in stories.
+The player can do and make anything. Everything they've done, made, brought or talked about belongs there now, and so does whatever plainly comes with it, however out of place it'd be otherwise, and people there can see it, use it and have a word for it. They know what the player has shown or told them, and saying a word back, guessing at it or asking what it means isn't knowing about it. The world's description leaves out nearly everything, so an ordinary thing, job, food, title or saying isn't wrong because it isn't mentioned, and small things that are a few hundred years early don't matter. Whoever the world says doesn't exist, though, doesn't exist under any name, and a word for a relative or a stranger means what it always means.
 
 quote: the few words of the writing that make the answer yes, copied exactly, or nothing.
 why: why that can't be in this world, in a short sentence, or nothing.
