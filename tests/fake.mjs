@@ -16,6 +16,9 @@ export const jobs = {
   forge: "Somebody wants a world",
   chapter: "You're given what happened in a stretch",
   ask: "You're one person from a story",
+  rules: "Somebody has made a world",
+  check: "You hold something written",
+  fix: "Something's been written",
 }
 export const jobOf = (system) => Object.keys(jobs).find((k) => system.startsWith(jobs[k])) ?? "?"
 
@@ -41,6 +44,9 @@ const base = {
   },
   remember: { entry: "Ada was up early.", now: "Fine." },
   live: { did: "I went to work.", where: "The Yard", now: "Tired.", others: [], to_reader: "", in_person: false, after_minutes: 30 },
+  rules: { questions: [{ question: "Is there a dragon in it?", private: false }, { question: "PRIVATE QUESTION?", private: true }], for_kids: "FOR KIDS" },
+  check: { quote: "", why: "", yes: false },
+  fix: {},
   weather: { happens: "The bins get collected.", after_minutes: 10 },
   killed: { killed: [{ words: "Bea", how: "by name" }] },
   death: { words: "", others: "", is_them: true },

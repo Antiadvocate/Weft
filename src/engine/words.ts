@@ -355,3 +355,36 @@ export const chapter = `You're given what happened in a stretch of a story. Writ
 export const ask = `You're one person from a story, taken aside for a minute where nothing you say will count or be remembered. You're given who you are, how things are with you and what you remember. Somebody you can be completely honest with asks you a question. Answer it the way you'd really talk, from what you know, and if you don't know, say so. Write only what you say.
 
 ${adults}`
+
+// ---------------------------------------------------------------- the watcher
+
+export const rulesShape = O({ questions: L(O({ question: S, private: B })), for_kids: S })
+export const rules = `Somebody has made a world for a story. Before anybody reads a page of it, somebody else who has never read the story holds the page up against the world and answers a few questions about it. Write those questions.
+
+questions: one for each way a page could have something in it that this world doesn't have or doesn't allow. Think about who does and doesn't exist there, and what relatives and strangers that leaves out, what things and machines and materials haven't been made there, what can't be done, and what nobody there could have heard of. Each question is about one of those, spells out what it covers, takes in what's mentioned as well as what's there, and is answered yes if the world's been broken. Leave out anything about how the story starts, what somebody's like, where things stand at the moment, or what people happen to be doing, because those are free to change. If you're given questions that are asked already, keep the ones that still fit, word for word. Seven at most, and none if there's nothing a page could break. private: true if the question's about attraction, romance, sex or anybody's body.
+for_kids: what somebody under eighteen there would know about their world and about the player, with nothing in it about attraction, romance, sex or people's bodies, as if it had never come up. A hundred and fifty words at most, and nothing that's a secret.
+
+Answer as JSON with exactly those fields.`
+
+export const checkShape = O({ quote: S, why: S, yes: B })
+export const check = `You hold something written for a story up against the world it's set in, before anybody reads it. You're told about the world, what the player has done in it, the writing, and one question about it.
+
+The player can do and make anything, so whatever they've done or made belongs there, and so does whatever plainly comes with it. People there can know what the player has shown or told them, and saying a word back or asking what it means isn't knowing about it. Go by the world as it's described and not by what's usual in stories.
+
+quote: the few words of the writing that make the answer yes, copied exactly, or nothing.
+why: why that can't be in this world, in a short sentence, or nothing.
+yes: the answer to the question.
+
+Answer as JSON with exactly those fields.`
+
+/** Asked in every world, because every world needs them and nobody ought to have to think of them. */
+export const always = (you: string) => [
+  "Does anybody other than " + you + " know about, name or explain something that nobody in this world could have heard of, going by its time and place and what it says nobody knows?",
+  "Is there a machine, a material or anything else in it that couldn't exist in this world's time and place, and that " + you + " hasn't made or brought?",
+  "Is anybody under eighteen shown feeling something romantic or sexual, or having it aimed at them by anyone?",
+]
+
+export const fixShape = (it: Record<string, unknown>) => O(it)
+export const fix = `Something's been written for a story, and there are things in it that can't be in the story's world. You're given the world, the writing, and what's wrong with it. Write it again so that it fits, with those things and anything that comes from them gone, and leave everything else the way it is, names too. If somebody can't exist there, whoever does exist there has their place, and nobody remarks on it.
+
+Answer as JSON with exactly the fields it came in.`

@@ -128,7 +128,7 @@ export function erase(prev: World, id: string): World {
   w.truths.push({ text: "There is nobody called " + p.name + " in this story and there never was.", open: true })
   return w
 }
-function without(s: string, about: (s: string) => boolean): string {
+export function without(s: string, about: (s: string) => boolean): string {
   const out: string[] = []
   let from = 0
   for (let i = 0; i < s.length; i++) {

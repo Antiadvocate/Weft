@@ -395,3 +395,87 @@ test("a story from the first Weft comes across as people and memories, without t
   const all = JSON.stringify([w.people, w.turns.map((t) => t.prose)])
   for (const no of ["SHORT SENTENCES", "71", "0.7"]) assert.ok(!all.includes(no), no)
 })
+
+// The watcher says yes to whatever has the word in it, and nothing else.
+const wary = (word: string) => (user: string) => (user.split("THE WRITING")[1].split("THE QUESTION")[0].includes(word) && user.includes("Is there a dragon") ? { quote: word, why: "There aren't any.", yes: true } : {})
+
+test("a page that breaks the world is written again before anybody reads it", async () => {
+  let n = 0
+  const { s, w } = await start({ check: wary("DRAGON"), narrate: () => (n++ < 2 ? "A DRAGON lands. {Bea 1}" : "The kettle boils. {Bea 1}") })
+  const seen: string[] = []
+  const got = await s.play(w, "Morning", config, { ...hooks(), delta: (x: string) => void seen.push(x) })
+  const t = got.turns.at(-1)!
+  assert.ok(t.prose.startsWith("The kettle boils."))
+  assert.ok(seen.length && !seen.join().includes("DRAGON"), "and nobody saw the ones that were thrown out")
+  assert.equal(t.caught!.length, 2)
+  assert.ok(s.of("narrate")[1].user.includes("There aren't any."))
+})
+
+test("what can't be got rid of is cut out, and the rest of the page stays", async () => {
+  const { s, w, turn } = await start({ check: wary("DRAGON"), narrate: "The kettle boils. A DRAGON lands on the step. {Bea 1}" })
+  const t = (await turn(w, "Morning")).turns.at(-1)!
+  assert.ok(t.prose.includes("The kettle boils.") && t.prose.includes("up early for once") && !t.prose.includes("DRAGON"), t.prose)
+  assert.equal(s.of("narrate").length, 4)
+  for (const c of s.of("settle")) assert.ok(!c.user.includes("DRAGON"), "so it never becomes something that happened")
+})
+
+test("nobody says, does or thinks what they couldn't, and nobody else hears it", async () => {
+  let n = 0
+  const { s, w, turn } = await start({ check: wary("DRAGON"), mind: () => ({ does: "Bea waits.", says: n++ ? "Lovely morning for it, this." : "I saw a DRAGON.", thinks: "Hm." }) })
+  const t = (await turn(w, "Morning")).turns.at(-1)!
+  assert.equal(t.acts[0].says, "Lovely morning for it, this.")
+  for (const job of ["narrate", "settle"]) for (const c of s.of(job)) assert.ok(!c.user.includes("DRAGON"), job)
+  s.twist.mind = { does: "Bea waits.", says: "I saw a DRAGON. It's a nice morning for it.", thinks: "That DRAGON." }
+  const u = (await turn(w, "Morning")).turns.at(-1)!
+  assert.equal(u.acts[0].says.trim(), "It's a nice morning for it.")
+  assert.equal(u.acts[0].thinks.trim(), "")
+})
+
+test("nothing that happens out of sight gets round the watcher", async () => {
+  const { s, w, turn, cal } = await start({ check: wary("DRAGON"), fix: { did: "I fed a DRAGON.", now: "" }, live: { did: "I fed a DRAGON.", to_reader: "Come and see the DRAGON." }, weather: { happens: "A DRAGON flies over." } })
+  let now = w
+  for (let i = 0; i < 12; i++) now = await turn(now, "Morning")
+  assert.ok(s.of("live").length && s.of("weather").length)
+  assert.ok(!JSON.stringify([now.coming, now.people]).includes("DRAGON"))
+  assert.ok(by(now, cal.id))
+})
+
+test("the questions come from the player's rules, and change when those do", async () => {
+  const { s, w, turn } = await start()
+  assert.deepEqual(w.watch!.asks, ["Is there a dragon in it?"], "and one about anybody's body isn't asked")
+  let now = await turn(w, "Morning")
+  assert.equal(s.of("rules").length, 0)
+  now.truths.push({ text: "There are no ships.", open: true })
+  now.watch!.mine.push("Is there a SHIP in it?")
+  now = await turn(now, "Morning")
+  assert.equal(s.of("rules").length, 1)
+  assert.ok(s.of("check").some((c) => c.user.includes("Is there a SHIP in it?")))
+  assert.deepEqual(now.watch!.mine, ["Is there a SHIP in it?"])
+})
+
+test("the watcher never reads the story, and one that doesn't answer doesn't stop it", async () => {
+  const { s, w, turn } = await start({ settle: { seen: "SOMETHING FROM BEFORE" }, narrate: "PAGE ONE {Bea 1}" })
+  let now = await turn(w, "I make a lamp")
+  s.twist.narrate = "PAGE TWO {Bea 1}"
+  s.calls.length = 0
+  now = await turn(now, "Morning")
+  const pages = s.of("check").filter((c) => c.user.includes("PAGE TWO"))
+  assert.ok(pages.length)
+  for (const c of pages) assert.ok(!c.user.includes("PAGE ONE") && !c.user.includes("SOMETHING FROM BEFORE") && c.user.includes("I make a lamp"))
+  s.twist.check = () => {
+    throw new ModelError("no")
+  }
+  assert.ok((await turn(now, "Morning")).turns.at(-1)!.prose.includes("PAGE TWO"))
+})
+
+test("a kid is only told the kids' version", async () => {
+  const { s, w, turn, bea } = await start()
+  by(w, bea.id)!.age = 12
+  w.truths.push({ text: "EVERYBODY FANCIES ADA", open: true })
+  w.you.known = "ADA IS GORGEOUS"
+  w.you.pull = "DRAWN TO ADA"
+  await turn(w, "Morning")
+  const c = s.of("mind")[0]
+  assert.ok(c.user.includes("FOR KIDS"))
+  for (const no of ["EVERYBODY FANCIES ADA", "ADA IS GORGEOUS", "DRAWN TO ADA"]) assert.ok(!c.user.includes(no), no)
+})
