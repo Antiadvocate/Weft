@@ -109,7 +109,7 @@ export function Story({ w, change, close, save, remove, openSettings }: { w: Wor
             })
           }}
         >
-          Add it
+          Ask this too
         </button>
         {!!stopped.length && (
           <details>

@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import { test } from "node:test"
 import ts from "typescript"
-import { ModelError, type Ask } from "../src/engine/model"
+import { call as real, ModelError, type Ask } from "../src/engine/model"
 import { bringOver } from "../src/engine/older"
 import { fresh, mend, parse, pieces, weave } from "../src/engine/text"
 import { engine, wish } from "../src/engine/turn"
@@ -478,4 +478,24 @@ test("a kid is only told the kids' version", async () => {
   const c = s.of("mind")[0]
   assert.ok(c.user.includes("FOR KIDS"))
   for (const no of ["EVERYBODY FANCIES ADA", "ADA IS GORGEOUS", "DRAWN TO ADA"]) assert.ok(!c.user.includes(no), no)
+})
+
+test("a model that has to think is allowed to", async () => {
+  const sent: any[] = []
+  const was = globalThis.fetch
+  globalThis.fetch = (async (_: string, o: any) => {
+    const body = JSON.parse(o.body)
+    sent.push(body)
+    if (body.reasoning?.enabled === false) return new Response('{"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled."}}', { status: 400 })
+    return new Response('data: {"choices":[{"delta":{"content":"Yes."},"finish_reason":"stop"}]}\n\n')
+  }) as any
+  try {
+    const a = { model: "stubborn", system: "s", user: "u", max: 100, signal: new AbortController().signal }
+    assert.equal((await real(config, a)).text, "Yes.")
+    assert.equal((await real(config, a)).text, "Yes.")
+  } finally {
+    globalThis.fetch = was
+  }
+  assert.deepEqual(sent.map((b) => b.reasoning.effort ?? "none"), ["none", "low", "low"], "and it's only asked the wrong way once")
+  assert.ok(sent[1].max_tokens > 3000)
 })
