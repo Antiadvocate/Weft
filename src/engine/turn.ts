@@ -572,13 +572,15 @@ export function engine(caller: Caller = realCall) {
     const job = w.wishes.find((x) => x.kind === "next" && x.done === undefined)
     if (job) t.wish = job.id
 
-    const due = dueNow(w)
+    // If nobody's worked out yet whether it can get here, it gets here a page later. The player doesn't wait for it.
+    const soonest = dueNow(w)
+    const due = soonest && barred(w, soonest) && soonest.met?.of !== way(w, soonest) ? undefined : soonest
     if (due) w.coming = w.coming.filter((c) => c !== due)
     const extras: string[] = []
     const arriving: { p: Person; why: string }[] = []
     const p0 = due && by(w, due.who)
     // Whatever the player has put in the way is in the way of this too.
-    const met = due && barred(w, due) ? await crossing(w, due, config, hooks) : undefined
+    const met = due && barred(w, due) ? due.met?.stopped : undefined
     if (met) {
       // Shut in, there's nothing of it to notice.
       if (met.noticed && !w.shut) extras.push(met.noticed)
@@ -1073,12 +1075,12 @@ export function engine(caller: Caller = realCall) {
     const p = by(w, c.who)
     return w.truths.some((x) => x.made) && !(p && (p.status !== "alive" || w.here.includes(p.id)))
   }
+  /** Everything that decides whether it gets here. */
+  const way = (w: World, c: Coming) => JSON.stringify([w.place, laws(w), by(w, c.who)?.where, c.what])
   /** Worked out while the last page is being read, and only again if something's changed since. */
   async function crossing(w: World, c: Coming, config: Config, hooks: Hooks) {
-    const p = by(w, c.who)
-    const of = JSON.stringify([place(w), laws(w), p?.where, c.what])
-    if (c.met?.of !== of) c.met = { of, stopped: await cross(w, c, p, config, hooks) }
-    return c.met.stopped
+    const of = way(w, c)
+    if (c.met?.of !== of) c.met = { of, stopped: await cross(w, c, by(w, c.who), config, hooks) }
   }
 
   /** Whether something on its way can get to the player past everything they've put up. Undefined if it can. */

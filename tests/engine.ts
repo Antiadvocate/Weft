@@ -192,6 +192,10 @@ test("what the player makes stays made, and gets in everybody's way", async () =
   let now = await turn(w, "I draw a line round the house")
   assert.deepEqual(now.truths, [{ text: wall, open: false, made: true }])
   now.coming = [{ who: cal.id, what: "Cal comes to the door.", inPerson: true, due: 0, dueTurn: 0 }]
+  s.twist.keep = {}
+  now = await turn(now, "I wait")
+  assert.equal(by(now, cal.id)!.status, "alive", "nobody knows yet, so he isn't there yet")
+  assert.ok(!s.of("mind").some((c) => c.user.includes("Cal comes to the door")))
   s.calls.length = 0
   now = await turn(now, "I wait")
   assert.equal(by(now, cal.id)!.status, "dead")
@@ -563,8 +567,12 @@ test("what's on its way is worked out while the page is being read, and again on
   const two = await s.play(one, "Morning", config, hooks())
   assert.equal(s.of("cross").length, 1, "nothing's changed")
   assert.ok(!two.here.includes(cal.id))
+  assert.ok(two.turns.at(-1)!.prose && !two.coming.length, "and that was that")
   one.truths.push({ text: "The wall has a door in it.", open: true, made: true })
-  await s.play(one, "Morning", config, hooks())
+  const late = await s.play(one, "Morning", config, hooks())
+  assert.equal(s.of("cross").length, 1, "the player doesn't wait for it")
+  assert.equal(late.coming.length, 1, "so it's a page later")
+  await s.after(late, config, hooks())
   assert.equal(s.of("cross").length, 2)
 })
 
