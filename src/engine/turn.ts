@@ -298,7 +298,6 @@ export function engine(caller: Caller = realCall) {
       max: 1600,
       user: letter((tell) => {
         pageOf(w, p, tell)
-        tell("THESE THINGS ARE SO, AND YOU KNOW IT", laws(w))
         tell("WHAT PEOPLE ARE SAYING ABOUT " + you(w).toUpperCase(), !near && news(w))
         tell("WHERE YOU ARE", near ? place(w) + "\n" + when(w.clock) : p.where + ", and now you're on your way to " + you(w) + ", who's at " + w.place + "\n" + when(w.clock))
         tell("WHO'S HERE", [you(w) + ". " + [w.you.looks, w.you.known].filter(Boolean).join(" "), ...others.map((q) => q.name + ". " + q.looks + (q.marks.length ? " " + q.marks.join(". ") : ""))].join("\n"))

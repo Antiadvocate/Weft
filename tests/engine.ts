@@ -219,6 +219,15 @@ test("the woman isn't somebody you've been calling by name", async () => {
   assert.equal(by(await turn(w, "I shoot you"), bea.id)!.status, "dead")
 })
 
+test("a fact that isn't common knowledge never reaches anybody in the story", async () => {
+  const { s, w, turn } = await start()
+  w.truths.push({ text: "THE GATE IS HELD BY MAGNETS", open: false, made: true }, { text: "THE MOON IS GREEN", open: true })
+  await turn(w, "Morning")
+  const minds = s.of("mind").map((c) => c.user)
+  assert.ok(minds.length && minds.every((u) => !u.includes("MAGNETS") && u.includes("THE MOON IS GREEN")))
+  assert.ok(s.of("narrate")[0].user.includes("MAGNETS"))
+})
+
 test("whoever wasn't killed knows it, and the page can't kill them by mistake", async () => {
   const { s, w, turn, bea } = await start({ read: { outward: "Ada shoots the woman.", kills: true }, killed: { killed: [{ words: "the woman", how: "a description" }] }, death: { is_them: false }, settle: { dead: ["Bea"] } })
   const now = await turn(w, "I shoot the woman")
