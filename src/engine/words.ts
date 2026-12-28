@@ -30,6 +30,7 @@ export const readShape = O({
   raises: L(S),
   drop: S,
   asks: L(S),
+  impossible: B,
   to_the_game: S,
 })
 export const read = `Somebody is playing a story and has just typed their next move. Sort what they typed into what the other people there could see or hear, and what they couldn't. You're sorting, so keep their own words wherever you can and add nothing.
@@ -45,6 +46,7 @@ kills: the names of anybody this move kills, when what they did would really do 
 raises: the names of anybody listed as dead who this move brings back to life. Usually empty.
 drop: when they ask for a subject to be left alone, or turn down something they've been offered, a meal or a seat or a favour, however politely, or call something off, what it is, in a few words that would make sense later. Usually empty.
 asks: anything they want to know from somebody and would expect an answer to, in a few words each starting with a word like where, what, how or whether, so "where the nearest city is". Asking for directions or help counts even without a question mark. A joke or a jab dressed as a question doesn't. Often empty.
+impossible: true when what they just did, or just made true, is something no human being can do and the people there can see it happen. Saying they can do it isn't doing it. False if it's the sort of thing that's ordinary in this story's world.
 to_the_game: a complaint or a request about the writing or the game, when it's plainly the player talking and not their character. Usually empty.
 
 Answer as JSON with exactly those fields.`
@@ -74,13 +76,47 @@ leaves: true only if they walk out of here now.
 
 Answer as JSON with exactly those fields.`
 
+/**
+ * Ways it takes people when they see something that can't happen. Everybody there decides without
+ * seeing the others, so left alone they'd all do the same thing. Each gets dealt a different one.
+ */
+export const floored = [
+  "Your legs have gone and you're down on the ground before you know it",
+  "You're laughing and you can't stop, and there are tears running down your face",
+  "You scream, a real one, from the bottom of your lungs",
+  "You get down on your knees, or whatever people do where you're from when they think they're in front of something holy",
+  "You've got to get your hands on it, so you're walking right up to it with your arm out",
+  "You're yelling for everybody to come and look at this, come and look",
+  "You're hopping up and down, you're that thrilled, and all you want in the world is to see it again",
+  "You've got hold of whoever's nearest and you can't get a word out",
+  "You're crying, and you couldn't say whether it's the good kind",
+]
+/** Only when there are others to stay behind. */
+export const fled = "You run for it, or you grab whoever you'd die for and get them out of here"
+
+export interface Awe {
+  /** It's happening now, as against a while ago. */
+  now: boolean
+  /** They've seen the like from this person before. */
+  again: boolean
+  how: string
+}
+
 /** Last thing they read before answering. Where a thing is said matters more than how well. */
-export const moment = (name: string, you: string, aside: boolean, dropped: string[], asks: string[]) =>
+export const moment = (name: string, you: string, aside: boolean, dropped: string[], asks: string[], awe?: Awe, many = false) =>
   `You're ${name}, and that just happened, right in front of you. ` +
-  (aside
-    ? `It wasn't aimed at you, so unless it's the sort of thing that stops a room, you're getting on with whatever you were doing, and if you put a word in it's a short one. `
-    : `Take in all of it, what ${you} said and what ${you} did, and answer that. `) +
-  (asks.length && !aside ? `${you} wants to know ${asks.join(", and ")}, and hasn't been told yet, so tell them. ` : "") +
+  (awe?.now
+    ? `Nobody alive can do what ${you} just did. You watched it with your own eyes, so it's real, and it's huge, and everything you were ever sure about has gone out from under you. ` +
+      (awe.again ? `You hadn't even got over the last one, and this is on top of it. ` : `${awe.how}, if that's anything like you, and if it isn't then whatever it is you'd really do. `) +
+      `It gets into your body long before it gets into words. Whatever you were in the middle of today is gone clean out of your head, the work and the money and what time it is and whose fault it'll be. ${you} could do anything at all, to you or for you, and you know it in your stomach, so you're not about to tell them off or tell them what to do, any more than you'd tell a thunderstorm. What comes out of your mouth is a few words, or a noise, or nothing, and it's about the thing you just saw. `
+    : aside
+      ? `It wasn't aimed at you, so unless it's the sort of thing that stops a room, you're getting on with whatever you were doing, and if you put a word in it's a short one. `
+      : `Take in all of it, what ${you} said and what ${you} did, and answer that. `) +
+  (awe && !awe.now
+    ? `It's hardly any time since you watched ${you} do what nobody can do, and you're nowhere near over it. You're talking to somebody who could do anything at all, to you or for you, and it's in your stomach and your voice the entire time. Your ordinary day hasn't come back yet. Maybe you're scared of them, or in love with them a bit, or you want to ask them for the thing you've wanted your whole life, or you only want them to like you, and you're careful with them because of it. `
+    : "") +
+  (many ? `There's a crowd of you, everybody's going at once, and it comes out as one short thing and not a speech. ` : "") +
+  (asks.length && !aside && !awe?.now ? `${you} wants to know ${asks.join(", and ")}, and hasn't been told yet, so tell them. ` : "") +
   (dropped.length ? `${you} has said no to this or asked for it to be left alone, so it's over with and any plan that hung on it is off: ${dropped.join("; ")}. ` : "") +
   `What do you do, and what comes out of your mouth, if anything does? Put it the way it'd come out the first time, before you'd had a chance to make it good.`
 
@@ -101,6 +137,9 @@ Talk is mostly talk. A conversation is a page of people talking with hardly anyt
 ${adults}
 
 Write only the page itself.`
+
+export const marvel = `Nobody there has ever seen anything like that, because it can't be done. So let it be as big as it is. Write the thing itself happening, what it does to the ground and the light and the noise and the air, and then what it does to people. Everybody in sight is an ordinary person who just watched it, the ones with names and all the others, and they do what people would really do, they scream and run and drop what they're carrying and fall over each other and pray and film it and grab their kids. Nobody carries on with their shopping.`
+export const after = `People saw the reader do something that can't be done, and it's all anybody's thinking about. The ones who saw it are telling the ones who didn't, and those are turning up to look, or shutting their doors, or bringing somebody who's ill. Let a bit of that into the page where it fits.`
 
 export const turnover = (who: string | undefined) =>
   "Write the page. Start with what comes of what the reader just did and stop as soon as it's their turn. The reader has said what they typed and doesn't say anything else." +

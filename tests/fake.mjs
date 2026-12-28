@@ -15,7 +15,7 @@ export const jobs = {
 export const jobOf = (system) => Object.keys(jobs).find((k) => system.startsWith(jobs[k])) ?? "?"
 
 const base = {
-  read: { outward: "Ada says “Morning.”", thought: "", to: ["Bea"], declares: [], people: [], minutes: 0, until_hour: -1, kills: [], raises: [], drop: "", asks: [], to_the_game: "" },
+  read: { outward: "Ada says “Morning.”", thought: "", to: ["Bea"], declares: [], people: [], minutes: 0, until_hour: -1, kills: [], raises: [], drop: "", asks: [], impossible: false, to_the_game: "" },
   mind: { notices: "", thinks: "BEA PRIVATE", does: "Bea puts the kettle on.", says: "Morning. You're up early for once.", leaves: false },
   settle: {
     seen: "Ada said good morning and Bea said she was up early.",

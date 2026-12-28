@@ -81,6 +81,8 @@ export interface Turn {
   wrong?: string
   settled: boolean
   jump?: number
+  /** The player did something nobody can do, where people could see it. */
+  impossible?: boolean
   /** Who the player's own move killed. */
   fell?: string[]
   asked?: string

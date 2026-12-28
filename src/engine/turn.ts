@@ -91,6 +91,7 @@ export function engine(caller: Caller = realCall) {
     asked: string
     drop: string
     asks: string[]
+    impossible: boolean
     kills: Person[]
     raises: Person[]
   }
@@ -100,7 +101,7 @@ export function engine(caller: Caller = realCall) {
     const author = lift(typed, "((", "))")
     const inner = lift(author.rest, "*", "*")
     const rest = inner.rest
-    const move: Move = { outward: "", thought: inner.inside.join(" "), to: [], declares: [...author.inside], people: [], minutes: 0, asked: "", drop: "", asks: [], kills: [], raises: [] }
+    const move: Move = { outward: "", thought: inner.inside.join(" "), to: [], declares: [...author.inside], people: [], minutes: 0, asked: "", drop: "", asks: [], impossible: false, kills: [], raises: [] }
     const here = present(w)
     if (!rest && !author.inside.length) {
       move.outward = you(w) + " doesn't say anything."
@@ -114,6 +115,7 @@ export function engine(caller: Caller = realCall) {
       wait: 15000,
       max: 1200,
       user: letter((tell) => {
+        tell("THE STORY'S WORLD", w.common || w.premise)
         tell("THE PLAYER'S CHARACTER", you(w))
         tell("PEOPLE THERE", here.map((p) => p.name + ", " + p.pronouns).join("\n") || "Nobody.")
         tell("OTHER PEOPLE THEY KNOW OF", w.people.filter((p) => !here.includes(p)).map((p) => p.name).join(", "))
@@ -149,6 +151,7 @@ export function engine(caller: Caller = realCall) {
     move.asked = str(data.to_the_game, 800)
     move.drop = str(data.drop, 200)
     move.asks = list(data.asks, 3)
+    move.impossible = data.impossible === true
     return move
   }
 
@@ -161,6 +164,8 @@ export function engine(caller: Caller = realCall) {
     become: string[]
     job?: Wish
     arriving?: string
+    awe?: words.Awe
+    many?: boolean
     /** Whether any of this was aimed at them. */
     aside?: boolean
     /** Minutes that go by between what the player did and anybody doing anything about it. */
@@ -175,7 +180,7 @@ export function engine(caller: Caller = realCall) {
       system: words.mind,
       shape: words.mindShape,
       // Somebody it's all about gets a moment to think. Somebody eating their dinner next to it doesn't need one.
-      think: !m.aside || !!m.job,
+      think: !m.aside || !!m.job || !!m.awe?.now,
       wait: 25000,
       heat: 1,
       max: 1600,
@@ -190,7 +195,7 @@ export function engine(caller: Caller = realCall) {
         tell("AND JUST AFTER THAT", m.before.map((b) => b.name + ": " + [b.does, b.says && "“" + b.says + "”"].filter(Boolean).join(" ")).join("\n"))
         tell("WHAT HAS JUST BECOME TRUE OF YOU", m.become.join("\n"))
         tell("YOU'VE MADE UP YOUR MIND ABOUT THIS AND IT'S NOW, IN WHATEVER WAY YOU'D GO ABOUT IT", m.job?.text)
-        tell("SO", words.moment(p.name, you(w), !!m.aside && !m.job, m.job ? [] : w.dropped.map((x) => x.text), w.asking))
+        tell("SO", words.moment(p.name, you(w), !!m.aside && !m.job, m.job ? [] : w.dropped.map((x) => x.text), w.asking, m.awe, m.many))
       }),
     })
     return { who: p.id, does: fresh(str(data.does, 1500)), says: fresh(str(data.says, 4000)), thinks: str(data.thinks, 1500), leaves: data.leaves === true }
@@ -217,6 +222,8 @@ export function engine(caller: Caller = realCall) {
       )
       tell("THE READER HAS JUST DONE THIS", move.outward)
       tell("AND THOUGHT THIS, PRIVATELY", move.thought)
+      tell("WHAT THAT WAS", move.impossible && words.marvel)
+      tell("WHAT'S IN THE AIR", !move.impossible && w.turns.slice(-8).some((x) => x.impossible) && words.after)
       tell("AND THIS HAS BECOME TRUE, SO SHOW IT HAPPENING", [...move.declares].join("\n"))
       tell("KILLED BY IT, AND DEAD BY THE END OF THIS PAGE", move.kills.map((p) => p.name + ". " + p.looks).join("\n"))
       tell("WAS DEAD, AND IS ALIVE AGAIN", move.raises.map((p) => p.name + ". " + p.looks).join("\n"))
@@ -330,6 +337,13 @@ export function engine(caller: Caller = realCall) {
       .sort((a, b) => b.rank - a.rank)
       .slice(0, MINDS)
       .map((x) => x.p)
+    t.impossible = move.impossible
+    const ways = [...words.floored, ...(here.length > 2 ? [words.fled] : [])]
+    const amazed = (p: Person): words.Awe | undefined => {
+      const again = w.turns.slice(-8).some((x) => x !== t && x.impossible && x.witnesses.includes(p.id))
+      if (!move.impossible && (!again || t.jump)) return undefined
+      return { now: move.impossible, again, how: ways.splice(Math.floor(Math.random() * ways.length), 1)[0] ?? words.floored[0] }
+    }
     const moment = (p: Person, before: Moment["before"] = [], why?: string): Moment => ({
       outward: move.outward,
       around: [...move.declares, ...move.kills.map((p) => p.name + " is dead."), ...move.raises.map((p) => p.name + ", who was dead, is alive."), ...extras],
@@ -338,6 +352,8 @@ export function engine(caller: Caller = realCall) {
       job: p === wanted ? job : undefined,
       arriving: why,
       jump: t.jump,
+      awe: why ? undefined : amazed(p),
+      many: here.length > 2,
       aside: !why && p !== order[0] && !move.to.includes(p),
     })
     // Whoever it was said to goes first. The rest see what that person did, and answer at the same time.

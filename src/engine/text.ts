@@ -301,7 +301,7 @@ export function same(text: string, words: string): boolean {
  * them puts them in its head, so nothing in the prompts mentions them and they're taken out here.
  */
 const worn = [
-  "goes quiet", "gets quiet", "get quiet", "gets very quiet", "go quiet", "going quiet", "went quiet", "gone quiet", "goes very quiet", "goes still", "goes very still", "went still", "gone still",
+  "goes quiet", "gets quiet", "get quiet", "gets very quiet", "go quiet", "going quiet", "went quiet", "gone quiet", "goes very quiet", "goes still", "goes very still", "went still", "gone still", "gone very still", "goes completely still",
   "not nothing", "isn't nothing", "load-bearing", "load bearing", "doing a lot of work", "doing a lot of heavy lifting", "doing the heavy lifting",
   "lets that sit", "lets that land", "let that sit", "let that land", "lets the silence", "lets it hang", "hangs in the air", "hangs between you",
   "something shifts", "something in her shifts", "something in his shifts", "something in their", "something like recognition", "something unreadable",
