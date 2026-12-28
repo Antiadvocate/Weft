@@ -1,25 +1,12 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {
-  begin,
-  copy,
-  facts,
-  harbour,
-  here,
-  moment,
-  orbital,
-  validateSeed,
-  voice,
-  type World,
-} from "../src/world"
+import { begin, copy, facts, harbour, here, moment, orbital, validateSeed, type World } from "../src/world"
 import { play, undo } from "../src/engine"
 import { context, enrich, generate } from "../src/writer"
 import { imported } from "../src/store"
 
 const start = () => begin(harbour)
-const cause = (w: World, text: string, target?: string) => play(w, { mode: "Make happen", text, target })
 const wait = (w: World, minutes: number) => play(w, { mode: "Wait", minutes, text: "wait" })
-const travel = (w: World, text: string) => play(w, { mode: "Travel", text })
 const say = (w: World, text: string, target?: string) => play(w, { mode: "Speak", text, target })
 const snap = "I snap my fingers and set her ablaze. And go back to my music."
 const group = "I set all of them on fire. Using my god like power."
@@ -27,60 +14,22 @@ const config = { key: "test", online: true, model: "deepseek/fixture" }
 const provider = (result: unknown) => async () =>
   Response.json({ model: "deepseek/reported", choices: [{ message: { content: JSON.stringify(result) } }] })
 
-test("the market sequence binds individual and group, including after reload", () => {
-  const initial = start()
-  const a = cause(say(initial, "Do you have change?", "p0"), snap)
-  assert.equal(a.people[0].state, "burning")
-  assert.equal(initial.people[0].state, "well")
-  assert.deepEqual(a.journal.at(-1)?.targets, ["p0"])
-  assert.equal(a.people[1].fear, 70)
-  assert.equal(a.people[3].memories.length, 0)
-  const b = cause(imported(a), group)
-  assert.deepEqual(
-    b.people.map((p) => p.state),
-    ["burning", "burning", "burning", "well", "well", "well"],
-  )
-  assert.equal(facts(b).at(-1)?.text, group)
-  assert.deepEqual(moment(undo(b)), moment(a))
-  assert.deepEqual(facts(undo(b)), facts(a))
-  const c = cause(b, "I restore all of them to life.")
-  assert.ok(c.people.every((p) => p.state === "well"))
-  assert.equal(facts(c).length, 1)
-  assert.equal(wait(a, 2).people[0].state, "injured")
-})
-test("names, explicit target, speech and distant action are distinct", () => {
-  assert.equal(say(start(), "I set everyone on fire.").people[1].state, "well")
-  const remote = cause(start(), "I freeze Father Tomas")
-  assert.equal(remote.people[3].state, "frozen")
-  assert.equal(remote.people[0].memories.length, 0)
-  assert.equal(cause(start(), "I kill him", "p5").people[5].state, "dead")
-  assert.equal(cause(start(), "I turn the square to glass", "world").journal.at(-1)?.targets.length, 0)
-  const gone = cause(start(), "I banish Marta")
-  assert.ok(!here(gone).some((p) => p.id === "p0"))
-  assert.equal(cause(gone, "I bring Marta back").people[0].state, "well")
-})
-test("no clock ticks inside stopped time, old laws retire and undo restores them", () => {
-  const paused = cause(start(), "I freeze time.")
-  const w = wait(paused, 1440)
-  assert.equal(w.clock, paused.clock)
-  assert.deepEqual(w.people, paused.people)
-  const next = cause(w, "Time resumes.")
-  assert.equal(next.stopped, false)
-  assert.equal(facts(next).length, 1)
-  assert.deepEqual(facts(undo(next)), facts(w))
-  const rain = cause(next, "I make it rain.")
-  assert.equal(rain.weather, "Rain")
-  assert.equal(cause(rain, "I create a second moon.").moons, 2)
-})
 test("ferry branches even when the player is away, and the actor must actually arrive", () => {
   const good = wait(start(), 15)
   assert.match(good.places[2].scene, /empty/)
   assert.ok(good.people[0].memories.includes(good.event!.action))
   assert.ok(!good.journal.at(-1)!.lines.includes(good.event!.action))
-  const late = wait(cause(start(), "I freeze Ivar."), 15)
+  const late = wait(
+    play(
+      start(),
+      { mode: "Act", text: "I freeze Ivar." },
+      { view: "Ivar stops.", targets: ["p1"], state: "frozen", observations: [] },
+    ),
+    15,
+  )
   assert.match(late.places[2].scene, /tied/)
   assert.ok(
-    travel(late, "North Quay")
+    play(late, { mode: "Travel", place: 2, text: "North Quay" })
       .journal.at(-1)
       ?.lines.some((x) => x.includes("tied")),
   )
@@ -88,7 +37,14 @@ test("ferry branches even when the player is away, and the actor must actually a
   assert.ok(orbitalArrival.event?.done)
 })
 test("fear propagates through a meeting without passing on secret details", () => {
-  const w = wait(cause(start(), snap), 2)
+  const w = wait(
+    play(
+      start(),
+      { mode: "Act", text: snap },
+      { view: "Fire.", observations: [{ id: "p1", seen: "Flames.", fear: 80 }] },
+    ),
+    2,
+  )
   const priest = w.people[3]
   assert.ok(priest.fear > 0)
   assert.match(priest.memories.join(" "), /warned me/)
@@ -103,98 +59,242 @@ test("speaking for 36 turns moves the world, then undo stops at the history limi
   for (let i = 0; i < 13; i++) w = undo(w)
   assert.throws(() => undo(w))
 })
-test("generated priest and group identities are stable and do not rewrite everyone", () => {
-  assert.equal(voice("Father John", "Priest", "she/her"), "he/him")
-  assert.equal(voice("Jan", "Church boy", "she/her"), "he/him")
-  assert.equal(voice("Church boys", "group", "she/her"), "they/them")
-  assert.equal(voice("Ari", "Pilot", "they/them"), "they/them")
-  const raw = copy(harbour)
-  raw.people[3].pronouns = "she/her"
-  const w = begin(validateSeed(raw))
-  assert.equal(w.people[3].pronouns, "he/him")
-  assert.equal(w.people[0].pronouns, "she/her")
-  assert.throws(() => validateSeed({ people: [] }))
-  assert.throws(() => imported({ version: 1 }))
-})
-test("a model can never veto a saved move, including the three reported denials", async (t) => {
-  const base = cause(start(), snap)
+import { freshArrival } from "../src/arrival"
+import { view } from "../src/world"
+
+function market() {
+  const s = copy(harbour)
+  s.name = "The Market"
+  s.opening = "Rabi, you came! You met Astrid at the gate. You have a spell to complete."
+  s.premise = "Rabi lived here for 49 years."
+  s.landscape = "Fields run down to the coast. A river bends east around the hill."
+  s.places[0] = { name: "Market", scene: "Woodsmoke hangs over the stalls." }
+  s.places[1] = { name: "Charm Stall", scene: "Red thread hangs from a pole." }
+  Object.assign(s.people[0], {
+    name: "Helga",
+    goal: "Sell honey",
+    line: "Hello.",
+    work: "weighs a jar of honey",
+    destination: 1,
+  })
+  Object.assign(s.people[3], {
+    name: "Astrid",
+    role: "Herbalist",
+    pronouns: "she/her",
+    location: 1,
+    destination: 1,
+  })
+  return s
+}
+const act = (w: World, text: string) => play(w, { mode: "Act", text })
+const exitLine =
+  '"No. I’m not from here. I’m going to leave you all to your own problems." I start walking I. The opposite direction. I make myself a jet it flies itself. I climb into it. "Seriously I don’t even know why I was here to begin with"'
+const flyLine = "I get I. The jet and then fire it. And head overhead to see the landscape"
+test("world creation ignores an invented biography, age, hook and introduction", async (t) => {
   const original = fetch
   t.after(() => {
     globalThis.fetch = original
   })
-  const fixtures = [
-    provider({ detail: "Nothing happens." }),
-    provider({ detail: "Nothing comes of it." }),
-    provider({ detail: "Nothing catches." }),
-    provider({ detail: "The town is quiet.", words: "It doesn't work." }),
-    async () => Response.json({ choices: [{ message: { content: "", reasoning: "hidden" } }] }),
-    async () => new Response("no", { status: 503 }),
-    async () => {
-      throw Error("network failure")
-    },
-  ]
-  for (const fn of fixtures) {
-    globalThis.fetch = fn
-    const result = await enrich(base, config, new AbortController().signal)
-    assert.deepEqual(moment(result), moment(base))
-    assert.deepEqual(facts(result), facts(base))
-    assert.ok(result.journal.at(-1)?.notice)
-    assert.ok(!result.journal.at(-1)?.automatic)
-  }
-})
-test("one call to the selected writer, no second judge or private bystander context", async (t) => {
-  const original = fetch
-  t.after(() => {
-    globalThis.fetch = original
-  })
-  let calls = 0
-  const s = start()
-  s.people[2].goal = "Secret from the other side of town"
-  const base = say(s, "How much?", "p0")
-  assert.doesNotMatch(JSON.stringify(context(base)), /Secret from/)
+  let raw = ""
   globalThis.fetch = async (_, options) => {
-    calls++
-    assert.equal(JSON.parse(String(options!.body)).model, config.model)
-    return provider({
-      words: "Three.",
-      next: "Pack for the crossing.",
+    raw = String(options?.body)
+    return provider(market())()
+  }
+  const seed = await generate(config, "A coastal town in 950.", new AbortController().signal)
+  const w = begin(seed, "Rabi, 49 years old")
+  assert.equal(w.event, undefined)
+  assert.doesNotMatch(raw, /Rabi|49 years/)
+  assert.doesNotMatch(JSON.stringify(seed), /Rabi|49 years|purse|met Astrid|spell/)
+  assert.match(w.journal[0].lines.join(" "), /Helga weighs a jar of honey/)
+  assert.doesNotMatch(w.journal[0].lines.join(" "), /Astrid/)
+  const old = begin(market(), "Rabi")
+  const saved = act(old, '"Please leave."')
+  const fresh = freshArrival(saved, 0, "Rabi", "", "A coastal town")
+  assert.notEqual(saved.id, fresh.id)
+  assert.equal(saved.journal.length, 2)
+  assert.equal(fresh.journal.length, 1)
+  assert.ok(fresh.people.every((p) => !p.memories.length))
+  assert.doesNotMatch(JSON.stringify(fresh.journal), /Rabi|Please leave|purse/)
+})
+const signal = new AbortController().signal
+const pending = (w: World, text: string) => play(w, { mode: "Act", text }, "pending")
+const hand = "I make myself a gun. An hk 415. And I holster it on my hand. Just in case."
+const report = {
+  view: "The HK 415 rests in your hand.",
+  observations: [{ id: "p0", seen: "A dark metal object appears in the stranger’s hand.", fear: 35 }],
+  speaker: "p0",
+  items: ["HK 415"],
+}
+test("same text permits distinct meanings. No hand-off, threat, gender or target guessed from prose", () => {
+  const w = start()
+  const text = "Father, I did not hand her a gun. 'Burn it' is what he said."
+  const blank = act(w, text)
+  assert.deepEqual(blank.people, w.people)
+  const a = play(w, { mode: "Act", text }, { ...report, targets: ["p1"] })
+  const b = play(w, { mode: "Act", text }, { ...report, targets: ["p0"] })
+  assert.deepEqual(a.journal[1].targets, ["p1"])
+  assert.deepEqual(b.journal[1].targets, ["p0"])
+  const custom = market()
+  Object.assign(custom.people[0], { name: "Father", pronouns: "they/them" })
+  assert.equal(validateSeed(custom).people[0].pronouns, "they/them")
+})
+test("market: interrupted read retries once, commits before dialogue and keeps the raw move private", async (t) => {
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  const queued = [undefined, report, { words: "Where did that come from?", state: "dead" }]
+  const calls: any[] = []
+  let saved: World | undefined
+  globalThis.fetch = async (_, options) => {
+    calls.push(JSON.parse(String(options?.body)))
+    if (calls.length === 3) assert.deepEqual(saved?.belongings, ["HK 415"])
+    return provider(queued.shift())()
+  }
+  const w = start()
+  w.player = "secret identity"
+  w.people[0].memories = ["hidden legacy raw move"]
+  const stage = pending(w, hand)
+  assert.throws(() => wait(stage, 10))
+  const retry = await enrich(stage, config, signal)
+  assert.ok(retry.journal[1].pending)
+  assert.equal(retry.clock, w.clock)
+  const done = await enrich(retry, config, signal, async (next) => {
+    saved = copy(next)
+  })
+  assert.equal(done.clock, w.clock + 1)
+  assert.equal(done.journal.length, 2)
+  assert.equal(done.journal[1].model, "deepseek/reported")
+  assert.equal(done.people[0].state, "well")
+  assert.deepEqual(
+    calls.map((c) => c.model),
+    Array(3).fill(config.model),
+  )
+  assert.doesNotMatch(JSON.stringify(calls), /secret identity/)
+  assert.doesNotMatch(JSON.stringify(calls[2]), /415|gun|hidden legacy|just in case/i)
+  assert.match(JSON.stringify(calls[2]), /dark metal/)
+  const next = play(
+    done,
+    { mode: "Act", text: '"You know what this is?"' },
+    { view: "", observations: [{ id: "p0", heard: "You know what this is?", seen: "" }], speaker: "p0" },
+  )
+  assert.doesNotMatch(JSON.stringify(context(next)), /415|gun/i)
+  assert.match(JSON.stringify(context(next)), /Where did that come/)
+  assert.deepEqual(moment(undo(done)), moment(w))
+})
+test("speech cannot mutate bodies, move the player or reach absentees", () => {
+  const w = play(
+    start(),
+    { mode: "Speak", text: group },
+    {
+      ...report,
       state: "dead",
-      pronouns: "he/him",
-      trust: 900,
+      targets: ["p0"],
+      movement: { kind: "airborne" },
+      speaker: "p3",
+      observations: [{ id: "p3", seen: "", heard: group }],
+    },
+  )
+  assert.deepEqual(w.people, start().people)
+  assert.equal(context(w), undefined)
+  assert.equal(w.journey, undefined)
+  assert.throws(() => play(start(), { mode: "Act", text: snap }, { ...report, state: "dead", targets: ["p3"] }))
+})
+test("walk together, board, fly, reload and land. No response from the abandoned scene", async (t) => {
+  let w = play(
+    begin(market()),
+    { mode: "Act", text: "I walk with her" },
+    { ...report, movement: { kind: "ground", place: 1, companions: ["p0"] } },
+  )
+  assert.equal(w.people[0].location, 1)
+  w = play(w, { mode: "Act", text: exitLine }, { ...report, movement: { kind: "aboard", vehicle: "jet" } })
+  assert.deepEqual(here(w), [])
+  let calls = 0
+  const original = fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  globalThis.fetch = async () => {
+    calls++
+    return provider({
+      ...report,
+      view: "The river curls below.",
+      movement: { kind: "airborne", vehicle: "jet" },
     })()
   }
-  const w = await enrich(base, config, new AbortController().signal)
+  w = imported(await enrich(pending(w, flyLine), config, signal))
   assert.equal(calls, 1)
-  assert.equal(w.people[0].goal, "Pack for the crossing.")
-  assert.equal(w.people[0].trust, 5)
-  assert.equal(w.people[0].state, "well")
-  assert.equal(w.people[0].pronouns, "she/her")
-  assert.equal(w.journal.at(-1)?.model, "deepseek/reported")
-  assert.match(w.journal.at(-1)?.automatic?.[0] || "", /Three/)
+  assert.equal(view(w).name, "Above Charm Stall")
+  assert.equal(context(w), undefined)
+  assert.deepEqual(w.journal.at(-1)?.lines, ["The river curls below."])
+  const ground = play(w, { mode: "Travel", place: 0, text: "Market" })
+  assert.equal(ground.journey, undefined)
+  assert.equal(undo(ground).journey?.kind, "airborne")
 })
-test("forge and nonstandard changes retain the player's actual brief", async (t) => {
+test("structured one and many effects persist and undo without parsing names", () => {
+  const w = play(
+    start(),
+    { mode: "Make happen", target: "p0", text: snap },
+    { view: "Flames.", state: "burning", observations: [] },
+  )
+  assert.equal(w.people[0].state, "burning")
+  const two = imported(
+    play(
+      w,
+      { mode: "Make happen", target: "all", text: group },
+      { view: "Flames.", state: "burning", observations: [] },
+    ),
+  )
+  assert.ok(here(two).every((p) => p.state === "burning"))
+  assert.deepEqual(moment(undo(two)), moment(w))
+})
+test("time freeze, replacement and undo use typed facts", () => {
+  const w = play(
+    start(),
+    { mode: "Make happen", text: "pause" },
+    { view: "Still.", stopped: true, observations: [] },
+  )
+  assert.equal(wait(w, 100).clock, w.clock)
+  const next = play(
+    w,
+    { mode: "Make happen", text: "resume" },
+    { view: "Again.", stopped: false, observations: [] },
+  )
+  assert.equal(facts(next)[0].text, "resume")
+  assert.equal(facts(undo(next))[0].text, "pause")
+})
+test("each character keeps a private belief and goal outside the narrator and other characters", async (t) => {
   const original = fetch
   t.after(() => {
     globalThis.fetch = original
   })
-  globalThis.fetch = provider(harbour)
-  const s = begin(await generate(config, "All walls are made of glass", "Zed", new AbortController().signal))
-  const w = cause(s, "From now on every coin is a tiny sun.")
-  assert.match(w.premise, /walls are made of glass/)
-  const next = say(w, "Do you like that?")
-  assert.ok(context(next).established.includes("From now on every coin is a tiny sun."))
-})
-test("an ordinary favor and an authored event preserve the player’s chosen identity", () => {
-  const w = begin(harbour, "A journeyman carpenter")
-  const paid = play(w, { mode: "Act", text: "I hand her three coins." })
-  assert.equal(facts(paid).length, 0)
-  assert.ok(paid.people[0].trust > 0)
-  const boat = cause(paid, "The ferry arrives early.")
-  assert.equal(boat.player, "A journeyman carpenter")
-  assert.match(boat.places[2].scene, /moored/)
-  assert.ok(boat.people.every((p) => p.fear === 0))
-  const rain = cause(w, "It starts raining.")
-  assert.ok(rain.people.every((p) => p.trust === 0 && p.fear === 0))
-  assert.equal(rain.weather, "Rain")
-  assert.ok(rain.people[0].memories.includes("Witnessed event: It starts raining."))
+  const first = start()
+  first.premise += " Unseen trapdoor."
+  first.people[0].goal = "Find the unpublished letter"
+  first.people[1].goal = "Meet the fugitive"
+  const queue = [
+    report,
+    { words: "Where did you find that?", belief: "Maybe a smith made it", next: "Hide my keys" },
+    { ...report, speaker: "p1", observations: [{ id: "p1", seen: "A stranger nods." }] },
+    { words: "Evening." },
+    { ...report, observations: [{ id: "p0", seen: "The stranger came back." }] },
+    { words: "It's you." },
+  ]
+  const messages: string[] = []
+  globalThis.fetch = async (_, opts) => {
+    messages.push(JSON.parse(String(opts?.body)).messages[1].content)
+    return provider(queue.shift())()
+  }
+  let w = first
+  for (const line of [hand, "I nod at Ivar", "I return to Marta"])
+    w = await enrich(pending(w, line), config, signal)
+  for (const i of [0, 2, 4])
+    assert.doesNotMatch(messages[i], /unpublished letter|Hide my keys|smith made it|fugitive/)
+  assert.doesNotMatch(messages[1], /trapdoor|fugitive|HK 415/)
+  assert.match(messages[1], /unpublished letter/)
+  assert.match(messages[3], /fugitive/)
+  assert.doesNotMatch(messages[3], /Hide my keys|smith made it|dark metal|trapdoor/)
+  assert.match(messages[5], /Hide my keys/)
+  assert.match(messages[5], /smith made it/)
+  assert.equal(w.people[0].belief, "Maybe a smith made it")
 })

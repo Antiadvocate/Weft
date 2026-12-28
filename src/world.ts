@@ -5,6 +5,7 @@ export interface Command {
   mode: Mode
   text: string
   target?: string
+  place?: number
   minutes?: number
   person?: SeedPerson
 }
@@ -29,8 +30,12 @@ export interface Incident {
   action: string
   blocked: string
   done?: boolean
+  after?: string
 }
 export interface Seed {
+  commonKnowledge?: string
+  art?: "harbour" | "orbit"
+  landscape?: string
   event?: Incident
   name: string
   premise: string
@@ -44,6 +49,8 @@ export interface Person extends SeedPerson {
   fear: number
   trust: number
   next: number
+  belief?: string
+  localNews?: { turn: number; account: string; source?: string }[]
   memories: string[]
   trips: number
 }
@@ -55,8 +62,17 @@ export interface Fact {
   witnesses: string[]
   active: boolean
   channel?: string
+  state?: State
+}
+export interface Journey {
+  kind: "outside" | "aboard" | "airborne"
+  vehicle?: string
+  scene: string
 }
 export interface Moment {
+  journey?: Journey
+  belongings?: string[]
+
   clock: number
   place: number
   stopped: boolean
@@ -68,6 +84,8 @@ export interface Moment {
   event?: Incident
 }
 export interface Entry {
+  pending?: boolean
+  perception?: Record<string, string>
   command?: Command
   clock: number
   place: number
@@ -81,14 +99,20 @@ export interface Entry {
   fact?: Fact
   retired?: number[]
   automatic?: string[]
+  moved?: boolean
+  journey?: Journey
 }
 export interface World extends Moment {
+  commonKnowledge?: string
+  art?: "harbour" | "orbit"
   version: 2
   id: string
   revision: number
   name: string
   premise: string
   player: string
+  known?: string
+  landscape?: string
   journal: Entry[]
   updated: number
 }
@@ -96,7 +120,22 @@ export const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
 export const time = (n: number) =>
   String(Math.floor(n / 60) % 24).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0")
 export const day = (n: number) => Math.floor(n / 1440) + 1
-export const here = (w: Moment) => w.people.filter((p) => p.location === w.place && p.state !== "gone")
+export const view = (w: Moment): Place => {
+  const place = w.places[w.place],
+    j = w.journey
+  if (!j) return place
+  return {
+    name:
+      j.kind === "airborne"
+        ? "Above " + place.name
+        : j.kind === "aboard"
+          ? "Aboard the " + j.vehicle
+          : "Outside " + place.name,
+    scene: j.scene,
+  }
+}
+export const here = (w: Moment) =>
+  w.journey ? [] : w.people.filter((p) => p.location === w.place && p.state !== "gone")
 export const awake = (p: Person) => p.state === "well" || p.state === "injured"
 export const facts = (w: World) => w.journal.flatMap((e) => (e.fact?.active ? [e.fact] : []))
 export const label = (p: Person) =>
@@ -110,27 +149,11 @@ export const label = (p: Person) =>
           ? "friendly"
           : "calm"
 export function moment(w: Moment): Moment {
-  const { clock, place, people, places, focus, weather, stopped, moons, event } = w
-  return copy({ clock, place, people, places, focus, weather, stopped, moons, event })
+  const { clock, place, people, places, focus, weather, stopped, moons, event, journey, belongings } = w
+  return copy({ clock, place, people, places, focus, weather, stopped, moons, event, journey, belongings })
 }
 export const clean = (s: unknown, max = 400) => (typeof s === "string" ? s.trim().slice(0, max) : "")
 
-// A generated title and its pronouns must agree before this person joins the cast.
-// Plural groups keep plural pronouns. Explicit player edits take precedence.
-export function groupName(name: string) {
-  return /\b(boys|girls|brothers|sisters|men|women|twins|choristers|crowd|choir|guards|sailors|children)\b/i.test(
-    name,
-  )
-}
-export function voice(name: string, role: string, v: unknown): Voice {
-  const title = name + " " + role
-  if (groupName(name) || groupName(role)) return "they/them"
-  if (/\b(father|boy|brother|man|husband|king|son|uncle|lord|monk|grandfather|prince)\b/i.test(title))
-    return "he/him"
-  if (/\b(mother|girl|sister|woman|wife|queen|daughter|aunt|lady|nun|grandmother|princess)\b/i.test(title))
-    return "she/her"
-  return v === "he/him" || v === "she/her" ? v : "they/them"
-}
 export function person(seed: SeedPerson, index: number, clock: number): Person {
   return {
     ...seed,
@@ -143,7 +166,7 @@ export function person(seed: SeedPerson, index: number, clock: number): Person {
     trips: 0,
   }
 }
-export function begin(seed: Seed, player = "A stranger"): World {
+export function begin(seed: Seed, player = "A stranger", known = ""): World {
   const clock = 17 * 60 + 40
   return {
     version: 2,
@@ -151,8 +174,13 @@ export function begin(seed: Seed, player = "A stranger"): World {
     revision: 0,
     updated: Date.now(),
     name: seed.name,
+    art: seed.art,
+    commonKnowledge: seed.commonKnowledge,
     premise: seed.premise,
     player,
+    known,
+    landscape: seed.landscape,
+    belongings: [],
     clock,
     place: 0,
     weather: "",
@@ -179,11 +207,14 @@ const cast = (
   line: string,
 ): SeedPerson => ({ name, role, pronouns, location, destination, goal, work, line })
 export const harbour: Seed = {
+  commonKnowledge: "A northern fishing town before electric light. The ferry leaves on the evening bell.",
+  art: "harbour",
   name: "Greyhaven",
   event: {
     due: 17 * 60 + 55,
     location: 2,
     actor: 1,
+    after: "The ferry berth is empty. A wake laps at the steps.",
     action: "Ivar casts off. The ferry dwindles to a green speck out in the sound.",
     blocked: "The departure bell rings. With no one at the tiller, the ferry stays tied to the quay.",
   },
@@ -271,6 +302,8 @@ export const harbour: Seed = {
   ],
 }
 export const orbital: Seed = {
+  commonKnowledge: "A research outpost on the nightside of a tidally locked planet.",
+  art: "orbit",
   name: "Pale Meridian",
   event: {
     due: 17 * 60 + 52,
@@ -353,7 +386,7 @@ export function validateSeed(raw: any): Seed {
     return {
       name,
       role,
-      pronouns: voice(name, role, p.pronouns),
+      pronouns: p.pronouns === "he/him" || p.pronouns === "she/her" ? p.pronouns : "they/them",
       location,
       destination: index(p.destination, (location + 1) % places.length),
       line: required(p.line),
@@ -364,7 +397,7 @@ export function validateSeed(raw: any): Seed {
   for (const list of [places, people])
     if (list.length < 2 || list.length !== new Set(list.map((p) => p.name.toLowerCase())).size)
       throw Error("Use at least two distinct places and two distinct people.")
-  if (!people.some((p) => p.location === 0)) people[0].location = 0
+
   const a = raw.event
   const event =
     a && Number.isInteger(a.actor) && people[a.actor] && clean(a.action) && clean(a.blocked)
@@ -380,7 +413,9 @@ export function validateSeed(raw: any): Seed {
     event,
     name: required(raw.name, 54),
     premise: required(raw.premise, 3000),
-    opening: required(raw.opening, 2200),
+    commonKnowledge: clean(raw.commonKnowledge, 500),
+    opening: clean(raw.opening, 2200),
+    landscape: clean(raw.landscape, 600),
     places,
     people,
   }

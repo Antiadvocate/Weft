@@ -10,13 +10,13 @@ const fixture = await build({
   stdin: {
     resolveDir: process.cwd(),
     contents:
-      'import {begin,harbour} from "./src/world"; import {play} from "./src/engine"; globalThis.saved=play(begin(harbour),{text:"I set her ablaze",mode:"Make happen"});',
+      'import {begin,harbour} from "./src/world"; import {play} from "./src/engine"; globalThis.saved=play(begin(harbour),{text:"I set her ablaze",mode:"Make happen"},"pending");',
   },
   bundle: true,
   write: false,
 })
 const world = vm.runInNewContext(fixture.outputFiles[0].text + ";saved")
-for (const variant of ["success", "denial", "blank", "cancel", "stale", "disk"]) {
+for (const variant of ["success", "interrupted", "blank", "cancel", "stale", "disk"]) {
   let disk = JSON.stringify(world),
     calls = 0,
     finish
@@ -44,8 +44,18 @@ for (const variant of ["success", "denial", "blank", "cancel", "stale", "disk"])
           return
         }
         if (variant === "stale") disk = JSON.stringify({ ...world, revision: 4 })
-        const detail = variant === "denial" ? "Nothing happens." : "Hot ash rises past the stalls."
-        const content = variant === "blank" ? "" : JSON.stringify({ detail })
+        const report = {
+          view: "Flames.",
+          targets: ["p0"],
+          state: "burning",
+          observations: [{ id: "p1", seen: "Flames!" }],
+          speaker: "p1",
+        }
+        if (calls === 2) assert.equal(JSON.parse(disk).people[0].state, "burning")
+        const content =
+          variant === "blank" || (variant === "interrupted" && calls === 2)
+            ? ""
+            : JSON.stringify(calls === 1 ? report : { detail: "Ivar jumps back." })
         sandbox.receive(id, "status", "200")
         sandbox.receive(id, "chunk", JSON.stringify({ choices: [{ message: { content } }] }))
         sandbox.receive(id, "end", "")
@@ -59,16 +69,17 @@ for (const variant of ["success", "denial", "blank", "cancel", "stale", "disk"])
     config: { online: true, key: "example", model: "deepseek/fixture" },
   })
   const status = await result
-  assert.equal(calls, 1)
+  const resolved = ["success", "interrupted"].includes(variant)
+  assert.equal(calls, resolved ? 2 : 1)
   assert.equal(status.kind, ["stale", "disk"].includes(variant) ? "error" : "completed")
   const saved = JSON.parse(disk)
-  assert.equal(saved.people[0].state, "burning")
+  assert.equal(saved.people[0].state, resolved ? "burning" : "well")
+  assert.equal(!!saved.journal[1].pending, !resolved)
   assert.equal(saved.journal.length, 2)
-  assert.equal(
-    saved.journal[1].automatic?.[0],
-    variant === "success" ? "Hot ash rises past the stalls." : undefined,
-  )
+  assert.equal(saved.journal[1].automatic?.[0], variant === "success" ? "Ivar jumps back." : undefined)
   if (variant === "stale") assert.equal(saved.revision, 4)
   assert.ok(!disk.includes("example"))
 }
-console.log("PASS packaged iOS writer, blank, denial, cancellation, stale revision and storage failure")
+console.log(
+  "PASS packaged iOS writer, blank, interrupted reaction, cancellation, stale revision and storage failure",
+)

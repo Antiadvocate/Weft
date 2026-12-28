@@ -106,16 +106,21 @@ Object.assign(globalThis, {
     })
   },
   async startTurn({ id, config, revision }) {
-    // The simulator already committed the turn. Only append the optional reaction.
+    // The move is already on disk. Checkpoint its effects before requesting dialogue.
     const load = () => JSON.parse(weftDisk("get", id, ""))
     try {
       const before = load()
       if (before.revision !== revision) throw Error("The story changed.")
-      const next = await enrich(before, config, controller.signal)
-      if (load().revision !== revision) throw Error("The story changed.")
-      next.revision++
-      const result = weftDisk("put", id, JSON.stringify(next))
-      if (result.startsWith("!")) throw Error(result.slice(1))
+      let expected = revision
+      const commit = (next) => {
+        if (load().revision !== expected) throw Error("The story changed.")
+        next.revision = expected + 1
+        const result = weftDisk("put", id, JSON.stringify(next))
+        if (result.startsWith("!")) throw Error(result.slice(1))
+        expected++
+      }
+      const next = await enrich(before, config, controller.signal, commit)
+      commit(next)
       weftFinish({ kind: "completed" })
     } catch (error) {
       weftFinish({ kind: "error", message: error.message })
