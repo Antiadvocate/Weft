@@ -1,0 +1,276 @@
+// Handling text as text. No regular expressions live in this project: what something
+// means is a model's to judge, and everything else is a walk over characters.
+
+export const str = (x: unknown, max = 4000): string => {
+  if (typeof x !== "string") return ""
+  const s = x.trim()
+  return s.length > max ? cut(s, max) : s
+}
+
+/** Shorten at a sentence or a word. Half a sentence saved as a fact is worse than none. */
+export function cut(s: string, max: number): string {
+  if (s.length <= max) return s
+  const head = s.slice(0, max)
+  const stop = Math.max(head.lastIndexOf(". "), head.lastIndexOf("? "), head.lastIndexOf("! "), head.lastIndexOf("\n"))
+  if (stop > max / 2) return head.slice(0, stop + 1).trim()
+  const space = head.lastIndexOf(" ")
+  return head.slice(0, space > 0 ? space : max).trim()
+}
+
+export const list = (x: unknown, max = 12): string[] =>
+  Array.isArray(x) ? x.map((v) => str(v, 600)).filter(Boolean).slice(0, max) : []
+
+/** Pull out everything between two marks. Returns what's left and what was inside. */
+export function lift(s: string, open: string, close: string): { rest: string; inside: string[] } {
+  const inside: string[] = []
+  let rest = ""
+  let i = 0
+  while (i < s.length) {
+    const a = s.indexOf(open, i)
+    const b = a < 0 ? -1 : s.indexOf(close, a + open.length)
+    if (b < 0) {
+      rest += s.slice(i)
+      break
+    }
+    rest += s.slice(i, a)
+    const t = s.slice(a + open.length, b).trim()
+    if (t) inside.push(t)
+    i = b + close.length
+  }
+  return { rest: rest.split("  ").join(" ").trim(), inside }
+}
+
+/** Read an object out of a reply that may have a fence or a sentence around it. */
+export function parse(s: string): any {
+  const a = s.indexOf("{")
+  const b = s.lastIndexOf("}")
+  if (a < 0 || b <= a) throw Error("The model's answer couldn't be read.")
+  return JSON.parse(s.slice(a, b + 1))
+}
+
+const letters = (c: string) => c.toLowerCase() !== c.toUpperCase() || (c >= "0" && c <= "9")
+/** Is this name in this text as a word of its own? May isn't "maybe", and case counts. */
+export function names(text: string, name: string): boolean {
+  if (!name) return false
+  for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1)) {
+    const before = text[i - 1] ?? " "
+    const after = text[i + name.length] ?? " "
+    if (!letters(before) && !letters(after)) return true
+  }
+  return false
+}
+
+/**
+ * Speech in pieces small enough to put something between. A piece is a sentence, and very short
+ * ones ride with the next, so a long story can be broken up and "Yeah. No." can't.
+ */
+export function pieces(says: string): string[] {
+  const out: string[] = []
+  let from = 0
+  for (let i = 0; i < says.length; i++) {
+    const stop = says[i] === "." || says[i] === "?" || says[i] === "!" || says[i] === "…"
+    const ends = i === says.length - 1 || says[i] === "\n" || (stop && says[i + 1] === " ")
+    if (!ends || (i < says.length - 1 && i - from < 24)) continue
+    let one = says.slice(from, i + 1).trim()
+    // A dash used as a paragraph mark between two sentences is typesetting, not speech.
+    while (one.startsWith("—") || one.startsWith("–") || one.startsWith("- ")) one = one.slice(1).trim()
+    if (one) out.push(one)
+    from = i + 1
+  }
+  return out
+}
+
+/** One character for one character, so positions still line up. */
+const level = (s: string) => {
+  let out = ""
+  for (const c of s) out += c === "’" || c === "‘" ? "'" : c === "“" || c === "”" ? '"' : c.length > 1 ? "  " : c
+  return out
+}
+
+/** Where each quotation on a page starts and ends. One that never closes stops with its paragraph. */
+function quoted(page: string): { from: number; to: number; shut: boolean }[] {
+  const out: { from: number; to: number; shut: boolean }[] = []
+  let from = -1
+  for (let i = 0; i < page.length; i++) {
+    if (from >= 0 && page[i] === "\n") {
+      out.push({ from, to: i, shut: false })
+      from = -1
+    } else if (from < 0 ? page[i] === '"' || page[i] === "“" : page[i] === '"' || page[i] === "”") {
+      if (from < 0) from = i
+      else {
+        out.push({ from, to: i + 1, shut: true })
+        from = -1
+      }
+    }
+  }
+  if (from >= 0) out.push({ from, to: page.length, shut: false })
+  return out
+}
+
+const speaking = ["say", "ask", "tell", "answer", "reply", "murmur", "whisper", "add", "call", "shout"]
+/** A line the page gives the player that they never typed. */
+export function invented(page: string, typed: string): string {
+  for (const q of quoted(page)) {
+    const next = page.slice(q.to, q.to + 24).trimStart()
+    if (!speaking.some((v) => next.startsWith("you " + v))) continue
+    let line = page.slice(q.from + 1, q.to - 1)
+    if (line.endsWith(",")) line = line.slice(0, -1)
+    if (!same(typed, line)) return line
+  }
+  return ""
+}
+
+/** Take the markers out of a stretch and leave the words. */
+function bare(s: string) {
+  let out = ""
+  for (let i = 0; i < s.length; i++) {
+    const b = s[i] === "{" ? s.indexOf("}", i) : -1
+    if (b > 0) {
+      out += " "
+      i = b
+    } else out += s[i]
+  }
+  return out
+}
+
+/** A sentence somebody says, under the name the page calls it by: {Nora 1}, {Nora 2}. */
+export interface Line {
+  who: string
+  n: number
+  text: string
+}
+const tag = (l: Line) => "{" + l.who + " " + l.n + "}"
+/** Which lines a marker means. A name on its own means everything they've got. */
+function meant(inside: string, lines: Line[]): Line[] {
+  const s = inside.trim().toLowerCase()
+  const one = lines.find((l) => (l.who + " " + l.n).toLowerCase() === s)
+  return one ? [one] : lines.filter((l) => l.who.toLowerCase() === s)
+}
+
+/**
+ * Small models sometimes write a line out as well as, or instead of, putting its marker down.
+ * Turn every copy back into the marker, so it's said once and said right. And when the page opens
+ * by reading the player's own line back to them, start after that.
+ */
+export function mend(page: string, lines: Line[], typed: string, partial = false): string {
+  for (const l of [...lines].reverse()) {
+    const line = level(l.text)
+    if (line.length < 12) continue
+    for (let at = level(page).indexOf(line); at >= 0; at = level(page).indexOf(line)) page = page.slice(0, at) + tag(l) + page.slice(at + line.length)
+  }
+  let out = ""
+  let from = 0
+  for (const q of quoted(page)) {
+    out += page.slice(from, q.from)
+    from = q.to
+    // Still arriving, so there's no telling yet whose words these are.
+    if (partial && !q.shut && q.to === page.length) return out
+    const text = page.slice(q.from, q.to)
+    const words = bare(text)
+    const said = plain(words)
+    const whole = lines.filter((l) => text.includes(tag(l)) || (said.length > 2 && same(words, l.text)))
+    if (whole.length) {
+      out += whole.map(tag).join(" ")
+      continue
+    }
+    // Only the start of a line, or a bit of one: it belongs to whoever this paragraph is about.
+    const about = page.slice(page.lastIndexOf("\n", q.from) + 1, (page.indexOf("\n", q.to) + 1 || page.length + 1) - 1)
+    const part = lines.filter((l) => said.length > 0 && (said.length > 2 ? same(l.text, words) : (plain(l.text).join(" ") + " ").startsWith(said.join(" ") + " ") && names(about, l.who)))
+    const one = part.find((l) => names(about, l.who)) ?? part[0]
+    out += one ? tag(one) : q.shut ? "“" + text.slice(1, -1) + "”" : text
+  }
+  out += page.slice(from)
+  if (typed) {
+    const end = out.indexOf("\n\n")
+    const top = end < 0 ? out : out.slice(0, end)
+    const qs = quoted(top)
+    const said = qs.map((q) => top.slice(q.from, q.to)).join(" ")
+    if (qs.length && !top.includes("{") && same(typed, said) && plain(said).length * 2 >= plain(top).length) out = end < 0 ? "" : out.slice(end).trimStart()
+  }
+  return out
+}
+
+const quotes = "\"“”"
+/**
+ * Put people's own words where the page left room for them. The page is written with markers
+ * standing for lines, so whichever model writes it, what somebody said is what they said.
+ * `partial` hides a marker that's still arriving.
+ */
+export function weave(page: string, lines: Line[], partial = false): { text: string; used: Set<Line> } {
+  const used = new Set<Line>()
+  let out = ""
+  let who = "" // whose run of speech this is, while one's open
+  let i = 0
+  const shut = (next: string) => {
+    if (!who) return
+    const says = next.trimStart().startsWith(who + " says")
+    who = ""
+    // "It's late." she says. Turn the stop into a comma when the sentence carries on.
+    const c = next.trimStart()[0]
+    if (c && (says || (c.toLowerCase() === c && c.toUpperCase() !== c)) && !next.startsWith("\n") && out.endsWith(".") && !out.endsWith("..")) out = out.slice(0, -1) + ","
+    out += "”"
+  }
+  while (i < page.length) {
+    if (page[i] !== "{") {
+      out += page[i++]
+      continue
+    }
+    const b = page.indexOf("}", i)
+    if (b < 0) {
+      if (partial) break
+      out += page[i++]
+      continue
+    }
+    const said = meant(page.slice(i + 1, b), lines).filter((l) => !used.has(l))
+    i = b + 1
+    for (const l of said) {
+      used.add(l)
+      if (who === l.who) out = out.trimEnd() + " " + l.text
+      else {
+        if (who) {
+          shut("")
+          out = out.trimEnd() + "\n\n"
+        }
+        // The model may have put its own quotation marks round the marker.
+        if (out && quotes.includes(out.slice(-1)) && (out.length < 2 || " \n".includes(out[out.length - 2]))) out = out.slice(0, -1)
+        // Nora {Nora 1}, or She says {Nora 1}. Finish the sentence that leads into it.
+        const lead = out.slice(out.lastIndexOf("\n") + 1).trimEnd()
+        if (lead && letters(lead.slice(-1))) {
+          const word = lead.slice(lead.lastIndexOf(" ") + 1)
+          out = out.trimEnd() + (word[0] !== word[0].toLowerCase() ? " says, " : ", ")
+        }
+        out += "“" + l.text
+        who = l.who
+      }
+    }
+    while (who && page[i] && quotes.includes(page[i])) i++
+    // Nothing but space before the same person's next line means it's the same breath.
+    let j = i
+    while (page[j] === " " || page[j] === "\n" || (page[j] && quotes.includes(page[j]) && page[j + 1] === "{")) j++
+    if (who && page[j] === "{") {
+      const e = page.indexOf("}", j)
+      if (e < 0 && partial) break
+      const next = e < 0 ? [] : meant(page.slice(j + 1, e), lines)
+      if (next.length && (next[0].who === who || !page.slice(i, j).includes("\n"))) {
+        i = j
+        continue
+      }
+    }
+    if (j >= page.length && partial) break
+    shut(page.slice(i))
+  }
+  if (who) out += "”"
+  return { text: out.split("\n").map((x) => x.trim()).filter(Boolean).join("\n\n"), used }
+}
+
+const plain = (s: string) => {
+  let out = ""
+  for (const c of s.toLowerCase()) out += letters(c) ? c : " "
+  return out.split(" ").filter(Boolean)
+}
+/** Whether nearly all of these words are in that text. For "did they type this?", not for meaning. */
+export function same(text: string, words: string): boolean {
+  const have = new Set(plain(text))
+  const want = plain(words)
+  return want.length > 0 && want.filter((x) => have.has(x)).length / want.length >= 0.7
+}

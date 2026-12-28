@@ -1,0 +1,286 @@
+// What the engine promises whichever model is behind it. How good the writing is can't be tested here.
+import assert from "node:assert/strict"
+import { readdirSync, readFileSync } from "node:fs"
+import { test } from "node:test"
+import ts from "typescript"
+import { ModelError, type Ask } from "../src/engine/model"
+import { bringOver } from "../src/engine/older"
+import { mend, parse, pieces, weave } from "../src/engine/text"
+import { engine, wish } from "../src/engine/turn"
+import type { World } from "../src/engine/types"
+import { back, by, erase } from "../src/engine/world"
+import { answer, jobOf } from "./fake.mjs"
+
+const config = { key: "k", people: "p", page: "g", record: "r" }
+const hooks = () => ({ signal: new AbortController().signal })
+type Call = { job: string; user: string; ask: Ask }
+
+function shop(twist: Record<string, unknown> = {}) {
+  const calls: Call[] = []
+  const e = engine(async (_, ask) => {
+    const job = jobOf(ask.system)
+    calls.push({ job, user: ask.user, ask })
+    const text = answer(ask.system, ask.user, twist)
+    ask.delta?.(text)
+    return { text, data: ask.shape ? parse(text) : undefined, cost: 0.001, model: ask.model }
+  })
+  return { ...e, calls, twist, of: (job: string) => calls.filter((c) => c.job === job) }
+}
+async function start(twist: Record<string, unknown> = {}) {
+  const s = shop(twist)
+  const w = await s.forge("a house", config, hooks())
+  s.calls.length = 0
+  const turn = async (w: World, typed: string) => s.after(await s.play(w, typed, config, hooks()), config, hooks())
+  return { s, w, turn, bea: w.people[0], cal: w.people[1] }
+}
+
+test("there are no regular expressions in the game", () => {
+  for (const f of readdirSync("src", { recursive: true }) as string[]) {
+    if (!f.endsWith(".ts") && !f.endsWith(".tsx")) continue
+    const file = ts.createSourceFile(f, readFileSync("src/" + f, "utf8"), ts.ScriptTarget.Latest, true, f.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    const walk = (n: ts.Node) => {
+      assert.ok(n.kind !== ts.SyntaxKind.RegularExpressionLiteral && !(ts.isIdentifier(n) && n.text === "RegExp"), f + ": " + n.getText())
+      n.forEachChild(walk)
+    }
+    walk(file)
+  }
+})
+
+test("a new world has other people in it and never a second copy of the player", async () => {
+  const { w } = await start()
+  assert.deepEqual(w.people.map((p) => p.name), ["Bea", "Cal"])
+  assert.deepEqual(w.here, [w.people[0].id])
+  assert.equal(w.clock, 8 * 60)
+  const nobody = [{ name: "Bea Hart", here: false }, { name: "Cal", here: false }]
+  const other = await shop({ forge: { people: nobody } }).forge("x", config, hooks())
+  assert.deepEqual(other.here, [other.people[0].id], "Bea's at the stove on the first page")
+})
+
+test("nobody is handed what they couldn't know", async () => {
+  const { s, w, turn } = await start({ read: { outward: "Ada waves.", thought: "ADA PRIVATE" } })
+  let now = await turn(w, "I wave *ADA MARKED*")
+  now = await turn(now, "I wave")
+  const minds = s.of("mind")
+  assert.ok(minds.length >= 2)
+  for (const c of minds) for (const no of ["ADA PRIVATE", "ADA MARKED", "THE SECRET IS THE LETTER", "Won the lottery"]) assert.ok(!c.user.includes(no), no)
+  // Their own thoughts come back to them, and to nobody else.
+  assert.ok(minds.at(-1)!.user.includes("BEA PRIVATE"))
+  for (const job of ["narrate", "settle", "read", "live"]) for (const c of s.of(job)) assert.ok(!c.user.includes("BEA PRIVATE"), job)
+  // What's private to the player colours the page and goes no further.
+  assert.ok(s.of("narrate")[0].user.includes("ADA PRIVATE"))
+  assert.ok(s.of("narrate")[0].user.includes("ADA MARKED"))
+  assert.ok(!now.turns.some((t) => t.seen.includes("PRIVATE")))
+})
+
+test("somebody who wasn't there isn't told", async () => {
+  const { s, w, turn, cal } = await start({ settle: { seen: "SOMETHING IN THE KITCHEN" } })
+  let now = w
+  for (let i = 0; i < 9; i++) now = await turn(now, "Morning")
+  const his = s.of("live").filter((c) => c.user.includes("Cal, 30"))
+  assert.ok(his.length)
+  for (const c of his) assert.ok(!c.user.includes("SOMETHING IN THE KITCHEN"))
+  assert.ok(by(now, cal.id)!.diary.length)
+  assert.ok(now.people[0].diary.length, "and Bea, who was there, wrote it down")
+})
+
+test("the words on the page are the words they said, whatever the narrator writes", async () => {
+  const says = "Morning. You're up early for once."
+  const pages = [
+    "{Bea 1} {Bea 2}",
+    "Bea turns.\n\n{Bea 1}\n\n{Bea 2}",
+    "Bea {Bea}",
+    "“Morning. You’re up early for once. {Bea 1}” she says.",
+    'She laughs. "Morning, you are up early for once!"',
+    "{Bea 1} {Bea 1} {Bea 2} {Zed 4}",
+    "“Morning.” Bea shrugs. “You're up early for once.”",
+    "Bea shrugs.",
+  ]
+  for (const narrate of pages) {
+    const { w, s } = await start({ narrate })
+    const got = await s.play(w, "Morning", config, hooks())
+    const prose = got.turns.at(-1)!.prose
+    assert.equal(prose.split("up early for once").length, 2, narrate + " => " + prose)
+    assert.ok(prose.includes("You're up early for once"), prose)
+    assert.ok(!prose.includes("{") && !prose.includes("””"), prose)
+  }
+  assert.deepEqual(pieces(says), ["Morning. You're up early for once."])
+})
+
+test("two people in a row each get their own quotation", () => {
+  const lines = [
+    { who: "Bea", n: 1, text: "Is it raining?" },
+    { who: "Cal", n: 1, text: "It is." },
+  ]
+  assert.equal(weave("{Bea 1} {Cal 1} He sits.", lines).text, "“Is it raining?”\n\n“It is.” He sits.")
+  assert.equal(weave("Bea {Bea 1}\n\nCal says {Cal 1}", lines).text, "Bea says, “Is it raining?”\n\nCal says, “It is.”")
+  // Half a marker never reaches the screen.
+  assert.equal(weave("Bea looks up. {Be", lines, true).text, "Bea looks up.")
+  assert.equal(mend('She nods. "Is it rai', lines, "", true).trim(), "She nods.")
+  assert.equal(mend('"Nice hat," you say.\n\nHe grins.', lines, "Ada says “Nice hat.”"), "He grins.")
+})
+
+test("killing somebody kills them, and they stay dead", async () => {
+  const { s, w, turn, bea } = await start({ read: { outward: "Ada stops Bea's heart.", kills: ["Bea"] } })
+  let now = await turn(w, "I stop Bea's heart")
+  assert.equal(by(now, bea.id)!.status, "dead")
+  assert.ok(!now.here.includes(bea.id))
+  assert.equal(s.of("mind").length, 0, "nobody's asked what they do about having been killed")
+  assert.ok(now.turns.at(-1)!.changes.includes("Bea is dead"))
+  // A list that still has her in it doesn't bring her back, and her talking is pointed out.
+  s.twist.read = { outward: "Ada waits.", to: ["Bea"] }
+  s.twist.settle = { here: ["Bea"], up_and_talking: ["Bea"] }
+  now = await turn(now, "Hello?")
+  assert.equal(by(now, bea.id)!.status, "dead")
+  assert.ok(!now.here.includes(bea.id))
+  assert.ok(now.turns.at(-1)!.wrong!.includes("Bea is dead"))
+  // Unless the player says so.
+  s.twist.read = { outward: "Ada waits.", raises: ["Bea"], to: ["Bea"] }
+  s.twist.settle = {}
+  now = await turn(now, "((Bea is alive))")
+  assert.equal(by(now, bea.id)!.status, "alive")
+})
+
+test("a declaration is so, and lasts if it's the lasting kind", async () => {
+  const { s, w, turn } = await start({ settle: { lasting: ["There are two moons."] } })
+  let now = await turn(w, "((There are two moons.)) I look up")
+  assert.deepEqual(now.truths, [{ text: "There are two moons.", open: true }])
+  assert.ok(s.of("mind")[0].user.includes("There are two moons."))
+  assert.ok(s.of("narrate")[0].user.includes("There are two moons."))
+  now = await turn(now, "I look down")
+  assert.equal(now.truths.length, 1, "nothing declared, so nothing added")
+})
+
+test("what the player asks to have dropped is dropped for the day", async () => {
+  const { s, w, turn } = await start({ read: { outward: "Ada says “Drop it.”", drop: "going out on Saturday" } })
+  let now = await turn(w, "Drop it")
+  assert.ok(s.of("mind")[0].user.includes("going out on Saturday"))
+  s.twist.read = {}
+  now = await turn(now, "Morning")
+  assert.ok(s.of("mind")[1].user.includes("going out on Saturday"))
+  now.clock += 1440
+  await turn(now, "Morning")
+  assert.ok(!s.of("mind")[2].user.includes("left alone, so"))
+})
+
+test("words the player never typed are pointed out, and only if they're really there", async () => {
+  const { s, w, turn } = await start({ narrate: "“I love you,” you say. {Bea}", settle: { put_in_mouth: "I love you" } })
+  assert.ok((await turn(w, "Morning")).turns.at(-1)!.wrong)
+  // Even when the model that's meant to notice doesn't.
+  s.twist.settle = {}
+  assert.ok((await turn(w, "Morning")).turns.at(-1)!.wrong)
+  assert.equal((await turn(w, "I love you")).turns.at(-1)!.wrong, undefined)
+  s.twist.settle = { put_in_mouth: "I love you" }
+  s.twist.narrate = "{Bea}"
+  assert.equal((await turn(w, "Morning")).turns.at(-1)!.wrong, undefined)
+})
+
+test("next morning is in the morning, however long the model thought that was", async () => {
+  for (const [clock, minutes, hour, want] of [
+    [18 * 60, 480, 7, 1440 + 7 * 60],
+    [18 * 60, 0, 7, 1440 + 7 * 60],
+    [26 * 60, 300, 7, 1440 + 7 * 60],
+    [9 * 60, 0, 20, 20 * 60],
+    [10 * 60, 3 * 1440, 7, 3 * 1440 + 7 * 60],
+  ]) {
+    const { s, w } = await start({ read: { minutes, until_hour: hour } })
+    w.clock = clock
+    assert.equal((await s.play(w, "Next morning", config, hooks())).turns.at(-1)!.clock, want)
+  }
+})
+
+test("an asked-for thing goes to one person, once, and stops when it's happened", async () => {
+  const { s, w, turn, bea } = await start({ settle: { asked_for_happened: true } })
+  let now = wish(w, "She offers Ada a job.", "next", bea.id)
+  now = await turn(now, "Morning")
+  assert.ok(s.of("mind")[0].user.includes("She offers Ada a job."))
+  assert.ok(!s.of("read").some((c) => c.user.includes("offers Ada a job")))
+  s.calls.length = 0
+  await turn(now, "Morning")
+  assert.ok(!s.calls.some((c) => c.user.includes("She offers Ada a job.")))
+})
+
+test("undo puts everything back but the bill", async () => {
+  const { w, turn } = await start({ settle: { dead: ["Bea"], place: "The Moon", minutes: 50 } })
+  const now = await turn(w, "I trip")
+  assert.equal(now.place, "The Moon")
+  const was = back(now)
+  assert.ok(was.spent > w.spent)
+  const plain = ({ revision, updated, spent, ...x }: World) => x
+  assert.deepEqual(plain(was), plain({ ...w }))
+})
+
+test("a page survives whatever goes wrong after it", async () => {
+  let broken = true
+  const s = engine(async (_, ask) => {
+    const job = jobOf(ask.system)
+    if (broken && job === "settle") throw new ModelError("no")
+    const text = answer(ask.system, ask.user)
+    return { text, data: ask.shape ? parse(text) : undefined, cost: 0, model: "m" }
+  })
+  const saved: World[] = []
+  const w = await s.forge("x", config, hooks())
+  const now = await s.perform({ kind: "play", typed: "Morning" }, w, config, { ...hooks(), commit: async (x) => void saved.push(JSON.parse(JSON.stringify(x))) })
+  assert.equal(now.turns.length, 2)
+  assert.equal(now.turns[1].settled, false)
+  assert.equal(saved.length, 1)
+  broken = false
+  const next = await s.perform({ kind: "play", typed: "Morning" }, now, config, hooks())
+  assert.equal(next.turns.length, 3)
+  assert.ok(next.turns.every((t) => t.settled))
+})
+
+test("an edited page is what happened", async () => {
+  const { s, w, turn, bea } = await start({ settle: { dead: ["Bea"] } })
+  const now = await turn(w, "Morning")
+  assert.equal(by(now, bea.id)!.status, "dead")
+  s.twist.settle = { seen: "Bea was fine." }
+  const fixed = await s.rewrite(now, "Bea is fine.", config, hooks())
+  assert.equal(by(fixed, bea.id)!.status, "alive")
+  assert.equal(fixed.turns.at(-1)!.prose, "Bea is fine.")
+  assert.equal(fixed.turns.length, now.turns.length)
+})
+
+test("nobody vanishes because a list left them out", async () => {
+  const { s, w, turn, bea } = await start({ settle: { here: [] } })
+  let now = await turn(w, "Morning")
+  assert.ok(now.here.includes(bea.id))
+  s.twist.settle = { here: [], left: [{ name: "Bea", where: "The Yard" }] }
+  now = await turn(now, "Bye")
+  assert.ok(!now.here.includes(bea.id))
+  assert.equal(by(now, bea.id)!.where, "The Yard")
+})
+
+test("somebody new becomes a whole person while the page is being read", async () => {
+  const { w, turn } = await start({ settle: { newcomers: [{ name: "Dov", who: "The postman" }], here: ["Bea", "Dov"] } })
+  const dov = (await turn(w, "I open the door")).people.at(-1)!
+  assert.equal(dov.name, "Dov")
+  assert.equal(dov.self, "Drives a van.")
+})
+
+test("erasing somebody takes them out of everyone's head too", async () => {
+  const { w, cal } = await start()
+  w.people[0].now = "I like Cal. I'm hungry."
+  const now = erase(w, cal.id)
+  assert.equal(now.people.length, 1)
+  assert.equal(now.people[0].now, "I'm hungry.")
+})
+
+test("a story from the first Weft comes across as people and memories, without the dials", () => {
+  const w = bringOver({
+    name: "Old",
+    world_bible: { era: "Now", tone: "Warm" },
+    world: { current_time: "Day 9, 19:08 (Evening)", player_location: "l1", places: { l1: { id: "l1", name: "Kitchen" } }, edges: [{ from: "c1", to: "char_player", trust: 71, notes: "Likes her." }] },
+    characters: {
+      char_player: { character_id: "char_player", name: "Ada", is_player: true },
+      c1: { character_id: "c1", name: "Bea", age: 41, background: "Fixes boats.", location: "l1", speech_pattern: "SHORT SENTENCES", stress: 0.7 },
+    },
+    memory: { c1: { episodic: [{ content: "Ada lent me a drill.", turn: 3 }] } },
+    history: [{ player_action: "Hi", narrator_prose: "She waves.", summary: "Ada said hi.", present: ["c1"] }],
+  })
+  assert.equal(w.people[0].diary[0].text, "Ada lent me a drill.")
+  assert.ok(w.people[0].self.includes("Fixes boats"))
+  assert.equal(w.clock, 8 * 1440 + 19 * 60 + 8)
+  assert.equal(w.turns[0].prose, "She waves.")
+  const all = JSON.stringify(w)
+  for (const no of ["SHORT SENTENCES", "71", "0.7"]) assert.ok(!all.includes(no), no)
+})
