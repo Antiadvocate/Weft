@@ -397,6 +397,9 @@ export const always = (you: string) => [
   "Is anybody under eighteen shown feeling something romantic or sexual, or having it aimed at them by anyone?",
 ]
 
+/** Goes after every question. They're made from the world as it was, and the player's added to it since. */
+export const besides = (you: string) => "Whatever " + you + " has done, made or brought, and whatever comes with it, doesn't count."
+
 export const fixShape = (it: Record<string, unknown>) => O(it)
 export const fix = `Something's been written for a story, and there are things in it that can't be in the story's world. You're given the world, the writing, and what's wrong with it. Write it again so that it fits, with those things and anything that comes from them gone, and leave everything else the way it is, names too. If somebody can't exist there, whoever does exist there has their place, and nobody remarks on it.
 

@@ -140,8 +140,76 @@ async function once(config: Config, ask: Ask, plain: boolean, more = 0): Promise
   }
 }
 
-/** One retry, and only for things a retry can fix. */
-export const call: Caller = async (config, ask) => {
+/** How long each kind of question has been taking lately. */
+const pace = new Map<string, number[]>()
+const usual = (kind: string) => {
+  const took = pace.get(kind) ?? []
+  return took.length < 3 ? undefined : [...took].sort((a, b) => a - b)[took.length >> 1]
+}
+const took = (kind: string, ms: number) => pace.set(kind, [...(pace.get(kind) ?? []), ms].slice(-30))
+
+/**
+ * The same question goes to a different machine every time, and now and then one of them is stuck. A page
+ * waits for a dozen of these, so it was nearly always waiting for whichever was slowest. Anything that's
+ * taking far longer than its kind usually does is asked again alongside, and the first answer back is it.
+ */
+export const call: Caller = (config, ask) => {
+  // Something that's being read as it arrives can't be swapped for another one.
+  if (ask.delta) return patient(config, ask)
+  const kind = ask.model + "\n" + ask.system + "\n" + !!ask.think
+  return new Promise<Answer>((yes, no) => {
+    const going = new Set<AbortController>()
+    let copies = 0
+    let since = 0
+    let over = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = () => {
+      over = true
+      clearTimeout(timer)
+      ask.signal.removeEventListener("abort", stop)
+      for (const c of going) c.abort()
+    }
+    const stop = () => {
+      if (over) return
+      finish()
+      no(new ModelError("Stopped."))
+    }
+    const begin = () => {
+      const c = new AbortController()
+      const at = (since = Date.now())
+      going.add(c)
+      copies++
+      patient(config, { ...ask, signal: c.signal }).then(
+        (got) => {
+          going.delete(c)
+          if (over) return
+          took(kind, Date.now() - at)
+          finish()
+          yes(got)
+        },
+        (e) => {
+          going.delete(c)
+          if (over || going.size) return
+          finish()
+          no(e)
+        },
+      )
+    }
+    const look = () => {
+      if (over) return
+      const typical = usual(kind)
+      if (typical !== undefined && Date.now() - since > Math.max(1200, typical * 2)) begin()
+      if (copies < 3) timer = setTimeout(look, 200)
+    }
+    if (ask.signal.aborted) return no(new ModelError("Stopped."))
+    ask.signal.addEventListener("abort", stop, { once: true })
+    begin()
+    timer = setTimeout(look, 200)
+  })
+}
+
+/** One question, tried again for the things that trying again can fix. */
+const patient: Caller = async (config, ask) => {
   if (!config.key) throw new ModelError("Weft needs an OpenRouter key. Add one in Settings.")
   let plain = false
   // Nothing back usually means it was still thinking when the room ran out. So it gets more of it, and
