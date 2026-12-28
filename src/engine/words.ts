@@ -25,8 +25,10 @@ export const readShape = O({
   declares: L(S),
   people: L(O({ name: S, what: S })),
   minutes: N,
+  until_hour: N,
   kills: L(S),
   raises: L(S),
+  drop: S,
   to_the_game: S,
 })
 export const read = `Somebody is playing a story and has just typed their next move. Sort what they typed into what the other people there could see or hear, and what they couldn't. You're sorting, so keep their own words wherever you can and add nothing.
@@ -37,8 +39,10 @@ to: the names of whoever they're talking to or acting on, taken from the people 
 declares: changes they make to the world just by saying so, the sort of thing an author would write, such as somebody arriving, the weather turning, a fact about a person. What their own character does with their own hands or powers is outward and doesn't go here. Usually empty.
 people: when one of those declared changes lands on a particular person's feelings, body or plans, that person's name and what has become true of them. Usually empty.
 minutes: how much time the move itself asks to pass, for a night's sleep, a drive or a skip to next week. Ordinary talk and action is 0.
+until_hour: when it skips to a time of day, the hour that would be, 0 to 23, so next morning is 7 and tonight is 20. Otherwise -1.
 kills: the names of anybody this move kills, when what they did would really do that and they didn't stop short of it. Somebody hurt, threatened or attacked isn't killed. Usually empty.
 raises: the names of anybody listed as dead who this move brings back to life. Usually empty.
+drop: when they ask for a subject to be left alone, or say no to something, or call something off, what it is, in a few words that would make sense later. Usually empty.
 to_the_game: a complaint or a request about the writing or the game, when it's plainly the player talking and not their character. Usually empty.
 
 Answer as JSON with exactly those fields.`
@@ -54,7 +58,7 @@ Things land at the size they are. An ordinary remark is an ordinary remark, and 
 
 They talk out loud the way a person of their age and work and upbringing talks to this particular person, given who has the power in it, which is a lot plainer and looser than writing. If they were asked something they answer it or they get out of answering it. They might tell a whole story, or say half a thing and drop it, or just say yeah. What they don't do is tell the other person what they're doing or what it says about them, or finish on a good line. They can't hear anybody's thoughts. Something said once has been said, by them or by anybody, so the next thing out of them is a different thing, and an answer they've been given has been given. When somebody asks them to leave a thing alone they leave it alone, that whole evening, and if they mind they mind it privately. When somebody's on their way out of the room they let them go.
 
-They sound like where they're from and when it is, so somebody from Tacoma talks like Tacoma and somebody from a walled city with a king in it talks like that, and it's never a stranger's idea of either.
+They sound like where they grew up and when, with that place's words for things and nobody else's.
 
 ${adults}
 
@@ -67,12 +71,14 @@ leaves: true only if they walk out of here now.
 Answer as JSON with exactly those fields.`
 
 /** Last thing they read before answering. Where a thing is said matters more than how well. */
-export const moment = (name: string, you: string, aside: boolean) =>
+export const moment = (name: string, you: string, aside: boolean, dropped: string[]) =>
   `You're ${name}. What do you do, and what comes out of your mouth, if anything does? ` +
   (aside
     ? `None of this was aimed at you, so most likely you're getting on with whatever you were doing, and if you put a word in it's a short one. `
     : `Most of what anybody says is a sentence or two, and it's only longer when you've really got something to tell. `) +
-  `Put it the way it'd come out the first time, before you'd had a chance to make it good. It's about whatever it's about, the food or the weather or Saturday, and it isn't about ${you}, what ${you} is like or what ${you} just did.`
+  `Put it the way it'd come out the first time, before you'd had a chance to make it good. ` +
+  (dropped.length ? `${you} has asked for this to be left alone, so it doesn't come up, not even sideways, and any plan that hung on it is off: ${dropped.join("; ")}. ` : "") +
+  `It's about whatever it's about, the food or the weather or Saturday, and it isn't about ${you}, what ${you} is like or what ${you} just did.`
 
 // ---------------------------------------------------------------- the page
 
@@ -93,7 +99,7 @@ ${adults}
 Write only the page itself.`
 
 export const turnover = (who: string | undefined) =>
-  "Write the page. Start with what comes of what the reader just did and stop as soon as it's their turn." +
+  "Write the page. Start with what comes of what the reader just did and stop as soon as it's their turn. The reader has said what they typed and doesn't say anything else." +
   (who ? " What people say is in the markers, like {" + who + " 1}, and you only place them." : "")
 
 // ---------------------------------------------------------------- what just happened
@@ -129,7 +135,7 @@ marked: anything lasting that happened to a known person's body or what they own
 asked_for_happened: if you're told about something the reader asked for, whether it really happened on this page. Otherwise false.
 put_in_mouth: if the page has the reader's own character say something out loud that isn't in what they typed, those words copied exactly. Otherwise empty.
 up_and_talking: the names of anyone listed as dead who speaks or gets up on this page all the same. Usually empty.
-lasting: if you're told something the reader declared, the part of it that goes on being so from now on, for good, as a plain sentence each. A thing that just happens once isn't lasting. Otherwise empty.
+lasting: if you're told something the reader declared, the part of it that goes on being so from now on, for good, as a plain sentence each. A thing that just happens once isn't lasting, and neither is the time of day. Otherwise empty.
 
 Answer as JSON with exactly those fields.`
 
@@ -208,6 +214,7 @@ export const forgeShape = O({
   name: S,
   premise: S,
   common: S,
+  tongue: S,
   you: O({ name: S, looks: S, known: S, secret: S }),
   style: S,
   start: S,
@@ -223,6 +230,7 @@ export const forge = `Somebody wants a world to live in for a while, and they've
 name: a short plain title.
 premise: how this world works and what's going on in it, two hundred words at most, plainly, covering what they told you completely. Only what's true at the start. Secrets go in here.
 common: the part of that anybody who lives there would know without being told, a hundred words at most, with no secrets and nobody's private business in it.
+tongue: how people talk there, in a sentence: which English it is, from what part of the world and what time, and how plain or formal. If it's a real place it's how that place really talks.
 you: the reader. Their name, their looks, what the people around them know about them, and what only they know, all in the third person. If they didn't say, leave the field empty and don't make anything up about them.
 style: a sentence or two on how the pages should read for this kind of story, starting with "Second person, present tense" unless they asked for something else.
 start: the name of the place where it opens, which has to be one of the places.

@@ -1,7 +1,11 @@
-# Weft 2 data handling
+# What goes where
 
-Worlds stay in a separate IndexedDB database on the web or a local file per world in the iPhone app. Exports contain the story, character memories and recent undo snapshots. Treat exports as private.
+Stories stay on your device, in the browser's own storage or in the iPhone app's files. There's no account, no server and no backup, so save anything you'd miss to a file from **Story**.
 
-Online writing is off by default. When enabled, the game sends your key and scene information to OpenRouter. Interpretation may include the setting, world state, carried items, recent history, public character details and player input. Speak sends your words to the selected model. Choosing between several listeners may also send local names, roles and IDs. A character response can include the responding character’s own goals, beliefs and observations. Offscreen requests send a separate resident’s perspective, including their private goals, impressions, local news, observations and possible destinations. This can happen during Wait, Travel and Create. The default allows up to two additional requests per turn when online. Select **Settings → Offscreen decisions → Schedules only** to disable these calls. All requests go through OpenRouter to the selected model. The private player notes field stays local unless you share an export. Custom creation sends your world brief. The model provider processes those requests under its own terms.
+Your OpenRouter key stays on the device too. It isn't in saved files. Clear it in **Settings**.
 
-The OpenRouter key is stored locally in the app or browser profile, separate from world exports. Clear the key in Settings and save to remove the Weft 2 copy. Earlier versions have their own settings. Only use the app on a device you trust. There is no cloud backup or account recovery.
+Playing sends text to OpenRouter, which passes it to the models you've chosen, and they handle it under their own terms. That includes what you type, the thoughts you mark as private, your character's secrets, and the people in the story with their diaries. "Private" means the other characters don't get it. The model that writes your page does. Nothing is sent when you aren't playing, building a story, adding somebody or asking somebody a question.
+
+A saved story file holds everything in it, including people's thoughts and your last few undo steps. Treat it as private.
+
+The site is only as private as the browser profile it's in. Don't put a key into a browser other people use.

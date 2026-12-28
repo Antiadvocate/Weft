@@ -11,10 +11,10 @@ const paces = [
 ] as const
 
 export function Story({ w, change, close, save, remove, openSettings }: { w: World; change: Change; close: () => void; save: () => void; remove: () => void; openSettings: () => void }) {
-  const [d, set] = useState({ name: w.name, premise: w.premise, common: w.common, style: w.style, you: { ...w.you } })
+  const [d, set] = useState({ name: w.name, premise: w.premise, common: w.common, tongue: w.tongue, style: w.style, you: { ...w.you } })
   const [truth, setTruth] = useState("")
   const [want, setWant] = useState("")
-  const dirty = JSON.stringify(d) !== JSON.stringify({ name: w.name, premise: w.premise, common: w.common, style: w.style, you: w.you })
+  const dirty = JSON.stringify(d) !== JSON.stringify({ name: w.name, premise: w.premise, common: w.common, tongue: w.tongue, style: w.style, you: w.you })
   const you = (k: keyof World["you"]) => (s: string) => set({ ...d, you: { ...d.you, [k]: s } })
   const world = w.wishes.filter((x) => !x.who && x.done === undefined)
   return (
@@ -100,6 +100,7 @@ export function Story({ w, change, close, save, remove, openSettings }: { w: Wor
         <Field label="Title" value={d.name} set={(name) => set({ ...d, name })} />
         <Field label="What's going on" note="Nobody in the story sees this, so secrets are safe here." value={d.premise} set={(premise) => set({ ...d, premise })} rows={7} />
         <Field label="What anybody there would know" value={d.common} set={(common) => set({ ...d, common })} rows={4} />
+        <Field label="How people talk there" value={d.tongue} set={(tongue) => set({ ...d, tongue })} rows={2} />
         <Field label="How it reads" value={d.style} set={(style) => set({ ...d, style })} rows={2} />
       </section>
       {dirty && (

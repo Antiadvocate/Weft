@@ -391,7 +391,7 @@ function Play({ first, config, leave, openSettings }: { first: World; config: Co
                 <Prose text={x.prose} />
               )}
               {!!x.changes.length && <p className="changes">{x.changes.join(" · ")}</p>}
-              {x.wrong && n === last && !writing && (
+              {x.wrong && x.before && n === last && !writing && (
                 <p className="wrong">
                   {x.wrong} <button onClick={() => again(x.wrong!)}>Write it again</button>
                 </p>

@@ -105,6 +105,8 @@ export interface World {
   premise: string
   /** What anybody who lives there would know. This is all the people get of the above. */
   common: string
+  /** Which way of talking people grew up with here, so a kitchen in Tacoma doesn't drift to Kent. */
+  tongue: string
   /** Things that are so. The player's word, above everything else. */
   truths: { text: string; open: boolean }[]
   wishes: Wish[]
@@ -120,6 +122,8 @@ export interface World {
   /** The story so far, a paragraph per scene, as the player lived it. */
   chapters: { upto: number; text: string }[]
   coming: Coming[]
+  /** What the player asked people to leave alone, and when that wears off. */
+  dropped: { text: string; until: number }[]
   turns: Turn[]
   spent: number
   weathered: number

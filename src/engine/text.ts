@@ -107,6 +107,19 @@ function quoted(page: string): { from: number; to: number; shut: boolean }[] {
   return out
 }
 
+const speaking = ["say", "ask", "tell", "answer", "reply", "murmur", "whisper", "add", "call", "shout"]
+/** A line the page gives the player that they never typed. */
+export function invented(page: string, typed: string): string {
+  for (const q of quoted(page)) {
+    const next = page.slice(q.to, q.to + 24).trimStart()
+    if (!speaking.some((v) => next.startsWith("you " + v))) continue
+    let line = page.slice(q.from + 1, q.to - 1)
+    if (line.endsWith(",")) line = line.slice(0, -1)
+    if (!same(typed, line)) return line
+  }
+  return ""
+}
+
 /** Take the markers out of a stretch and leave the words. */
 function bare(s: string) {
   let out = ""
@@ -190,10 +203,11 @@ export function weave(page: string, lines: Line[], partial = false): { text: str
   let i = 0
   const shut = (next: string) => {
     if (!who) return
+    const says = next.trimStart().startsWith(who + " says")
     who = ""
     // "It's late." she says. Turn the stop into a comma when the sentence carries on.
     const c = next.trimStart()[0]
-    if (c && c.toLowerCase() === c && c.toUpperCase() !== c && !next.startsWith("\n") && out.endsWith(".") && !out.endsWith("..")) out = out.slice(0, -1) + ","
+    if (c && (says || (c.toLowerCase() === c && c.toUpperCase() !== c)) && !next.startsWith("\n") && out.endsWith(".") && !out.endsWith("..")) out = out.slice(0, -1) + ","
     out += "”"
   }
   while (i < page.length) {
@@ -246,7 +260,7 @@ export function weave(page: string, lines: Line[], partial = false): { text: str
     shut(page.slice(i))
   }
   if (who) out += "”"
-  return { text: out.split("\n").map((x) => x.trim()).join("\n").trim(), used }
+  return { text: out.split("\n").map((x) => x.trim()).filter(Boolean).join("\n\n"), used }
 }
 
 const plain = (s: string) => {

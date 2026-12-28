@@ -163,7 +163,7 @@ export function read(raw: any): World {
   if (raw?.v !== 3 || !Array.isArray(raw.people) || !Array.isArray(raw.turns) || !raw.turns.length) throw Error("That isn't a Weft story.")
   const fresh = blank()
   const w: World = { ...fresh, ...copy(raw), id: fresh.id, revision: 0, updated: Date.now() }
-  for (const key of ["truths", "wishes", "places", "here", "chapters", "coming"] as const) if (!Array.isArray(w[key])) throw Error("That Weft story is damaged.")
+  for (const key of ["truths", "wishes", "places", "here", "chapters", "coming", "dropped"] as const) if (!Array.isArray(w[key])) throw Error("That Weft story is damaged.")
   for (const p of w.people) if (typeof p?.id !== "string" || typeof p.name !== "string" || !Array.isArray(p.diary) || !Array.isArray(p.marks)) throw Error("That Weft story is damaged.")
   for (const t of w.turns) {
     if (typeof t?.prose !== "string" || !Array.isArray(t.acts) || !Array.isArray(t.witnesses) || !Array.isArray(t.changes)) throw Error("That Weft story is damaged.")

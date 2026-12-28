@@ -51,6 +51,9 @@ test("a new world has other people in it and never a second copy of the player",
   assert.deepEqual(w.people.map((p) => p.name), ["Bea", "Cal"])
   assert.deepEqual(w.here, [w.people[0].id])
   assert.equal(w.clock, 8 * 60)
+  const nobody = [{ name: "Bea Hart", here: false }, { name: "Cal", here: false }]
+  const other = await shop({ forge: { people: nobody } }).forge("x", config, hooks())
+  assert.deepEqual(other.here, [other.people[0].id], "Bea's at the stove on the first page")
 })
 
 test("nobody is handed what they couldn't know", async () => {
@@ -147,11 +150,42 @@ test("a declaration is so, and lasts if it's the lasting kind", async () => {
   assert.equal(now.truths.length, 1, "nothing declared, so nothing added")
 })
 
+test("what the player asks to have dropped is dropped for the day", async () => {
+  const { s, w, turn } = await start({ read: { outward: "Ada says “Drop it.”", drop: "going out on Saturday" } })
+  let now = await turn(w, "Drop it")
+  assert.ok(s.of("mind")[0].user.includes("going out on Saturday"))
+  s.twist.read = {}
+  now = await turn(now, "Morning")
+  assert.ok(s.of("mind")[1].user.includes("going out on Saturday"))
+  now.clock += 1440
+  await turn(now, "Morning")
+  assert.ok(!s.of("mind")[2].user.includes("left alone, so"))
+})
+
 test("words the player never typed are pointed out, and only if they're really there", async () => {
   const { s, w, turn } = await start({ narrate: "“I love you,” you say. {Bea}", settle: { put_in_mouth: "I love you" } })
   assert.ok((await turn(w, "Morning")).turns.at(-1)!.wrong)
+  // Even when the model that's meant to notice doesn't.
+  s.twist.settle = {}
+  assert.ok((await turn(w, "Morning")).turns.at(-1)!.wrong)
+  assert.equal((await turn(w, "I love you")).turns.at(-1)!.wrong, undefined)
+  s.twist.settle = { put_in_mouth: "I love you" }
   s.twist.narrate = "{Bea}"
   assert.equal((await turn(w, "Morning")).turns.at(-1)!.wrong, undefined)
+})
+
+test("next morning is in the morning, however long the model thought that was", async () => {
+  for (const [clock, minutes, hour, want] of [
+    [18 * 60, 480, 7, 1440 + 7 * 60],
+    [18 * 60, 0, 7, 1440 + 7 * 60],
+    [26 * 60, 300, 7, 1440 + 7 * 60],
+    [9 * 60, 0, 20, 20 * 60],
+    [10 * 60, 3 * 1440, 7, 3 * 1440 + 7 * 60],
+  ]) {
+    const { s, w } = await start({ read: { minutes, until_hour: hour } })
+    w.clock = clock
+    assert.equal((await s.play(w, "Next morning", config, hooks())).turns.at(-1)!.clock, want)
+  }
 })
 
 test("an asked-for thing goes to one person, once, and stops when it's happened", async () => {
