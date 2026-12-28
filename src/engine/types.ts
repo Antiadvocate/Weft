@@ -63,6 +63,11 @@ export interface Coming {
   inPerson: boolean
 }
 
+export interface Catch {
+  quote: string
+  why: string
+}
+
 export interface Turn {
   typed: string
   /** The part of what was typed that somebody in the room could see or hear. */
@@ -96,6 +101,12 @@ export interface Turn {
   fell?: string[]
   asked?: string
   wish?: string
+  /** What the watcher stopped before anybody read it. */
+  caught?: Catch[]
+  /** Something it couldn't get rid of. */
+  slip?: string
+  /** The player wrote this page over, so everything on it is their word. */
+  theirs?: boolean
   model?: string
   cost?: number
   before?: string
@@ -118,8 +129,19 @@ export interface World {
   common: string
   /** Which way of talking people grew up with here, so a kitchen in Tacoma doesn't drift to Kent. */
   tongue: string
+  /** What the player writes in, so everybody's put down in it whatever they'd really be speaking. */
+  language?: string
   /** Things that are so. The player's word, above everything else. */
   truths: { text: string; open: boolean; made?: boolean }[]
+  /** Questions asked of everything that's written before it's let into the story. */
+  watch?: {
+    /** The rules they were made from, so a change of rules is noticed. */
+    of: string
+    asks: string[]
+    mine: string[]
+    /** What anybody under eighteen is told about the world, in place of the rest. */
+    kids: string
+  }
   wishes: Wish[]
   you: {
     name: string

@@ -120,7 +120,7 @@ function Shelf({ open, make, openSettings }: { open: (w: World) => void; make: (
 
 // ---------------------------------------------------------------- a new one
 
-const building: Record<string, string> = { places: "Laying out the place", people: "Working out who lives there", opening: "Writing the first page" }
+const building: Record<string, string> = { places: "Laying out the place", people: "Working out who lives there", opening: "Writing the first page", checking: "Checking it against your world" }
 const draftKey = "weft-3-brief"
 
 function Make({ config, done, leave, openSettings }: { config: Config; done: (w: World) => void; leave: () => void; openSettings: () => void }) {
@@ -196,7 +196,7 @@ function Make({ config, done, leave, openSettings }: { config: Config; done: (w:
 
 // ---------------------------------------------------------------- playing
 
-const doing: Record<string, string> = { reading: "", time: "Time passes", people: "", writing: "", settling: "", remembering: "" }
+const doing: Record<string, string> = { reading: "", time: "Time passes", people: "", writing: "", checking: "Checking it against your world", settling: "", remembering: "" }
 
 function Play({ first, config, leave, openSettings }: { first: World; config: Config; leave: () => void; openSettings: () => void }) {
   const [w, setWorld] = useState(first)

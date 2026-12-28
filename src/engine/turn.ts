@@ -9,12 +9,16 @@
 
 import { call as realCall, type Ask, type Caller } from "./model"
 import { aloud, cut, echoes, titled, fresh, invented as said, lift, list, mend, names, pieces, same, str, weave, type Line } from "./text"
-import type { Act, Coming, Config, Hooks, Person, Turn, Wish, World } from "./types"
-import { blank, by, called, copy, isYou, last, mark, newId, person, present, span, trim, when } from "./world"
+import type { Act, Catch, Coming, Config, Hooks, Person, Turn, Wish, World } from "./types"
+import { blank, by, called, copy, isYou, last, mark, newId, person, present, span, trim, when, without } from "./world"
 import * as words from "./words"
 
 const MINDS = 4
 const PAGES = 6
+const TRIES = 4
+
+/** The end of something long. */
+const cutFront = (s: string, max: number) => (s.length > max ? s.slice(-max) : s)
 
 type Tell = (label: string, body: string | undefined | false) => void
 function letter(write: (tell: Tell) => void): string {
@@ -47,17 +51,129 @@ export function engine(caller: Caller = realCall) {
   const wishes = (w: World, who: string | undefined, kind: Wish["kind"]) =>
     w.wishes.filter((x) => (x.who || undefined) === who && x.kind === kind && x.done === undefined)
 
+  // ------------------------------------------------------------ the watcher
+  //
+  // It never sees the story. It has the world, what the player's done, and one piece of writing, and it's
+  // asked one thing at a time, because asked everything at once it lets a third as much again go by.
+
+  const sign = (w: World) => JSON.stringify([w.premise, w.common, w.you.known, w.truths.map((x) => x.text)])
+
+  /** The questions, made from the player's own rules whenever those change. */
+  async function rulebook(w: World, config: Config, hooks: Hooks) {
+    const of = sign(w)
+    if (w.watch?.of === of) return
+    const { data } = await ask(w, config, hooks, {
+      model: config.record,
+      system: words.rules,
+      shape: words.rulesShape,
+      think: true,
+      heat: 0,
+      max: 2500,
+      user: letter((tell) => {
+        tell("THE WORLD", [w.premise, w.common].join("\n"))
+        tell("THE RULES", laws(w))
+        tell("THE PLAYER", you(w) + ". " + w.you.known)
+        tell("QUESTIONS ASKED ALREADY", w.watch?.asks.join("\n"))
+      }),
+    })
+    const asks = (Array.isArray(data.questions) ? data.questions : []).filter((q: any) => q?.private !== true).map((q: any) => str(q?.question, 600)).filter(Boolean).slice(0, 7)
+    w.watch = { of, asks, mine: w.watch?.mine ?? [], kids: str(data.for_kids, 1500) }
+  }
+
+  const world = (w: World, tell: Tell) => {
+    tell("THE WORLD", [w.premise, w.common].join("\n"))
+    tell("THESE THINGS ARE SO", [...w.truths.filter((x) => !x.made).map((x) => x.text), ...wishes(w, undefined, "always").map((x) => x.text)].join("\n"))
+    tell("THE PLAYER", [you(w), w.you.looks, w.you.known].filter(Boolean).join(". "))
+    // Said apart from the rules, or half of what the player builds gets thrown out for not being medieval.
+    tell("MADE SO BY THE PLAYER, SO IT BELONGS THERE", w.truths.filter((x) => x.made).map((x) => x.text).join("\n"))
+    tell("HOW IT WAS WHEN THE STORY STARTED, WHICH IS ALL FINE", w.turns[0]?.prose)
+  }
+
+  /** Whatever in this can't be in the world. */
+  async function watch(w: World, writing: string, config: Config, hooks: Hooks, now?: string): Promise<Catch[]> {
+    if (!w.watch || !writing.trim()) return []
+    const letters = letter((tell) => {
+      world(w, tell)
+      tell("WHAT THE PLAYER HAS DONE AND SAID, LATEST LAST", cutFront([...w.turns.map((t) => (t.theirs ? t.typed + "\n" + t.prose : t.typed)), now ?? ""].filter(Boolean).join("\n"), 9000))
+      tell("THE WRITING", writing)
+    })
+    const found = await Promise.all(
+      [...words.always(you(w)), ...w.watch.asks, ...w.watch.mine].map((q) =>
+        ask(w, config, hooks, { model: config.record, system: words.check, shape: words.checkShape, think: true, heat: 0, wait: 20000, max: 900, user: letters + "\n\nTHE QUESTION\n" + q }).then(
+          ({ data }) => (data.yes === true ? { quote: str(data.quote, 400), why: str(data.why, 400) } : undefined),
+          (e) => {
+            // One question that doesn't come back is no reason to lose the page.
+            if (hooks.signal.aborted) throw e
+            return undefined
+          },
+        ),
+      ),
+    )
+    // It has to be able to point to it.
+    return found.filter((x): x is Catch => !!x?.quote).filter((x, i, all) => all.findIndex((y) => y.quote === x.quote) === i)
+  }
+
+  const wrongs = (found: Catch[]) => found.map((c) => "“" + c.quote + "” " + c.why).join("\n")
+
+  /** Written again until there's nothing in it that can't be there. What's left at the end is the best of them. */
+  async function until<T>(w: World, first: T, found: Catch[], again: (last: T, found: Catch[]) => Promise<T>, read: (x: T) => string, tries: number, config: Config, hooks: Hooks, now?: string) {
+    let it = first
+    let best = { it, found }
+    const caught = [...found]
+    for (let n = 1; n < tries && found.length; n++) {
+      it = await again(it, found)
+      found = await watch(w, read(it), config, hooks, now)
+      caught.push(...found)
+      if (found.length < best.found.length) best = { it, found }
+    }
+    return { ...best, caught }
+  }
+  /** A sentence can take one end of a quotation with it. */
+  const evenly = (s: string) =>
+    s
+      .split("\n")
+      .map((x) => {
+        const open = x.split("“").length - x.split("”").length
+        return open > 0 ? x.trimEnd() + "”" : open < 0 ? x.replace("”", "") : x
+      })
+      .join("\n")
+  /** The sentences that couldn't be got right come out. */
+  const strike = (s: string, found: Catch[]) => found.reduce((t, c) => without(t, (one) => same(one, c.quote) || one.includes(c.quote) || (one.trim().length > 12 && c.quote.includes(one.trim()))), s)
+
+  /** For everything that's written as a form: people, places, somebody's afternoon. */
+  async function right<T extends Record<string, any>>(w: World, it: T, shape: Record<string, unknown>, config: Config, hooks: Hooks, tries = 3) {
+    const read = (x: T) => JSON.stringify(x, null, 1)
+    return until(w, it, await watch(w, read(it), config, hooks), async (last, found) => {
+      const { data } = await ask(w, config, hooks, {
+        model: config.page,
+        system: words.fix,
+        shape,
+        think: true,
+        heat: 0.5,
+        max: 3000,
+        user: letter((tell) => {
+          world(w, tell)
+          tell("THE WRITING", read(last))
+          tell("WHAT'S WRONG WITH IT", wrongs(found))
+        }),
+      })
+      return data as T
+    }, read, tries, config, hooks)
+  }
+
   /** Everything one person has to go on. Nothing gets in here that they weren't there for. */
   function pageOf(w: World, p: Person, tell: Tell) {
     tell("WHO YOU ARE", real(p) + ", " + p.age + ", " + p.pronouns + ". " + p.looks + "\n" + fresh(p.self))
-    tell("HOW YOU TALK", [w.tongue, fresh(p.voice)].filter(Boolean).join("\n"))
+    tell("HOW YOU TALK", [w.tongue, fresh(p.voice), w.language && words.written(w.language)].filter(Boolean).join("\n"))
     tell("WHAT HAS HAPPENED TO YOU THAT LASTS", p.marks.join("\n"))
     tell("ALWAYS SO ABOUT YOU, AND NOBODY KNOWS IT UNLESS YOU'VE TOLD THEM", wishes(w, p.id, "always").map((x) => x.text).join("\n"))
     tell(
       "SOMETHING THAT'S BEEN GROWING IN YOU LATELY, A LITTLE MORE EACH TIME, AND THAT SHOWS IN SMALL WAYS BEFORE IT SHOWS IN BIG ONES",
       wishes(w, p.id, "slowly").map((x) => x.text).join("\n"),
     )
-    tell("WHAT ANYBODY AROUND HERE KNOWS", [w.common, ...w.truths.filter((t) => t.open).map((t) => t.text)].filter(Boolean).join("\n"))
+    // Kids get their own version, made without anything that's only for grown-ups.
+    if (p.age < 18) tell("WHAT ANYBODY AROUND HERE KNOWS", w.watch?.kids)
+    else tell("WHAT ANYBODY AROUND HERE KNOWS", [w.common, ...w.truths.filter((t) => t.open).map((t) => t.text)].filter(Boolean).join("\n"))
     if (p.age >= 18) tell("SOMETHING YOU FEEL AROUND " + you(w).toUpperCase() + " AND COULDN'T SAY WHY", w.you.pull)
     // Oldest first, and only the very oldest go if a life gets longer than a book.
     let room = 60000
@@ -284,7 +400,7 @@ export function engine(caller: Caller = realCall) {
     jump?: number
   }
 
-  async function decide(w: World, p: Person, m: Moment, config: Config, hooks: Hooks): Promise<Act> {
+  async function decide(w: World, p: Person, m: Moment, config: Config, hooks: Hooks, found: Catch[] = []): Promise<Act> {
     const others = present(w).filter((q) => q !== p)
     const near = m.arriving === undefined
     const { data } = await ask(w, config, hooks, {
@@ -298,10 +414,9 @@ export function engine(caller: Caller = realCall) {
       max: 1600,
       user: letter((tell) => {
         pageOf(w, p, tell)
-        tell("THESE THINGS ARE SO, AND YOU KNOW IT", laws(w))
         tell("WHAT PEOPLE ARE SAYING ABOUT " + you(w).toUpperCase(), !near && news(w))
         tell("WHERE YOU ARE", near ? place(w) + "\n" + when(w.clock) : p.where + ", and now you're on your way to " + you(w) + ", who's at " + w.place + "\n" + when(w.clock))
-        tell("WHO'S HERE", [you(w) + ". " + [w.you.looks, w.you.known].filter(Boolean).join(" "), ...others.map((q) => q.name + ". " + q.looks + (q.marks.length ? " " + q.marks.join(". ") : ""))].join("\n"))
+        tell("WHO'S HERE", [you(w) + (p.age < 18 ? "" : ". " + [w.you.looks, w.you.known].filter(Boolean).join(" ")), ...others.map((q) => q.name + ". " + q.looks + (q.marks.length ? " " + q.marks.join(". ") : ""))].join("\n"))
         tell("THIS SCENE SO FAR, AS YOU'VE SEEN IT", near && lately(w, p, Math.max(p.written - 3, w.turns.length - 14, 0)))
         tell("WHAT YOU'VE COME FOR", m.arriving)
         const since = m.jump ? "\nThat was " + span(m.jump) + " ago, and it's done with. It's " + when(w.clock) + " now, and this is you seeing " + you(w) + " again." : ""
@@ -309,6 +424,7 @@ export function engine(caller: Caller = realCall) {
         tell("AND JUST AFTER THAT", m.before.map((b) => b.name + ": " + [b.does, b.says && "“" + b.says + "”"].filter(Boolean).join(" ")).join("\n"))
         tell("WHAT HAS JUST BECOME TRUE OF YOU", m.become.join("\n"))
         tell("YOU'VE MADE UP YOUR MIND ABOUT THIS AND IT'S NOW, IN WHATEVER WAY YOU'D GO ABOUT IT", m.job?.text)
+        tell("YOU WERE ABOUT TO SAY, DO OR THINK THIS, AND YOU CAN'T HAVE, SO IT'S SOMETHING ELSE", wrongs(found))
         tell("SO", words.moment(real(p), you(w), !!m.aside && !m.job, m.job ? [] : w.dropped.map((x) => x.text), m.asks, m.awe, m.many))
       }),
     })
@@ -328,7 +444,7 @@ export function engine(caller: Caller = realCall) {
       tell("THE STORY", w.premise)
       tell("THESE THINGS ARE SO, WHATEVER ELSE ANYTHING SAYS", [...w.truths.map((x) => x.text), ...wishes(w, undefined, "always").map((x) => x.text)].join("\n"))
       tell("THE READER", [w.you.name ? [w.you.name, w.you.pronouns].filter(Boolean).join(", ") + ", who is “you”" : "Nobody's said their name. Wherever this says the stranger, that's them, and they're “you”.", w.you.looks, w.you.known, w.you.secret && "Only they know this: " + w.you.secret].filter(Boolean).join("\n"))
-      tell("HOW IT READS", [w.style, w.tongue && "How people talk here: " + w.tongue].filter(Boolean).join("\n"))
+      tell("HOW IT READS", [w.style, w.tongue && "How people talk here: " + w.tongue, w.language && words.written(w.language)].filter(Boolean).join("\n"))
       tell("BEFORE THIS", w.chapters.slice(-14).map((c) => c.text).join("\n\n"))
       tell("PEOPLE THERE", cast.map((p) => p.name + ", " + p.age + ", " + p.pronouns + ". " + p.looks + (p.marks.length ? " " + p.marks.join(". ") : "")).join("\n"))
       tell("DEAD", gone.map((p) => p.name).join(", "))
@@ -377,7 +493,7 @@ export function engine(caller: Caller = realCall) {
     const before = mark(w)
     const spent = w.spent
     hooks.phase?.("reading")
-    const move = await understand(w, typed.trim(), config, hooks)
+    const [move] = await Promise.all([understand(w, typed.trim(), config, hooks), rulebook(w, config, hooks)])
 
     // A long stretch of time is lived through before anybody writes what it was like to get to the end of it.
     if (move.minutes >= 180) {
@@ -524,29 +640,80 @@ export function engine(caller: Caller = realCall) {
       many: here.length > 2,
       aside: !why && p !== order[0] && !move.to.includes(p),
     })
+    const shown = [typed, ...move.declares].join("\n")
+    const caught: Catch[] = []
+    const said3 = (a: Act) => [a.does, a.says && "“" + a.says + "”", a.thinks].filter(Boolean).join("\n")
+    const check = (a: Act) => watch(w, by(w, a.who)!.name + ", " + by(w, a.who)!.age + "\n" + said3(a), config, hooks, shown)
+    /** They have another go at it, as themselves, until it's something they could have said. */
+    const sure = async (a: Act, found: Catch[], m: Moment) => {
+      const p = by(w, a.who)!
+      const got = await until(w, a, found, (_, f) => decide(w, p, m, config, hooks, f), said3, 3, config, hooks, shown)
+      caught.push(...got.caught)
+      if (!got.found.length) return got.it
+      const cleared = { ...got.it, does: strike(got.it.does, got.found), says: strike(got.it.says, got.found), thinks: strike(got.it.thinks, got.found) }
+      return said3(cleared) === said3(got.it) ? { ...cleared, does: "", says: "", thinks: "" } : cleared
+    }
     // Whoever it was said to goes first. The rest see what that person did, and answer at the same time.
-    if (order.length) t.acts.push(await decide(w, order[0], moment(order[0]), config, hooks))
-    const first = t.acts.map((a) => ({ name: by(w, a.who)!.name, does: a.does, says: a.says }))
-    const rest = await Promise.all([
-      ...order.slice(1).map((p) => decide(w, p, moment(p, first), config, hooks)),
-      ...arriving.map((a) => decide(w, a.p, moment(a.p, first, a.why), config, hooks)),
-    ])
-    t.acts.push(...rest)
+    // Nobody waits for the watcher unless it finds something: what comes next is begun, and begun again if it has to be.
+    const others = (first: Act | undefined) => {
+      const so = first ? [{ name: by(w, first.who)!.name, does: first.does, says: first.says }] : []
+      return [...order.slice(1).map((p) => ({ p, m: moment(p, so) })), ...arriving.map((a) => ({ p: a.p, m: moment(a.p, so, a.why) }))]
+    }
+    const everybody = (them: { p: Person; m: Moment }[]) => Promise.all(them.map((x) => decide(w, x.p, x.m, config, hooks)))
+    let lead: Act | undefined
+    const m0 = order.length ? moment(order[0]) : undefined
+    if (m0) lead = await decide(w, order[0], m0, config, hooks)
+    let them = others(lead)
+    const guess = everybody(them)
+    guess.catch(() => {})
+    const found0 = lead ? await check(lead) : []
+    if (lead && found0.length) {
+      lead = await sure(lead, found0, m0!)
+      them = others(lead)
+    }
+    const rest = found0.length ? await everybody(them) : await guess
+    const checks = Promise.all(rest.map(check))
+    checks.catch(() => {})
+    t.acts = [...(lead ? [lead] : []), ...rest]
 
     hooks.phase?.("writing")
-    const lines: Line[] = t.acts.flatMap((a) => pieces(a.says).map((text, i) => ({ who: by(w, a.who)!.name, n: i + 1, text })))
-    const user = page(w, t, move, extras, arriving.map((a) => a.p), job, note, lines)
-    const got = await ask(w, config, hooks, {
-      model: config.page,
-      system: words.narrate,
-      user,
-      heat: 0.9,
-      max: 2500,
-      delta: (text) => hooks.delta?.(weave(fresh(mend(text, lines, move.outward, true)), lines, true).text),
-      wait: 90000,
-    })
-    const woven = weave(fresh(mend(got.text, lines, move.outward)), lines)
-    t.prose = woven.text
+    let lines: Line[] = []
+    const draft = async (last?: string, found: Catch[] = []) => {
+      const got = await ask(w, config, hooks, {
+        model: config.page,
+        system: words.narrate,
+        user:
+          page(w, t, move, extras, arriving.map((a) => a.p), job, note, lines) +
+          (last ? "\n\n" + letter((tell) => {
+            tell("YOU'VE WRITTEN THIS PAGE ONCE", last)
+            tell("BUT THIS CAN'T BE IN THIS WORLD, SO WRITE THE PAGE AGAIN WITH IT AND WHATEVER CAME OF IT GONE, AND THE REST MUCH AS IT WAS", wrongs(found))
+          }) : ""),
+        heat: 0.9,
+        max: 2500,
+        wait: 90000,
+      })
+      return { raw: got.text, model: got.model, ...weave(fresh(mend(got.text, lines, move.outward)), lines) }
+    }
+    const spoken = () => (lines = t.acts.flatMap((a) => pieces(a.says).map((text, i) => ({ who: by(w, a.who)!.name, n: i + 1, text }))))
+    spoken()
+    const early = draft()
+    early.catch(() => {})
+    const slips = await checks
+    let first: Awaited<ReturnType<typeof draft>>
+    if (slips.some((x) => x.length)) {
+      const fixed = await Promise.all(rest.map((a, i) => (slips[i].length ? sure(a, slips[i], them[i].m) : a)))
+      t.acts = [...(lead ? [lead] : []), ...fixed]
+      spoken()
+      first = await draft()
+    } else first = await early
+    hooks.phase?.("checking")
+    const done = await until(w, first, await watch(w, first.text, config, hooks, shown), (x, f) => draft(x.raw, f), (x) => x.text, TRIES, config, hooks, shown)
+    caught.push(...done.caught)
+    const woven = done.it
+    t.prose = done.found.length ? evenly(strike(woven.text, done.found)).trim() || woven.text : woven.text
+    const stuck = done.found.find((c) => t.prose.includes(c.quote))
+    if (stuck) t.slip = "The watcher couldn't get this off the page: “" + stuck.quote + "” " + stuck.why
+    if (caught.length) t.caught = caught
     // If the page forgot somebody who'd just been spoken to, they still answered. Anybody else it left
     // out was out of earshot.
     for (const a of t.acts) {
@@ -559,7 +726,8 @@ export function engine(caller: Caller = realCall) {
         if (rest.length && rest.length < mine.length) t.prose += "\n\n" + titled(name) + " says, “" + rest.map((l) => l.text).join(" ") + "”"
       }
     }
-    t.model = got.model
+    t.model = woven.model
+    hooks.delta?.(t.prose)
     t.witnesses = [...new Set([...w.here, ...arriving.map((a) => a.p.id)])]
     t.cost = w.spent - spent
     w.turns.push(t)
@@ -749,7 +917,7 @@ export function engine(caller: Caller = realCall) {
         : slipped
           ? slipped.name + " is alive, and this page has them die."
           : ""
-    if (wrong) t.wrong = wrong
+    if (wrong || t.slip) t.wrong = wrong || t.slip
     else delete t.wrong
     t.settled = true
   }
@@ -774,9 +942,10 @@ export function engine(caller: Caller = realCall) {
         tell("WHAT YOU WERE JUST PART OF, WITH " + you(w).toUpperCase(), scene)
       }),
     })
-    const entry = str(data.entry, 2000)
+    const got = await right(w, { entry: str(data.entry, 2000), now: str(data.now, 2400) }, words.rememberShape, config, hooks, 2)
+    const entry = strike(str(got.it.entry, 2000), got.found)
     if (entry) p.diary.push({ at, text: entry })
-    p.now = str(data.now, 2400) || p.now
+    p.now = strike(str(got.it.now, 2400), got.found) || p.now
     p.written = upto
     p.lived = w.clock
     p.livedTurn = upto
@@ -785,7 +954,7 @@ export function engine(caller: Caller = realCall) {
   /** Some hours of somebody's own life, with nobody watching. */
   async function alone(w: World, p: Person, minutes: number, config: Config, hooks: Hooks) {
     const known = w.people.filter((q) => q !== p && q.status === "alive")
-    const { data } = await ask(w, config, hooks, {
+    const got = await ask(w, config, hooks, {
       model: config.people,
       system: words.live,
       shape: words.liveShape,
@@ -797,19 +966,21 @@ export function engine(caller: Caller = realCall) {
         tell("WHERE YOU WERE", p.where)
         tell("PLACES AROUND HERE", w.places.map((x) => x.name).join("\n"))
         tell("PEOPLE AROUND HERE, SOME OF WHOM YOU KNOW", known.map((q) => both(q) + ". " + q.looks).join("\n"))
-        tell("THE READER, IF YOU KNOW THEM", you(w) + ". " + [w.you.looks, w.you.known].filter(Boolean).join(" "))
+        tell("THE READER, IF YOU KNOW THEM", you(w) + (p.age < 18 ? "" : ". " + [w.you.looks, w.you.known].filter(Boolean).join(" ")))
         tell("WHERE THE READER IS, AND YOU'RE NOT", w.place + (present(w).length ? ", with " + present(w).map((q) => q.name).join(" and ") : ""))
         tell("WHAT PEOPLE ARE SAYING ABOUT THE READER", news(w))
-        tell("THESE THINGS ARE SO", laws(w))
         tell("DEAD", w.people.filter((q) => q.status === "dead").map(both).join("\n"))
         tell("HOW MUCH TIME", span(minutes) + ", up to now, which is " + when(w.clock))
       }),
     })
+    p.lived = w.clock
+    p.livedTurn = w.turns.length
+    const { it: data, found } = await right(w, got.data, words.liveShape, config, hooks)
+    // An afternoon that can't have happened didn't.
+    if (found.length) return
     const did = str(data.did, 1500)
     if (did) p.diary.push({ at: w.clock, text: did })
     p.now = str(data.now, 2400) || p.now
-    p.lived = w.clock
-    p.livedTurn = w.turns.length
     if (!w.here.includes(p.id)) p.where = str(data.where, 120) || p.where
     for (const o of Array.isArray(data.others) ? data.others.slice(0, 4) : []) {
       const q = called(w, o?.name)
@@ -842,11 +1013,19 @@ export function engine(caller: Caller = realCall) {
       }),
     })
     const what = str(data.happens, 600)
-    if (what) w.coming.push({ who: "", what, inPerson: false, ...soon(w, data.after_minutes) })
+    if (what && !(await watch(w, what, config, hooks)).length) w.coming.push({ who: "", what, inPerson: false, ...soon(w, data.after_minutes) })
+  }
+
+  /** A person, once there's nothing about them that couldn't be. */
+  async function card(w: World, raw: any, config: Config, hooks: Hooks): Promise<any> {
+    const { it, found } = await right(w, raw, words.sketchShape, config, hooks)
+    if (!found.length) return { ...raw, ...it }
+    const text = (k: string) => strike(str((it as any)[k], 4000), found)
+    return { ...raw, ...it, looks: text("looks"), self: text("self"), voice: text("voice"), now: text("now") }
   }
 
   async function meet(w: World, p: Person, config: Config, hooks: Hooks) {
-    const { data } = await ask(w, config, hooks, {
+    const got = await ask(w, config, hooks, {
       model: config.people,
       system: words.sketch,
       shape: words.sketchShape,
@@ -861,6 +1040,7 @@ export function engine(caller: Caller = realCall) {
         tell("THE READER", you(w) + ". " + w.you.known)
       }),
     })
+    const data = await card(w, got.data, config, hooks)
     const made = person({ ...w, serial: 0 }, { ...data, name: p.name }, p.where)
     // Known by a description so far, so the name waits until somebody says it.
     const name = str(data.name, 80)
@@ -952,6 +1132,7 @@ export function engine(caller: Caller = realCall) {
     // Once the oldest pages are about to drop out of the narrator's reading, they become a paragraph.
     const done = w.chapters.length ? w.chapters[w.chapters.length - 1].upto : 0
     if (n - PAGES - done >= 6) jobs.push(sum(w, config, hooks, n - PAGES))
+    jobs.push(rulebook(w, config, hooks))
     await Promise.all(jobs.map((j) => j.catch(quiet(hooks))))
     t.cost = (t.cost ?? 0) + (w.spent - spent)
     stamp(w)
@@ -967,6 +1148,8 @@ export function engine(caller: Caller = realCall) {
     const rest = JSON.parse(t.before)
     const next: World = { ...rest, turns: w.turns, spent: w.spent, revision: w.revision }
     t.prose = prose
+    t.theirs = true
+    delete t.slip
     t.settled = false
     delete t.fell
     delete t.spared
@@ -980,13 +1163,13 @@ export function engine(caller: Caller = realCall) {
     const w = blank()
     if (id) w.id = id
     const steps = ["places", "people", "opening"]
-    const { data, model } = await ask(w, config, hooks, {
+    const build = (wrong = "") => ask(w, config, hooks, {
       model: config.page,
       system: words.forge,
       shape: words.forgeShape,
       heat: 1,
       max: 9000,
-      user: brief,
+      user: brief + wrong,
       wait: 180000,
       delta: (text) => {
         while (steps.length && text.includes('"' + steps[0] + '"')) {
@@ -995,18 +1178,65 @@ export function engine(caller: Caller = realCall) {
         }
       },
     })
+    const listen = async (data: any) => {
+      const both = await twice(w, config, hooks, {
+        model: config.record,
+        system: words.heard,
+        shape: words.heardShape,
+        think: true,
+        heat: 0,
+        max: 1500,
+        user: letter((tell) => {
+          tell("WHAT WAS ASKED FOR", brief)
+          tell("WHAT WAS WRITTEN", [data.premise, data.common].map((x) => str(x, 4000)).join("\n"))
+          tell("THE LAWS", list(data.laws, 8).join("\n"))
+          tell("THE PLAYER, AS WRITTEN", JSON.stringify(data.you ?? {}))
+        }),
+      })
+      const each = both.map((x) => (Array.isArray(x.twisted) ? x.twisted : []).map((y: any) => ({ quote: str(y?.quote, 400), why: str(y?.why, 400) })).filter((y: Catch) => y.quote && y.why) as Catch[])
+      const extra = both.map((x) => list(x.extra, 8))
+      return {
+        twisted: each.every((x) => x.length) ? each[0] : [],
+        extra: extra[0].filter((x) => extra[1].includes(x)),
+        language: both.map((x) => str(x.language, 40)).find(Boolean) ?? "",
+        player: both.map((x) => str(x.player, 80)).find(Boolean) ?? "",
+        pronouns: both.map((x) => str(x.pronouns, 30)).find(Boolean) ?? "",
+      }
+    }
+    // The world's built on what they said, so if it's been misheard there's no patching it.
+    let { data, model } = await build()
+    hooks.phase?.("checking")
+    let heard = await listen(data)
+    if (heard.twisted.length) {
+      steps.push("places", "people", "opening")
+      const second = await build("\n\nThis was built once already and somebody hadn't listened, so mind these:\n" + heard.twisted.map((x) => "It said “" + x.quote + "” " + x.why).join("\n"))
+      const again = await listen(second.data)
+      if (again.twisted.length <= heard.twisted.length) {
+        data = second.data
+        model = second.model
+        heard = again
+      }
+    }
     w.name = str(data.name, 80) || "Untitled"
     w.premise = str(data.premise, 4000) || brief
     w.common = str(data.common, 2000)
     w.tongue = str(data.tongue, 400)
-    w.truths = list(data.laws, 8).map((text) => ({ text, open: true }))
-    w.you = { name: str(data.you?.name, 80), pronouns: str(data.you?.pronouns, 30), pull: str(data.you?.pull, 400), looks: str(data.you?.looks, 900), known: str(data.you?.known, 1500), secret: str(data.you?.secret, 1500) }
+    if (heard.language) w.language = heard.language
+    w.truths = list(data.laws, 8).filter((x) => !heard.extra.includes(x)).map((text) => ({ text, open: true }))
+    w.you = { name: str(data.you?.name, 80) || heard.player, pronouns: str(data.you?.pronouns, 30) || heard.pronouns, pull: str(data.you?.pull, 400), looks: str(data.you?.looks, 900), known: str(data.you?.known, 1500), secret: str(data.you?.secret, 1500) }
     w.style = str(data.style, 600) || w.style
     w.places = (Array.isArray(data.places) ? data.places : []).slice(0, 10).map((p: any) => ({ name: str(p?.name, 120), look: str(p?.look, 500) })).filter((p: any) => p.name)
     w.place = str(data.start, 120) || w.places[0]?.name || "Here"
     if (!w.places.some((p) => p.name === w.place)) w.places.unshift({ name: w.place, look: "" })
     w.clock = (Number.isFinite(data.hour) ? Math.max(0, Math.min(23, Math.round(data.hour))) : 9) * 60
-    for (const raw of (Array.isArray(data.people) ? data.people : []).slice(0, 10)) {
+    // The first page and everybody on it, before any of it's the way things are.
+    hooks.phase?.("checking")
+    await rulebook(w, config, hooks)
+    const [cards, page1] = await Promise.all([
+      Promise.all((Array.isArray(data.people) ? data.people : []).slice(0, 10).map((raw: any) => card(w, raw, config, hooks))),
+      right(w, { opening: str(data.opening, 5000) }, words.fixShape({ opening: { type: "string" } }), config, hooks),
+    ])
+    for (const raw of cards) {
       const p = person(w, raw, w.place)
       if (called(w, p.name) || isYou(w, p.name)) continue
       w.people.push(p)
@@ -1015,7 +1245,7 @@ export function engine(caller: Caller = realCall) {
         p.where = w.place
       }
     }
-    const opening = str(data.opening, 5000)
+    const opening = strike(str(page1.it.opening, 5000), page1.found)
     // The first page is what happened, so whoever's on it is there, whatever the list said.
     if (!w.here.length)
       for (const p of w.people)
@@ -1038,6 +1268,7 @@ export function engine(caller: Caller = realCall) {
       settled: true,
       model,
       cost: w.spent,
+      ...(page1.caught.length ? { caught: page1.caught } : {}),
     })
     for (const p of w.people) p.livedTurn = 0
     return w

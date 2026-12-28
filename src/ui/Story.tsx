@@ -14,6 +14,8 @@ export function Story({ w, change, close, save, remove, openSettings }: { w: Wor
   const [d, set] = useState({ name: w.name, premise: w.premise, common: w.common, tongue: w.tongue, style: w.style, you: { ...w.you } })
   const [truth, setTruth] = useState("")
   const [want, setWant] = useState("")
+  const [question, setQuestion] = useState("")
+  const stopped = w.turns.flatMap((t) => t.caught ?? []).slice(-12).reverse()
   const dirty = JSON.stringify(d) !== JSON.stringify({ name: w.name, premise: w.premise, common: w.common, tongue: w.tongue, style: w.style, you: w.you })
   const you = (k: keyof World["you"]) => (s: string) => set({ ...d, you: { ...d.you, [k]: s } })
   const world = w.wishes.filter((x) => !x.who && x.done === undefined)
@@ -72,6 +74,58 @@ export function Story({ w, change, close, save, remove, openSettings }: { w: Wor
         >
           Add it
         </button>
+      </section>
+
+      <section>
+        <h3>The watcher</h3>
+        <p className="note">Everything's checked against your world before you see it, and written again if it doesn't fit. These are the questions it asks, besides whether anybody knows something they couldn't and whether anything's there that couldn't exist yet. They change when your rules do.</p>
+        <ul className="lines">
+          {(w.watch?.asks ?? []).map((x, i) => (
+            <li key={"a" + i}>
+              <span>{x}</span>
+              <button className="quiet" onClick={() => change((n) => void n.watch?.asks.splice(i, 1))}>
+                Remove
+              </button>
+            </li>
+          ))}
+          {(w.watch?.mine ?? []).map((x, i) => (
+            <li key={"m" + i}>
+              <span>{x}</span>
+              <button className="quiet" onClick={() => change((n) => void n.watch?.mine.splice(i, 1))}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+        <Field label="A question of your own" note="Ask it so that yes means something's wrong." value={question} set={setQuestion} rows={2} />
+        <button
+          disabled={!question.trim()}
+          onClick={() => {
+            const text = question.trim()
+            setQuestion("")
+            void change((n) => {
+              n.watch ??= { of: "", asks: [], mine: [], kids: "" }
+              n.watch.mine.push(text)
+            })
+          }}
+        >
+          Ask this too
+        </button>
+        {!!stopped.length && (
+          <details>
+            <summary>What it's stopped lately</summary>
+            <ul className="lines">
+              {stopped.map((x, i) => (
+                <li key={i}>
+                  <span>
+                    {x.quote && <>“{x.quote}” </>}
+                    {x.why}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </section>
 
       <section>

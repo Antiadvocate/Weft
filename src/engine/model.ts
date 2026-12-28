@@ -33,7 +33,11 @@ export function shape(props: Record<string, unknown>): Record<string, unknown> {
 
 export type Caller = (config: Config, ask: Ask) => Promise<Answer>
 
-async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
+/** Models that won't answer without thinking first. They say so when they're asked not to, and it's remembered. */
+const thinkers = new Set<string>()
+
+async function once(config: Config, ask: Ask, plain: boolean, more = 0): Promise<Answer> {
+  const think = ask.think || thinkers.has(ask.model)
   const quit = new AbortController()
   const stop = () => quit.abort()
   ask.signal.addEventListener("abort", stop, { once: true })
@@ -52,13 +56,14 @@ async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
         { role: "system", content: ask.system },
         { role: "user", content: ask.user },
       ],
-      max_tokens: ask.think && !plain ? ask.max + 3000 : ask.max,
+      // Left to itself a model may think as well, and that comes out of the same allowance.
+      max_tokens: (think || plain ? ask.max + 3000 : ask.max) + more,
       stream: true,
       usage: { include: true },
     }
     if (ask.heat !== undefined) body.temperature = ask.heat
     if (!plain) {
-      body.reasoning = ask.think ? { effort: "low" } : { enabled: false }
+      body.reasoning = think ? { effort: "low" } : { enabled: false }
       if (ask.shape)
         body.response_format = {
           type: "json_schema",
@@ -75,6 +80,10 @@ async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
       const said = await res.text().catch(() => "")
       if (res.status === 401) throw new ModelError("OpenRouter didn't accept the key. Check it in Settings.")
       if (res.status === 402) throw new ModelError("OpenRouter says there isn't enough credit for this.")
+      if (res.status === 400 && !think && said.toLowerCase().includes("reasoning is mandatory")) {
+        thinkers.add(ask.model)
+        throw Object.assign(new ModelError("This model has to think first."), { anew: true })
+      }
       if (res.status === 400 || res.status === 404) throw Object.assign(new ModelError(said.slice(0, 300)), { shape: true })
       throw Object.assign(new ModelError(res.status === 429 ? "The model is busy. Try again in a moment, or pick another in Settings." : "OpenRouter answered " + res.status + "."), { again: true, busy: true })
     }
@@ -135,14 +144,22 @@ async function once(config: Config, ask: Ask, plain: boolean): Promise<Answer> {
 export const call: Caller = async (config, ask) => {
   if (!config.key) throw new ModelError("Weft needs an OpenRouter key. Add one in Settings.")
   let plain = false
+  // Nothing back usually means it was still thinking when the room ran out. So it gets more of it, and
+  // then it's asked to just answer.
+  let empty = 0
   for (let tries = 0; ; tries++) {
     try {
       // It gets longer after the first time, in case the model's slow and not stuck.
-      return await once(config, tries ? { ...ask, wait: undefined } : ask, plain)
+      return await once(config, tries ? { ...ask, wait: undefined, think: ask.think && empty < 2 } : ask, plain, empty * 4000)
     } catch (e: any) {
-      if (ask.signal.aborted || !(e.again || e.shape) || tries === 2) throw e
+      if (e.anew && !ask.signal.aborted) {
+        tries--
+        continue
+      }
+      if (ask.signal.aborted || !(e.again || e.shape) || tries === 3) throw e
       // An empty answer is worth asking for again the same way before giving up on its form.
-      plain = !!e.shape && (!e.again || tries > 0)
+      if (e.again && e.shape) empty++
+      plain = !!e.shape && (!e.again || tries > 1)
       ask.delta?.("")
       if (e.busy) await new Promise((r) => setTimeout(r, 2500))
     }
