@@ -164,7 +164,7 @@ export function engine(caller: Caller = realCall) {
   /** Everything one person has to go on. Nothing gets in here that they weren't there for. */
   function pageOf(w: World, p: Person, tell: Tell) {
     tell("WHO YOU ARE", real(p) + ", " + p.age + ", " + p.pronouns + ". " + p.looks + "\n" + fresh(p.self))
-    tell("HOW YOU TALK", [w.tongue, fresh(p.voice)].filter(Boolean).join("\n"))
+    tell("HOW YOU TALK", [w.tongue, fresh(p.voice), w.language && words.written(w.language)].filter(Boolean).join("\n"))
     tell("WHAT HAS HAPPENED TO YOU THAT LASTS", p.marks.join("\n"))
     tell("ALWAYS SO ABOUT YOU, AND NOBODY KNOWS IT UNLESS YOU'VE TOLD THEM", wishes(w, p.id, "always").map((x) => x.text).join("\n"))
     tell(
@@ -444,7 +444,7 @@ export function engine(caller: Caller = realCall) {
       tell("THE STORY", w.premise)
       tell("THESE THINGS ARE SO, WHATEVER ELSE ANYTHING SAYS", [...w.truths.map((x) => x.text), ...wishes(w, undefined, "always").map((x) => x.text)].join("\n"))
       tell("THE READER", [w.you.name ? [w.you.name, w.you.pronouns].filter(Boolean).join(", ") + ", who is “you”" : "Nobody's said their name. Wherever this says the stranger, that's them, and they're “you”.", w.you.looks, w.you.known, w.you.secret && "Only they know this: " + w.you.secret].filter(Boolean).join("\n"))
-      tell("HOW IT READS", [w.style, w.tongue && "How people talk here: " + w.tongue].filter(Boolean).join("\n"))
+      tell("HOW IT READS", [w.style, w.tongue && "How people talk here: " + w.tongue, w.language && words.written(w.language)].filter(Boolean).join("\n"))
       tell("BEFORE THIS", w.chapters.slice(-14).map((c) => c.text).join("\n\n"))
       tell("PEOPLE THERE", cast.map((p) => p.name + ", " + p.age + ", " + p.pronouns + ". " + p.looks + (p.marks.length ? " " + p.marks.join(". ") : "")).join("\n"))
       tell("DEAD", gone.map((p) => p.name).join(", "))
@@ -1179,7 +1179,7 @@ export function engine(caller: Caller = realCall) {
       },
     })
     const listen = async (data: any) => {
-      const { data: got } = await ask(w, config, hooks, {
+      const both = await twice(w, config, hooks, {
         model: config.record,
         system: words.heard,
         shape: words.heardShape,
@@ -1193,8 +1193,15 @@ export function engine(caller: Caller = realCall) {
           tell("THE PLAYER, AS WRITTEN", JSON.stringify(data.you ?? {}))
         }),
       })
-      const twisted: Catch[] = (Array.isArray(got.twisted) ? got.twisted : []).map((x: any) => ({ quote: str(x?.quote, 400), why: str(x?.why, 400) })).filter((x: Catch) => x.quote && x.why)
-      return { twisted, extra: list(got.extra, 8), player: str(got.player, 80), pronouns: str(got.pronouns, 30) }
+      const each = both.map((x) => (Array.isArray(x.twisted) ? x.twisted : []).map((y: any) => ({ quote: str(y?.quote, 400), why: str(y?.why, 400) })).filter((y: Catch) => y.quote && y.why) as Catch[])
+      const extra = both.map((x) => list(x.extra, 8))
+      return {
+        twisted: each.every((x) => x.length) ? each[0] : [],
+        extra: extra[0].filter((x) => extra[1].includes(x)),
+        language: both.map((x) => str(x.language, 40)).find(Boolean) ?? "",
+        player: both.map((x) => str(x.player, 80)).find(Boolean) ?? "",
+        pronouns: both.map((x) => str(x.pronouns, 30)).find(Boolean) ?? "",
+      }
     }
     // The world's built on what they said, so if it's been misheard there's no patching it.
     let { data, model } = await build()
@@ -1214,6 +1221,7 @@ export function engine(caller: Caller = realCall) {
     w.premise = str(data.premise, 4000) || brief
     w.common = str(data.common, 2000)
     w.tongue = str(data.tongue, 400)
+    if (heard.language) w.language = heard.language
     w.truths = list(data.laws, 8).filter((x) => !heard.extra.includes(x)).map((text) => ({ text, open: true }))
     w.you = { name: str(data.you?.name, 80) || heard.player, pronouns: str(data.you?.pronouns, 30) || heard.pronouns, pull: str(data.you?.pull, 400), looks: str(data.you?.looks, 900), known: str(data.you?.known, 1500), secret: str(data.you?.secret, 1500) }
     w.style = str(data.style, 600) || w.style

@@ -366,9 +366,10 @@ for_kids: what somebody under eighteen there would know about their world and ab
 
 Answer as JSON with exactly those fields.`
 
-export const heardShape = O({ player: S, pronouns: S, twisted: L(O({ quote: S, why: S })), extra: L(S) })
+export const heardShape = O({ language: S, player: S, pronouns: S, twisted: L(O({ quote: S, why: S })), extra: L(S) })
 export const heard = `Somebody asked for a world to play a story in, and somebody else has written it up. Make sure they were listened to. You're given what was asked for, word for word, and what was written.
 
+language: the language they asked in, in one word.
 player: the name of whoever the player is, if they gave one. Somebody asking for a story may say "I", or may tell it about a person with a name, and that person's who they are. Empty if there's no name.
 pronouns: that person's pronouns, if they're clear from what was asked for, or empty.
 twisted: anything written that goes against what was asked for or makes something else of it. quote: the words of it, copied exactly. why: what they really asked for. Filling in what they left open isn't twisting it. Usually empty.
@@ -386,6 +387,8 @@ why: why that can't be in this world, in a short sentence, or nothing.
 yes: the answer to the question.
 
 Answer as JSON with exactly those fields.`
+
+export const written = (language: string) => "Whatever people there are really speaking, it's all put down here in " + language + ", every word they say and think."
 
 /** Asked in every world, because every world needs them and nobody ought to have to think of them. */
 export const always = (you: string) => [

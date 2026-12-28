@@ -129,6 +129,8 @@ export interface World {
   common: string
   /** Which way of talking people grew up with here, so a kitchen in Tacoma doesn't drift to Kent. */
   tongue: string
+  /** What the player writes in, so everybody's put down in it whatever they'd really be speaking. */
+  language?: string
   /** Things that are so. The player's word, above everything else. */
   truths: { text: string; open: boolean; made?: boolean }[]
   /** Questions asked of everything that's written before it's let into the story. */

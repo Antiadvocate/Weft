@@ -528,3 +528,11 @@ test("an answer with nothing in it is asked for again, with more room", async ()
   assert.ok(sent[1].max_tokens > sent[0].max_tokens)
   assert.equal(sent[2].reasoning.enabled, false)
 })
+
+test("everybody's words are put down in the language the player writes in", async () => {
+  const { s, w, turn } = await start()
+  assert.equal(w.language, "English")
+  w.tongue = "They all speak Swedish."
+  await turn(w, "Morning")
+  for (const job of ["mind", "narrate"]) assert.ok(s.of(job)[0].user.includes("put down here in English"), job)
+})
