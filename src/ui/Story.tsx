@@ -90,6 +90,14 @@ export function Story({ w, change, close, save, remove, openSettings, pictures }
               </button>
             </li>
           ))}
+          {(w.watch?.grown ?? []).map((x, i) => (
+            <li key={"g" + i}>
+              <span>{x}</span>
+              <button className="quiet" onClick={() => change((n) => void n.watch?.grown?.splice(i, 1))}>
+                Remove
+              </button>
+            </li>
+          ))}
           {(w.watch?.mine ?? []).map((x, i) => (
             <li key={"m" + i}>
               <span>{x}</span>

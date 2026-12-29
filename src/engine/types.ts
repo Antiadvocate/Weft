@@ -68,6 +68,19 @@ export interface Coming {
 export interface Catch {
   quote: string
   why: string
+  /** The question it came from, while it's being put right. */
+  asked?: string
+}
+
+/** Something that happened that not everybody there knows about. */
+export interface Hidden {
+  what: string
+  /** Who knows it. Anybody who isn't here doesn't. */
+  knows: string[]
+  /** The same stretch as it went for everybody else. */
+  instead: string
+  /** Who's been told since. */
+  told?: string[]
 }
 
 export interface Turn {
@@ -81,6 +94,9 @@ export interface Turn {
   prose: string
   /** What happened, as anyone standing there would tell it. This is what people remember. */
   seen: string
+  hidden?: Hidden
+  /** Earlier pages this one made people forget, as they were before, so it can be taken back. */
+  wiped?: { n: number; hidden?: Hidden; word?: string }[]
   witnesses: string[]
   acts: Act[]
   clock: number
@@ -140,6 +156,8 @@ export interface World {
     /** The rules they were made from, so a change of rules is noticed. */
     of: string
     asks: string[]
+    /** The ones about love and bodies, asked when everybody there is grown up. */
+    grown?: string[]
     mine: string[]
     /** What anybody under eighteen is told about the world, in place of the rest. */
     kids: string

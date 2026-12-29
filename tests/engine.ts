@@ -165,14 +165,81 @@ test("what the player asks to have dropped is dropped for the day", async () => 
   assert.ok(!s.of("mind")[2].user.includes("left alone, so"))
 })
 
-test("doing what can't be done lands on everybody, and goes on landing", async () => {
+test("what can't be done is news to whoever saw it, once, and nobody's told how to take it", async () => {
   const { s, w, turn } = await start({ read: { impossible: true } })
   let now = await turn(w, "I lift the church into the sky")
-  assert.ok(s.of("mind").at(-1)!.user.includes("Nobody alive can do"))
+  assert.ok(s.of("mind").at(-1)!.user.includes("can't be done"))
   s.twist.read = {}
   now = await turn(now, "So?")
-  const later = s.of("mind").at(-1)!.user
-  assert.ok(later.includes("nowhere near over it") && !later.includes("Nobody alive can do"))
+  assert.ok(!s.of("mind").at(-1)!.user.includes("can't be done"))
+})
+
+const secret = { what: "Ada made a LOAF from nothing.", knows: [], aimed_at: [], others: "Ada stands in the kitchen.", past: false }
+test("there's one answer to who knows what, and everybody's told from it", async () => {
+  const { s, w, bea, cal } = await start({
+    read: { outward: "Ada pulls a LOAF out of the air.", impossible: true, secret, stirs: ["Cal"] },
+    mind: { does: "", says: "Well, good morning to you.", thinks: "" },
+    settle: { seen: "Ada pulled a LOAF out of the air.", here: ["Bea", "Cal"] },
+    lose: { in_it: true, again: "Ada stood in the kitchen." },
+  })
+  w.here.push(cal.id)
+  cal.where = w.place
+  let now = await s.after(await s.play(w, "I make a LOAF, and only Bea sees", config, hooks()), config, hooks())
+  const [hers, his] = s.of("mind").map((c) => c.user)
+  assert.ok(hers.includes("LOAF") && hers.includes("can't be done"))
+  assert.ok(!his.includes("LOAF") && !his.includes("can't be done") && his.includes("Ada stands in the kitchen."))
+  assert.ok(s.of("narrate")[0].user.includes("Ada and Bea know, and nobody else"))
+  assert.ok(s.of("check").some((c) => c.user.includes("aren't down as knowing")))
+  assert.ok(now.turns.at(-1)!.changes.some((x) => x.includes("Only Bea and you know")))
+  // It stays that way for as long as anybody goes back over it.
+  s.twist.read = { stirs: ["Cal"] }
+  s.calls.length = 0
+  now = await s.play(now, "Nice day", config, hooks())
+  assert.ok(s.of("mind")[0].user.includes("LOAF") && !s.of("mind")[1].user.includes("LOAF"))
+  // Until somebody tells him.
+  s.twist.settle = { found_out: ["Cal"] }
+  now = await s.after(now, config, hooks())
+  assert.deepEqual(now.turns.at(-2)!.hidden!.told, [cal.id])
+  assert.ok(!now.turns.at(-2)!.hidden!.knows.includes(cal.id) && now.turns.at(-2)!.hidden!.knows.includes(bea.id))
+})
+
+test("what people are made to forget is gone out of their heads, and comes back if it's taken back", async () => {
+  const lose = (user: string) => (user.split("THE PIECE")[1].includes("LOAF") ? { in_it: true, again: "Nothing much happened." } : {})
+  const { s, w, turn, bea, cal } = await start({ settle: { seen: "Ada pulled a LOAF out of the air.", here: ["Bea", "Cal"], word: "There's a LOAF." }, lose })
+  w.here.push(cal.id)
+  cal.where = w.place
+  const before = await turn(w, "I make a LOAF")
+  by(before, cal.id)!.now = "I saw a LOAF come out of nowhere."
+  s.twist.read = { outward: "Ada makes everybody forget the LOAF.", impossible: true, stirs: ["Cal"], secret: { ...secret, past: true }, declares: ["Everybody forgets the LOAF."] }
+  s.calls.length = 0
+  const after = await s.play(before, "I make them forget", config, hooks())
+  assert.ok(!s.of("mind").find((c) => c.user.includes("Cal, 30"))!.user.includes("LOAF"))
+  assert.ok(s.of("mind").find((c) => c.user.includes("Bea, 41"))!.user.includes("LOAF"))
+  assert.equal(by(after, cal.id)!.now, "Nothing much happened.")
+  assert.equal(by(after, bea.id)!.now, by(before, bea.id)!.now)
+  const undone = back(after)
+  assert.deepEqual(undone.turns.map((t) => [t.hidden, t.word]), before.turns.map((t) => [t.hidden, t.word]))
+  assert.ok(by(undone, cal.id)!.now.includes("LOAF"))
+})
+
+test("only somebody with a reason to gets a turn", async () => {
+  const { s, w, cal } = await start()
+  w.here.push(cal.id)
+  cal.where = w.place
+  await s.play(w, "“Morning, Bea.”", config, hooks())
+  assert.equal(s.of("mind").length, 1)
+  assert.ok(s.of("narrate")[0].user.includes("Cal\nNothing you'd notice."), "he's still there")
+  s.twist.read = { stirs: ["Cal"] }
+  s.calls.length = 0
+  await s.play(w, "“Morning, Bea.”", config, hooks())
+  assert.equal(s.of("mind").length, 2)
+})
+
+test("a face in the crowd stays one, and somebody who's just walked up isn't a second person", async () => {
+  const { w, turn, cal } = await start({ settle: { newcomers: [{ name: "man in a cap", who: "He's staring", already: "", talked: false }, { name: "man with a beard", who: "Painty hands", already: "Cal", talked: true }] } })
+  const now = await turn(w, "I look about")
+  assert.deepEqual(now.people.map((p) => p.name), ["Bea", "Cal"])
+  assert.ok(now.here.includes(cal.id))
 })
 
 test("a question stays asked until somebody answers it", async () => {
@@ -355,7 +422,7 @@ test("an edited page is what happened", async () => {
   assert.equal(fixed.turns.length, now.turns.length)
 })
 
-test("nobody vanishes because a list left them out", async () => {
+test("nobody vanishes because a list left them out once", async () => {
   const { s, w, turn, bea } = await start({ settle: { here: [] } })
   let now = await turn(w, "Morning")
   assert.ok(now.here.includes(bea.id))
@@ -366,7 +433,7 @@ test("nobody vanishes because a list left them out", async () => {
 })
 
 test("somebody new becomes a whole person while the page is being read", async () => {
-  const { w, turn } = await start({ settle: { newcomers: [{ name: "Dov", who: "The postman" }], here: ["Bea", "Dov"] } })
+  const { w, turn } = await start({ settle: { newcomers: [{ name: "Dov", who: "The postman", already: "", talked: true }], here: ["Bea", "Dov"] } })
   const dov = (await turn(w, "I open the door")).people.at(-1)!
   assert.equal(dov.name, "Dov")
   assert.equal(dov.self, "Drives a van.")
@@ -627,4 +694,33 @@ test("a painter's told what there is to see, and no more", async () => {
   assert.ok(!s.of("picture")[1].user.includes("GROWN-UPS") && s.of("picture")[1].user.includes("A town with boats."))
   assert.ok((await s.scene(w, undefined, config, hooks())).includes("nobody in it"))
   assert.ok(!s.of("picture")[2].user.includes("ADA SECRET"))
+})
+
+test("a rule about love or bodies is watched too, but never with a kid there", async () => {
+  const { s, w, bea } = await start()
+  await s.play(w, "Morning", config, hooks())
+  assert.ok(s.of("check").some((c) => c.user.includes("PRIVATE QUESTION")))
+  bea.age = 12
+  s.calls.length = 0
+  await s.play(w, "Morning", config, hooks())
+  assert.ok(s.of("check").length && !s.of("check").some((c) => c.user.includes("PRIVATE QUESTION")))
+})
+
+test("no rule goes unwatched", async () => {
+  const { w } = await start({ forge: { laws: ["Nobody has a hat.", "It never snows.", "The moon is green."] }, rules: { questions: [{ rule: 1, question: "Is there a hat?", nothing_to_ask: false, private: false }, { rule: 3, question: "", nothing_to_ask: true, private: false }] } })
+  assert.deepEqual(w.watch!.asks, ["Is there a hat?"])
+  assert.equal(w.watch!.grown!.length, 1)
+  assert.ok(w.watch!.grown![0].includes("It never snows."))
+})
+
+test("somebody being talked to is in on it, unless it's them that's to forget", async () => {
+  const { s, w, bea } = await start({ read: { secret: { ...secret, past: true } } })
+  assert.deepEqual((await s.play(w, "I make them all forget", config, hooks())).turns.at(-1)!.hidden!.knows, [bea.id])
+  s.twist.read = { secret: { ...secret, past: true, knows: ["Bea"], aimed_at: ["Bea"] } }
+  assert.deepEqual((await s.play(w, "I make Bea forget", config, hooks())).turns.at(-1)!.hidden!.knows, [])
+})
+
+test("a world without rules doesn't get a rulebook made up for it", async () => {
+  const { w } = await start({ rules: { questions: Array.from({ length: 14 }, (_, i) => ({ rule: i + 1, question: "Question " + i + "?", nothing_to_ask: false, private: false })) } })
+  assert.equal(w.watch!.asks.length, 7)
 })
