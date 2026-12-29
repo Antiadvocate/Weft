@@ -2,16 +2,24 @@ import { useState } from "react"
 import type { Config, Person, Wish, World } from "../engine/types"
 import { copy, erase, newId, person, when } from "../engine/world"
 import { question } from "../store"
-import { Field, Sheet, Sure, reason } from "./parts"
+import type { Pictures } from "../pictures"
+import { Field, Picture, Sheet, Sure, reason } from "./parts"
 
 type Change = (edit: (w: World) => void) => Promise<void>
+export interface Drawing {
+  all: Pictures
+  busy: string[]
+  /** Somebody's id, or nothing for the place the player's in. */
+  draw: (who?: string) => void
+  error: string
+}
 
-export function Cast({ w, config, change, fill, close, error }: { w: World; config: Config; change: Change; fill: () => void; close: () => void; error: string }) {
+export function Cast({ w, config, change, fill, close, error, pictures }: { w: World; config: Config; change: Change; fill: () => void; close: () => void; error: string; pictures: Drawing }) {
   const [id, open] = useState("")
   const [name, setName] = useState("")
   const [who, setWho] = useState("")
   const p = w.people.find((x) => x.id === id)
-  if (p) return <One key={p.id} w={w} p={p} config={config} change={change} close={close} up={() => open("")} />
+  if (p) return <One key={p.id} w={w} p={p} config={config} change={change} close={close} up={() => open("")} pictures={pictures} />
   const groups: [string, Person[]][] = [
     ["With you", w.people.filter((x) => x.status === "alive" && w.here.includes(x.id))],
     ["Elsewhere", w.people.filter((x) => x.status === "alive" && !w.here.includes(x.id))],
@@ -28,7 +36,8 @@ export function Cast({ w, config, change, fill, close, error }: { w: World; conf
               <ul className="stories">
                 {list.map((x) => (
                   <li key={x.id}>
-                    <button onClick={() => open(x.id)}>
+                    <button className={pictures.all[x.id] ? "faced" : ""} onClick={() => open(x.id)}>
+                      {pictures.all[x.id] && <img src={pictures.all[x.id]} alt="" />}
                       <strong>{x.name}</strong>
                       <span>{label === "Elsewhere" ? x.where : x.looks}</span>
                     </button>
@@ -69,7 +78,7 @@ const kinds: [Wish["kind"], string, string][] = [
   ["always", "Always", "It's true of them from now on."],
 ]
 
-function One({ w, p, config, change, close, up }: { w: World; p: Person; config: Config; change: Change; close: () => void; up: () => void }) {
+function One({ w, p, config, change, close, up, pictures }: { w: World; p: Person; config: Config; change: Change; close: () => void; up: () => void; pictures: Drawing }) {
   const pick = (x: Person) => ({ name: x.name, age: String(x.age), pronouns: x.pronouns, looks: x.looks, self: x.self, voice: x.voice, now: x.now, marks: x.marks.join("\n") })
   const [d, set] = useState(pick(p))
   const [want, setWant] = useState("")
@@ -85,6 +94,8 @@ function One({ w, p, config, change, close, up }: { w: World; p: Person; config:
   const wishes = w.wishes.filter((x) => x.who === p.id && x.done === undefined)
   return (
     <Sheet title={p.name} close={close} up={up}>
+      <Picture src={pictures.all[p.id]} alt={p.name} busy={pictures.busy.includes(p.id)} draw={() => pictures.draw(p.id)} ask="Draw them" />
+      {pictures.error && <p className="error">{pictures.error}</p>}
       <p className="note">
         {p.status === "dead" ? "Dead." : p.status === "away" ? "Gone away." : here ? "With you." : "Somewhere else: " + p.where + "."} {p.looks}
       </p>

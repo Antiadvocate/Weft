@@ -122,7 +122,7 @@ final class App: UIResponder, UIApplicationDelegate, WKScriptMessageHandlerWithR
             } catch { reply(nil,error.localizedDescription) }
         default:
             let key = input["key"] as? String ?? ""
-            if engine != nil && (op == "put" || op == "delete") && key.components(separatedBy:"::").first == activeID {
+            if engine != nil && (op == "put" || op == "delete") && !key.hasSuffix("::pictures") && key.components(separatedBy:"::").first == activeID {
                 reply(nil,"Wait for the current turn to finish recording")
                 return
             }

@@ -139,15 +139,16 @@ async function away(job: Job, id: string, revision: number, config: Config, watc
 }
 
 export const question = shop.question
+export const scene = shop.scene
 export const newWorldId = () => blank().id
 
 // ---------------------------------------------------------------- files, and the first Weft
 
-export async function download(w: World) {
+export async function download(w: World, pictures: Record<string, string> = {}) {
   let name = ""
   for (const c of w.name) name += '\\/:*?"<>|'.includes(c) ? " " : c
   const filename = name.trim() + ".weft.json"
-  const json = JSON.stringify(w)
+  const json = JSON.stringify({ ...w, pictures })
   if (host) return void (await host.postMessage({ op: "export", filename, json }))
   const a = document.createElement("a")
   a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }))
@@ -163,6 +164,8 @@ export function read(raw: any): World {
   if (raw?.v !== 3 || !Array.isArray(raw.people) || !Array.isArray(raw.turns) || !raw.turns.length) throw Error("That isn't a Weft story.")
   const fresh = blank()
   const w: World = { ...fresh, ...copy(raw), id: fresh.id, revision: 0, updated: Date.now() }
+  // They're kept somewhere else.
+  delete (w as any).pictures
   for (const key of ["truths", "wishes", "places", "here", "chapters", "coming", "dropped", "asking"] as const) if (!Array.isArray(w[key])) throw Error("That Weft story is damaged.")
   for (const p of w.people) if (typeof p?.id !== "string" || typeof p.name !== "string" || !Array.isArray(p.diary) || !Array.isArray(p.marks)) throw Error("That Weft story is damaged.")
   for (const t of w.turns) {

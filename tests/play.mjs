@@ -16,6 +16,7 @@ const models = [
   model("acme/painter", "Acme: Painter", 1, 1700000000, { architecture: { output_modalities: ["image"] } }),
 ]
 
+const dot = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 async function session([width, height], colorScheme) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme })
   const p = await context.newPage()
@@ -23,12 +24,14 @@ async function session([width, height], colorScheme) {
   const errors = []
   const twist = {}
   const jobs = []
+  const painted = []
   let refuse = ""
   p.on("pageerror", (e) => errors.push(e.message))
   await p.route("**/*", async (route) => {
     const u = new URL(route.request().url())
     if (u.origin === "https://openrouter.ai") {
       if (u.pathname.endsWith("/models")) return route.fulfill({ json: { data: models } })
+      if (u.pathname.endsWith("/images")) return (painted.push(route.request().postDataJSON()), route.fulfill({ json: { data: [{ b64_json: dot, media_type: "image/png" }], usage: { cost: 0.01 } } }))
       const { messages, model } = route.request().postDataJSON()
       const job = jobOf(messages[0].content)
       jobs.push([job, model])
@@ -159,6 +162,26 @@ async function session([width, height], colorScheme) {
   await button("Dov", false).waitFor()
   await button("Close").click()
 
+  // Nothing's drawn till it's asked for. Then it's one each, and it's kept.
+  assert.equal(painted.length, 0)
+  await button("People").click()
+  await button("Bea", false).click()
+  await button("Draw them").click()
+  await p.getByRole("img", { name: "Bea" }).waitFor()
+  assert.equal(painted.length, 1)
+  await button("Close").click()
+  await button("Stories").click()
+  await button("Settings").click()
+  await p.getByLabel("Draw people and places", { exact: false }).check()
+  await button("Save").click()
+  await button("Mornings", false).first().click()
+  await p.locator("article").getByRole("img", { name: "The Kitchen" }).waitFor()
+  assert.equal(await p.locator(".here img").count(), 1)
+  assert.equal(painted.length, 2, "Bea's already been drawn")
+  await say("“Biscuit?”")
+  assert.equal(painted.length, 2)
+  assert.equal(await wide(), 0)
+
   // The story itself.
   await button("Story").click()
   await p.getByLabel("Something that's so").fill("It never snows here")
@@ -172,6 +195,8 @@ async function session([width, height], colorScheme) {
   assert.equal(w.people[0].pronouns, "they/them")
   assert.equal(w.people.find((x) => x.name === "Dov").self, "Drives a van.")
   assert.equal(w.pace, "quiet")
+  assert.equal(Object.keys(w.pictures).length, 2)
+  assert.ok(!JSON.stringify(w.turns).includes("data:image"), "a story isn't carrying them round on every page")
   assert.ok(!JSON.stringify(w).includes("sk-test"))
   await button("Close").click()
 
@@ -180,6 +205,8 @@ async function session([width, height], colorScheme) {
   await button("Mornings", false).waitFor()
   await p.setInputFiles("input[type=file]", file)
   await p.getByText("Bea is at the stove.").waitFor()
+  await p.locator("article").getByRole("img", { name: "The Kitchen" }).waitFor()
+  assert.equal(painted.length, 2, "they came with the file")
   await button("Stories").click()
   await button("Mornings", false).first().waitFor()
   assert.equal(await button("Mornings", false).count(), 2)

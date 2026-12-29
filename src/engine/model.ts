@@ -233,3 +233,34 @@ const patient: Caller = async (config, ask) => {
     }
   }
 }
+
+export const painter = "meta/muse-image-2"
+/** A picture, as something an <img> can show. */
+export async function paint(config: Config, prompt: string, size: string, signal: AbortSignal): Promise<{ src: string; cost: number }> {
+  if (!config.key) throw new ModelError("Weft needs an OpenRouter key. Add one in Settings.")
+  const quit = new AbortController()
+  const stop = () => quit.abort()
+  signal.addEventListener("abort", stop, { once: true })
+  if (signal.aborted) quit.abort()
+  const timer = setTimeout(stop, 90000)
+  try {
+    const res = await fetch("https://openrouter.ai/api/v1/images", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + config.key, "X-Title": "Weft" },
+      body: JSON.stringify({ model: painter, prompt, size }),
+      signal: quit.signal,
+    })
+    if (res.status === 402) throw new ModelError("OpenRouter says there isn't enough credit for a picture.")
+    if (!res.ok) throw new ModelError("The picture didn't come out. OpenRouter answered " + res.status + ".")
+    const got = await res.json()
+    const it = got.data?.[0]
+    if (!it?.b64_json) throw new ModelError("The picture didn't come out.")
+    return { src: "data:" + (it.media_type || "image/png") + ";base64," + it.b64_json, cost: Number(got.usage?.cost) || 0 }
+  } catch (e) {
+    if (e instanceof ModelError) throw e
+    throw new ModelError(signal.aborted ? "Stopped." : "The picture didn't come out.")
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener("abort", stop)
+  }
+}
