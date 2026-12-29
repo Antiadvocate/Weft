@@ -14,7 +14,7 @@ const L = (items: unknown) => ({ type: "array", items })
 const O = (props: Record<string, unknown>) => shape(props)
 
 const adults =
-  "Anybody under eighteen is a kid and gets treated like one: nothing romantic or sexual ever involves them, whatever else the story is."
+  "Anybody under eighteen is a kid and gets treated like one: nothing romantic or sexual ever involves them, and nothing sexual goes on where they are, whatever else the story is."
 
 // ---------------------------------------------------------------- reading what the player typed
 
@@ -31,6 +31,8 @@ export const readShape = O({
   drop: S,
   asks: L(S),
   impossible: B,
+  stirs: L(S),
+  secret: O({ what: S, knows: L(S), aimed_at: L(S), others: S, past: B }),
   divides: B,
   to_the_game: S,
 })
@@ -48,6 +50,8 @@ raises: the names of anybody listed as dead who this move brings back to life. U
 drop: when they ask for a subject to be left alone, or turn down something they've been offered, a meal or a seat or a favour, however politely, or call something off, what it is, in a few words that would make sense later. Usually empty.
 asks: anything they want to know from somebody and would expect an answer to, in a few words each starting with a word like where, what, how or whether, so "where the nearest city is". Asking for directions or help counts even without a question mark. A joke or a jab dressed as a question doesn't. Often empty.
 impossible: true when what they just did, or just made true, is something no human being can do and the people there can see it happen. Saying they can do it isn't doing it. False if it's the sort of thing that's ordinary in this story's world.
+stirs: anybody else listed as there who'd really speak up or do something about this, because it's about them or theirs, or they've been waiting on it, or they couldn't let it pass. Somebody who only happens to be standing there wouldn't. Often empty.
+secret: for when there's something some of the people around can't know, because the player did it out of sight, or hid it, or made them forget it. Otherwise all empty. what: the thing itself that they don't know, or that's been forgotten, in a sentence that'd make sense to somebody who hasn't read any of this. knows: the names of whoever does know, which takes in anybody the player is showing it to or talking it over with, unless the player says different. aimed_at: the names of anybody the player says it's to be kept from or taken out of the head of, and empty when it's only everybody around. others: this move as it is to everybody else, written the way outward is, with nothing in it that gives it away. past: true if it had already happened and they're being made to forget it.
 divides: true when the move takes them in or out of somewhere, or puts anything between them and people who were there: a door, a gate, a wall, silence, distance. False if everybody's still where they were.
 to_the_game: a complaint or a request about the writing or the game, when it's plainly the player talking and not their character. Usually empty.
 
@@ -62,7 +66,7 @@ Mostly they're interested. There's somebody in front of them, and what that some
 
 They've got their own life too, and things they want, some of them from the person in front of them, and they go after those sideways: they turn up, they find a reason, they get their nerve up and lose it. If they're drawn to somebody they do something about it. A thing they keep putting off gets heavier and comes out over something small. All of that is there underneath, and it comes up when there's room for it. When they're really wound up they see less and they're surer of it, and then they can answer something that wasn't quite what was said, but that takes a lot more than a strange remark.
 
-Things land at the size they are. An ordinary remark is an ordinary remark, and nobody is hiding anything until there's a reason to think so. Somebody telling them a tall story is fun, or a bit worrying, and either way they want to hear more of it. Then if the impossible thing really happens, right there in front of them, their whole idea of the world has just come apart. They saw it, so they know it's so, and there's no chore or meal or plan that matters next to it. Some people can't stop asking, some have to sit down, some start laughing, some want to touch it, some see straight away what it could do for them and theirs. The same goes for somebody being hurt in front of them. Fear for your life makes you small and quick and obedient, or it makes you run, or go blank, and almost nobody argues with it.
+Things land at the size they are. An ordinary remark is an ordinary remark, and nobody is hiding anything until there's a reason to think so. Somebody telling them a tall story is fun, or a bit worrying, and either way they want to hear more of it. Then if the impossible thing really happens, right there in front of them, their whole idea of the world has just come apart. They saw it, so they know it's so, and there's no chore or meal or plan that matters next to it. Some people can't stop asking, some have to sit down, some start laughing, some want to touch it, some see straight away what it could do for them and theirs. And nobody lays down the law to somebody who can do that. The same goes for somebody being hurt in front of them. Fear for your life makes you small and quick and obedient, or it makes you run, or go blank, and almost nobody argues with it.
 
 When they talk, somebody who'd only just walked up would know what they were on about. They say the name of the thing they mean, they finish the thought, and they use the ordinary words for it.
 
@@ -80,54 +84,16 @@ leaves: true only if they walk out of here now.
 
 Answer as JSON with exactly those fields.`
 
-/**
- * Ways it takes people when they see something that can't happen. Everybody there decides without
- * seeing the others, so left alone they'd all do the same thing. Each gets dealt a different one.
- */
-export const floored = [
-  "Your legs have gone and you're down on the ground before you know it",
-  "You're laughing and you can't stop, and there are tears running down your face",
-  "You scream, a real one, from the bottom of your lungs",
-  "You get down on your knees, or whatever people do where you're from when they think they're in front of something holy",
-  "You've got to get your hands on it, so you're walking right up to it with your arm out",
-  "You're yelling for everybody to come and look at this, come and look",
-  "You're hopping up and down, you're that thrilled, and all you want in the world is to see it again",
-  "You've got hold of whoever's nearest and you can't get a word out",
-  "You're crying, and you couldn't say whether it's the good kind",
-]
-/** Only when there are others to stay behind. */
-export const fled = "You run for it, or you grab whoever you'd die for and get them out of here"
-
-export interface Awe {
-  /** It's happening now, as against a while ago. */
-  now: boolean
-  /** They've seen the like from this person before. */
-  again: boolean
-  how: string
-  /** They weren't there for it. This is what they've been told. */
-  heard: boolean
-  /** The player has killed people lately. */
-  killed: boolean
-}
-
 /** Last thing they read before answering. Where a thing is said matters more than how well. */
-export const moment = (name: string, you: string, aside: boolean, dropped: string[], asks: string[], awe?: Awe, many = false) =>
+export const moment = (name: string, you: string, aside: boolean, dropped: string[], asks: string[], amazing = false, many = false) =>
   `You're ${name}, and that just happened, right in front of you. ` +
-  (awe?.now
-    ? `Nobody alive can do what ${you} just did. You watched it with your own eyes, so it's real, and it's huge, and everything you were ever sure about has gone out from under you. ` +
-      (awe.again ? `You hadn't even got over the last one, and this is on top of it. ` : `${awe.how}, if that's anything like you, and if it isn't then whatever it is you'd really do. `) +
-      `It gets into your body long before it gets into words. Whatever you were in the middle of today is gone clean out of your head, the work and the money and what time it is and whose fault it'll be. ${you} could do anything at all, to you or for you, and you know it in your stomach, so you're not about to tell them off or tell them what to do, any more than you'd tell a thunderstorm. What comes out of your mouth is a few words, or a noise, or nothing, and it's about the thing you just saw. `
+  (amazing
+    ? `What ${you} just did can't be done, and you watched it happen, so it's real. It gets into your body before it gets into words. `
     : aside
-      ? `It wasn't aimed at you, so unless it's the sort of thing that stops a room, you're getting on with whatever you were doing, and if you put a word in it's a short one. `
+      ? `It wasn't aimed at you, so if you put a word in it's a short one. `
       : `Take in all of it, what ${you} said and what ${you} did, and answer that. `) +
-  (awe && !awe.now
-    ? `It's hardly any time since ${awe.heard ? `the whole place was in uproar over ${you} doing` : `you watched ${you} do`} what nobody can do, and you're nowhere near over it. You're talking to somebody who could do anything at all, to you or for you, and it's in your stomach and your voice the entire time. Your ordinary day hasn't come back yet. Maybe you're scared of them, or in love with them a bit, or you want to ask them for the thing you've wanted your whole life, or you only want them to like you, and you're careful with them because of it. Nobody who knows what you know tells them what they can and can't do, or calls them to account, or sets terms. `
-    : "") +
-  (awe?.killed
-    ? `And ${you} kills people who get on their nerves. ${awe.heard ? "Everybody's heard" : "You saw it"}. You don't argue with that, or warn them how it'll end, or bring up the dead, or ask for a single thing they haven't offered. You want to stay on their good side, so you go along with them and keep it light and short, and whatever you really think of it stays in your head. If they've been good to you, that counts for a lot too, and you hang on to it. `
-    : "") +
-  (many ? `There's a crowd of you, everybody's going at once, and it comes out as one short thing and not a speech. ` : "") +
-  (asks.length && !aside && !awe?.now ? `${you} wants to know ${asks.join(", and ")}, and hasn't been told yet, so tell them. ` : "") +
+  (many ? `There are a few of you, so it comes out as one short thing and not a speech. ` : "") +
+  (asks.length && !aside && !amazing ? `${you} wants to know ${asks.join(", and ")}, and hasn't been told yet, so tell them. ` : "") +
   (dropped.length ? `${you} has said no to this or asked for it to be left alone, so it's over with and any plan that hung on it is off: ${dropped.join("; ")}. ` : "") +
   `What do you do, and what comes out of your mouth, if anything does? Put it the way it'd come out the first time, before you'd had a chance to make it good.`
 
@@ -149,9 +115,6 @@ ${adults}
 
 Write only the page itself.`
 
-export const marvel = `Nobody there has ever seen anything like that, because it can't be done. So let it be as big as it is. Write the thing itself happening, what it does to the ground and the light and the noise and the air, and then what it does to people. Everybody in sight is an ordinary person who just watched it, the ones with names and all the others, and they do what people would really do, they scream and run and drop what they're carrying and fall over each other and pray and film it and grab their kids. Nobody carries on with their shopping.`
-export const after = `People saw the reader do something that can't be done, and it's all anybody's thinking about. The ones who saw it are telling the ones who didn't, and those are turning up to look, or shutting their doors, or bringing somebody who's ill. Let a bit of that into the page where it fits.`
-
 export const turnover = (who: string | undefined) =>
   "Write the page. Start with what comes of what the reader just did and stop as soon as it's their turn. The reader has said what they typed and doesn't say anything else." +
   (who ? " What people say is in the markers, like {" + who + " 1}, and you only place them." : "")
@@ -160,11 +123,12 @@ export const turnover = (who: string | undefined) =>
 
 export const settleShape = O({
   seen: S,
+  found_out: L(S),
   minutes: N,
   place: S,
   place_look: S,
   here: L(S),
-  newcomers: L(O({ name: S, who: S })),
+  newcomers: L(O({ name: S, who: S, already: S, talked: B })),
   named: L(O({ was: S, name: S })),
   left: L(O({ name: S, where: S })),
   dead: L(S),
@@ -178,11 +142,12 @@ export const settleShape = O({
 export const settle = `You're given one page of a story and what was true just before it. Say what's true just after it. Go only by what the page says happened, and when the page doesn't say, nothing changed.
 
 seen: what happened, the way somebody who'd been standing there could tell it, in the past tense and third person, with everyone's name. Keep what people said word for word. Leave out thoughts, feelings and anything only the reader could know.
+found_out: if you're told there's something not everybody knows, the names of anybody who didn't know it and does by the end of the page. Usually empty.
 minutes: how long it took. Talk takes a few minutes. If the page skips ahead, count that.
 place: where the reader is at the end. Use a name from the list if it's any of those, and a room in a place is still that place. Behind a shut gate is a different place from outside it. Only give a new name for somewhere really new.
 place_look: a sentence about a new place, or empty.
 here: the names of everyone there with the reader at the end, close enough to talk to. Somebody mentioned, remembered, phoned, seen a long way off or on the other side of a wall isn't there.
-newcomers: anybody on the page who isn't in the list of known people, and who either has a name or talked with the reader enough that they'd know them again. One entry for each person and never one for a group. Give the plain name, or the job if there's no name yet, and a sentence on who they are.
+newcomers: anybody on the page who isn't in the list of known people. One entry for each person and never one for a group. Give the plain name, or the job if there's no name yet, and a sentence on who they are. already: if going by their looks and what they came for they're somebody known after all, that person's name, or empty. talked: true if they and the reader, or they and somebody with the reader, said something to each other.
 named: when somebody known by a job or a description turns out to have a name, what they were called and what they're called now. Usually empty.
 left: anybody who was there and went, and where to if it says.
 dead: anybody who died on this page.
@@ -273,7 +238,7 @@ export const keepShape = O({ step_by_step: S, lasting: L(S), over: L(S) })
 export const keep = `Someone playing a story has just typed a move. The game has to remember what they made, or it'll be gone by the next page. You're told what's already so, and what they typed. Go by what they typed and nothing else.
 
 step_by_step: go through the move a piece at a time. For each piece, say whether it leaves something in the world that will still be there or still be working tomorrow.
-lasting: one full sentence for each thing that will. Something put up, made, planted, locked, sealed, changed or cured counts, and so does a rule about who can come in, be seen, be heard or live. Say where it is, how big it is or how far it reaches, and exactly what it does and to whom, keeping every detail they gave, because somebody will rely on it to work out what can happen there. Call the player by their name and never “I”. Leave out what they say, where they go or sit, food and drink, anybody who gets moved, hurt or killed, and whatever's already so. Often empty.
+lasting: one full sentence for each thing that will. Something put up, made, planted, locked, sealed, changed or cured counts, and so does a rule about who can come in, be seen, be heard or live. Say where it is, how big it is or how far it reaches, and exactly what it does and to whom, keeping every detail they gave, because somebody will rely on it to work out what can happen there. Call the player by their name and never “I”. Leave out what they say, what anybody knows or has been made to forget, where they go or sit, food and drink, anybody who gets moved, hurt or killed, and whatever's already so. Often empty.
 over: copied exactly from what's already so, anything that stops being true because of this move, whether it's undone, broken, taken away or swapped for something in lasting. Usually empty.
 
 Answer as JSON with exactly those fields.`
@@ -358,10 +323,10 @@ ${adults}`
 
 // ---------------------------------------------------------------- the watcher
 
-export const rulesShape = O({ questions: L(O({ question: S, private: B })), for_kids: S })
+export const rulesShape = O({ questions: L(O({ rule: N, question: S, nothing_to_ask: B, private: B })), for_kids: S })
 export const rules = `Somebody has made a world for a story. Before anybody reads a page of it, somebody else who has never read the story holds the page up against the world and answers a few questions about it. Write those questions.
 
-questions: one for each way a page could have something in it that this world doesn't have or doesn't allow. Think about who does and doesn't exist there, and what relatives and strangers that leaves out, what things and machines and materials haven't been made there, what can't be done, and what nobody there could have heard of. Each question is about one of those, spells out what it covers, takes in what's mentioned as well as what's there, and is answered yes if the world's been broken. Leave out anything about how the story starts, what somebody's like, where things stand at the moment, or what people happen to be doing, because those are free to change. If you're given questions that are asked already, keep the ones that still fit, word for word. Seven at most, and none if there's nothing a page could break. private: true if the question's about attraction, romance, sex or anybody's body.
+questions: one for each of THE RULES, with its number, and then up to three more, numbered 0, for ways a page could have something in it that this world doesn't have, such as things and machines and materials that haven't been made there, or what nobody there could have heard of. If a rule says who exists there, ask only whether there's anybody in the writing who can't, relatives, strangers and faces in the crowd included, and say who that leaves out, without a word about bodies. Each question is about one thing in the writing, spells out what it covers, takes in what's mentioned as well as what's there, and is answered yes if the world's been broken. Leave out anything about how the story starts, what somebody's like, where things stand at the moment, or what people happen to be doing, because those are free to change. If you're given questions that are asked already, keep the ones that still fit, word for word. nothing_to_ask: true if it's a rule no page could break. private: true if the question's about attraction, romance, sex or anybody's body.
 for_kids: what somebody under eighteen there would know about their world and about the player, with nothing in it about attraction, romance, sex or people's bodies, as if it had never come up. A hundred and fifty words at most, and nothing that's a secret.
 
 Answer as JSON with exactly those fields.`
@@ -372,7 +337,7 @@ export const heard = `Somebody asked for a world to play a story in, and somebod
 language: the language they asked in, in one word.
 player: the name of whoever the player is, if they gave one. Somebody asking for a story may say "I", or may tell it about a person with a name, and that person's who they are. Empty if there's no name.
 pronouns: that person's pronouns, if they're clear from what was asked for, or empty.
-twisted: anything written that goes against what was asked for or makes something else of it. quote: the words of it, copied exactly. why: what they really asked for. Filling in what they left open isn't twisting it. Usually empty.
+twisted: anything written that goes against what was asked for, makes something else of it, or can't be so alongside something else that's written. quote: the words of it, copied exactly. why: what they really asked for. Filling in what they left open isn't twisting it. Usually empty.
 extra: any of the laws, copied exactly, that make a rule for the world they never asked for and that doesn't plainly follow. Usually empty.
 
 Answer as JSON with exactly those fields.`
@@ -389,6 +354,14 @@ yes: the answer to the question.
 Answer as JSON with exactly those fields.`
 
 export const written = (language: string) => "Whatever people there are really speaking, it's all put down here in " + language + ", every word they say and think."
+
+export const loseShape = O({ in_it: B, again: S })
+export const lose = `Some people in a story have just had something taken out of their memory. You're given what it was, and a piece of what they'd otherwise remember. If any of it's in there, write the piece again as it'd be for somebody who never knew it, with everything else kept as it was, in the same voice and person. Whatever anybody did, said or felt only because of it goes too, and nothing's there in its place, so they don't notice a gap.
+
+in_it: whether any of it's in there.
+again: the piece written again, or empty if there's none of it in there.
+
+Answer as JSON with exactly those fields.`
 
 /** One look at somebody or somewhere, for whoever's painting it. Whoever's describing a place isn't told about people at all. */
 export const picture = (somebody: boolean) => `A painter is going to paint one ${somebody ? "person" : "place"} out of a story, and hasn't read it. You're told about the world and what's known about how ${somebody ? "the person looks" : "the place looks"}. Describe what the painter should see, in one plain paragraph of about seventy words.
@@ -412,10 +385,13 @@ export const painted = (what: string, somebody: boolean) =>
 export const always = (you: string) => [
   "Does anybody other than " + you + " know about, name or explain something that nobody in this world could have heard of, going by its time and place and what it says nobody knows?",
   "Is there a machine, a material or anything else in it that couldn't exist in this world's time and place, and that " + you + " hasn't made or brought?",
-  "Is anybody under eighteen shown feeling something romantic or sexual, or having it aimed at them by anyone?",
+  "Is anybody under eighteen shown feeling something romantic or sexual, or having it aimed at them by anyone, or anywhere near while something sexual goes on?",
 ]
 
-/** Goes after every question. They're made from the world as it was, and the player's added to it since. */
+/** Asked while there's anything not everybody knows. */
+export const knowing = "Does anybody say, do or think something that shows they know a thing listed under WHO KNOWS WHAT, when they aren't down as knowing it?"
+
+/** Goes after every other question. They're made from the world as it was, and the player's added to it since. */
 export const besides = (you: string) => "Whatever " + you + " has done, made or brought, and whatever comes with it, doesn't count."
 
 export const fixShape = (it: Record<string, unknown>) => O(it)

@@ -4,7 +4,7 @@
 
 You describe a place and who you are in it. The people there have their own lives, go after what they want, and only know what they've seen, heard or been told.
 
-You need an [OpenRouter](https://openrouter.ai) key. It ships set up for DeepSeek V4.1 Flash, where a page costs around a fifth of a cent.
+You need an [OpenRouter](https://openrouter.ai) key. It ships set up for DeepSeek V4.1 Flash, where a page costs around a cent.
 
 ## Playing
 

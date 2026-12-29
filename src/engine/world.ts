@@ -16,6 +16,12 @@ export const by = (w: World, id: string) => w.people.find((p) => p.id === id)
 export const present = (w: World) => w.here.map((id) => by(w, id)).filter((p): p is Person => !!p && p.status === "alive")
 export const last = (w: World): Turn | undefined => w.turns[w.turns.length - 1]
 
+/**
+ * What a stretch of the story was, to one person. Everything anybody's told about the past goes through
+ * here, so there's only one answer to who knows what. Nobody in particular is somebody who doesn't know.
+ */
+export const saw = (t: Turn, p?: Person): string => (t.hidden && !(p && t.hidden.knows.includes(p.id)) ? t.hidden.instead : t.seen)
+
 /** Find somebody by the name a model used: whole name, then a first name only one person has. */
 export function called(w: World, name: string): Person | undefined {
   const n = str(name, 100).toLowerCase()
@@ -101,7 +107,9 @@ export function back(w: World): World {
   const t = last(w)
   if (!t?.before) throw Error("This is as far back as it goes.")
   const rest = JSON.parse(t.before)
-  return { ...rest, turns: w.turns.slice(0, -1), revision: w.revision + 1, spent: w.spent, updated: Date.now() }
+  const turns = copy(w.turns.slice(0, -1))
+  for (const x of t.wiped ?? []) Object.assign(turns[x.n], { hidden: x.hidden, word: x.word })
+  return { ...rest, turns, revision: w.revision + 1, spent: w.spent, updated: Date.now() }
 }
 
 /** Take somebody out of the story altogether, including out of what other people remember. */
@@ -123,6 +131,7 @@ export function erase(prev: World, id: string): World {
   for (const t of w.turns) {
     t.acts = t.acts.filter((a) => a.who !== id)
     t.seen = without(t.seen, about)
+    if (t.hidden) t.hidden.instead = without(t.hidden.instead, about)
     delete t.before
   }
   w.truths.push({ text: "There is nobody called " + p.name + " in this story and there never was.", open: true })
