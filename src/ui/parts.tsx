@@ -61,6 +61,18 @@ export function Sheet({ title, close, children, up }: { title: string; close: ()
   )
 }
 
+/** Somebody's face, or somewhere, with a way to have it drawn. */
+export function Picture({ src, alt, busy, draw, ask, wide }: { src?: string; alt: string; busy: boolean; draw: () => void; ask: string; wide?: boolean }) {
+  return (
+    <div className={wide ? "picture wide" : "picture"}>
+      {src && <img src={src} alt={alt} />}
+      <button className={src ? "quiet" : ""} disabled={busy} onClick={draw}>
+        {busy ? "Drawing" : src ? "Draw it again" : ask}
+      </button>
+    </div>
+  )
+}
+
 /** Something that can't be undone asks once, in place. */
 export function Sure({ ask, yes, act }: { ask: string; yes: string; act: () => void }) {
   return (

@@ -63,6 +63,8 @@ Everything a model is told is in [`src/engine/words.ts`](src/engine/words.ts). A
 
 **Settings** has three: the people, the page, and the record. Pick each from OpenRouter's own list, which you can search, filter by maker or free, and sort by price, date, memory or name. If you spend more on one, make it the people.
 
+**Pictures** are off until you turn them on in Settings. Then everybody you meet and everywhere you go is painted once, for about a cent, and kept, so a face stays the same. You can also have one drawn from People or Story, or have it drawn again.
+
 ## Stories from before
 
 Stories from the first Weft that are still in the same browser or phone are listed under your own. Opening one makes a copy with its people, their memories and the story so far. The scores and speech patterns stay behind, and the original isn't touched. Exported files from the first Weft open too. Weft 2 stories don't come across.

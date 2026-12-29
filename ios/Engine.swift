@@ -17,7 +17,7 @@ enum Saves {
                     .filter { $0.hasPrefix("save_") && !$0.contains("::") }
                 return String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
             }
-            guard key.range(of: #"^save_[a-zA-Z0-9_]+(?:::(backup|recovery|journal))?$"#,
+            guard key.range(of: #"^save_[a-zA-Z0-9_]+(?:::(backup|recovery|journal|pictures))?$"#,
                             options: .regularExpression) != nil else { return "!Invalid save identifier" }
             let file = root.appendingPathComponent(key)
             switch op {

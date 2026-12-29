@@ -610,3 +610,21 @@ test("no question the watcher asks counts what the player's done themselves", as
   assert.ok(s.of("check").length)
   for (const c of s.of("check")) assert.ok(c.user.split("THE QUESTION")[1].includes("has done, made or brought"))
 })
+
+test("a painter's told what there is to see, and no more", async () => {
+  const { s, w, bea } = await start()
+  bea.now = "BEA PRIVATE"
+  w.you.secret = "ADA SECRET"
+  const said = await s.scene(w, bea.id, config, hooks())
+  assert.ok(said.includes("fully dressed") && said.includes("A small kitchen."))
+  assert.ok(s.of("picture")[0].user.includes("Grey plait"))
+  assert.ok(!s.of("picture")[0].user.includes("PRIVATE") && !s.of("picture")[0].user.includes("Bea"))
+  // Somebody under eighteen's described from the version of the world that's for them.
+  bea.age = 9
+  w.premise = "ONLY FOR GROWN-UPS"
+  w.watch!.kids = "A town with boats."
+  await s.scene(w, bea.id, config, hooks())
+  assert.ok(!s.of("picture")[1].user.includes("GROWN-UPS") && s.of("picture")[1].user.includes("A town with boats."))
+  assert.ok((await s.scene(w, undefined, config, hooks())).includes("nobody in it"))
+  assert.ok(!s.of("picture")[2].user.includes("ADA SECRET"))
+})

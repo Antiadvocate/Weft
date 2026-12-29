@@ -19,6 +19,7 @@ export const jobs = {
   rules: "Somebody has made a world",
   check: "You hold something written",
   heard: "Somebody asked for a world",
+  picture: "A painter is going to paint",
   fix: "Something's been written",
 }
 export const jobOf = (system) => Object.keys(jobs).find((k) => system.startsWith(jobs[k])) ?? "?"
@@ -75,7 +76,7 @@ const base = {
     opening: "Bea is at the stove.",
   },
 }
-const text = { narrate: "Bea puts the kettle on. {Bea 1} {Bea 2}", chapter: "Things happened.", ask: "Honestly, I'm hungry." }
+const text = { picture: "A small kitchen.", narrate: "Bea puts the kettle on. {Bea 1} {Bea 2}", chapter: "Things happened.", ask: "Honestly, I'm hungry." }
 
 /** `twist` changes an answer for one kind of call: an object to merge in, a string, or a function. */
 export function answer(system, user, twist = {}) {

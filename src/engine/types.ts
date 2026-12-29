@@ -185,6 +185,8 @@ export interface Config {
   page: string
   /** Reads what was typed, says what's now true, writes the diaries. Called most, matters least. */
   record: string
+  /** Draw everybody and everywhere as they turn up, without being asked. */
+  pictures?: boolean
 }
 
 export interface Hooks {

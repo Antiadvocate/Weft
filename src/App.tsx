@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import type { Job } from "./engine/turn"
 import type { Config, World } from "./engine/types"
 import { back, copy, hour, day } from "./engine/world"
+import * as art from "./pictures"
 import * as store from "./store"
 import { Cast } from "./ui/Cast"
 import { Settings } from "./ui/Settings"
@@ -49,6 +50,8 @@ function Shelf({ open, make, openSettings }: { open: (w: World) => void; make: (
     try {
       const w = store.read(raw)
       await store.save(w)
+      const pictures = art.sound(raw?.pictures)
+      if (Object.keys(pictures).length) await art.keep(w.id, pictures).catch(() => {})
       open(w)
     } catch (e) {
       fail(reason(e))
@@ -210,6 +213,12 @@ function Play({ first, config, leave, openSettings }: { first: World; config: Co
   const [menu, setMenu] = useState(false)
   const [note, setNote] = useState<string>()
   const [edit, setEdit] = useState<string>()
+  const [pictures, setPictures] = useState<art.Pictures>()
+  const [drawing, setDrawing] = useState<string[]>([])
+  const [unpainted, setUnpainted] = useState("")
+  /** Asked for once already, so one that won't come out isn't asked for on every page. */
+  const tried = useRef(new Set<string>())
+  const leaving = useRef(new AbortController())
   const now = useRef(first)
   const line = useRef<Promise<unknown>>(Promise.resolve())
   const stop = useRef<AbortController | null>(null)
@@ -242,6 +251,39 @@ function Play({ first, config, leave, openSettings }: { first: World; config: Co
     el.style.height = "0"
     el.style.height = Math.min(el.scrollHeight, 180) + "px"
   }, [text])
+
+  useEffect(() => {
+    const c = (leaving.current = new AbortController())
+    art.load(first.id).then(setPictures, () => setPictures({}))
+    return () => c.abort()
+  }, [])
+  async function draw(who?: string, asked = true) {
+    const key = who ?? art.ofPlace(now.current.place)
+    if (asked && !config.key) return openSettings()
+    if (drawing.includes(key)) return
+    tried.current.add(key)
+    setDrawing((x) => [...x, key])
+    if (asked) setUnpainted("")
+    const signal = leaving.current.signal
+    try {
+      const { src, cost } = await art.draw(now.current, who, config, signal)
+      await art.keep(first.id, { [key]: src })
+      if (signal.aborted) return
+      setPictures((x) => ({ ...x, [key]: src }))
+      void change((n) => void (n.spent += cost))
+    } catch (e) {
+      if (asked && !signal.aborted) setUnpainted(reason(e))
+    } finally {
+      setDrawing((x) => x.filter((y) => y !== key))
+    }
+  }
+  // Once the page is there to read. Whoever only has a description so far waits till there's somebody to draw.
+  useEffect(() => {
+    if (!config.pictures || !config.key || !pictures || writing || !t.settled) return
+    const missing = (key: string) => !pictures[key] && !tried.current.has(key)
+    if (missing(art.ofPlace(w.place))) void draw(undefined, false)
+    for (const p of w.people) if (p.status === "alive" && w.here.includes(p.id) && p.self && missing(p.id)) void draw(p.id, false)
+  }, [w, config, pictures, writing])
 
   /** One thing at a time, in the order it was asked for. */
   function queue<T>(work: () => Promise<T>): Promise<T> {
@@ -334,6 +376,14 @@ function Play({ first, config, leave, openSettings }: { first: World; config: Co
   const here = w.here.map((id) => w.people.find((p) => p.id === id)).filter((p) => p?.status === "alive")
   const from = Math.max(0, w.turns.length - shown)
   const last = w.turns.length - 1
+  const faces = { all: pictures ?? {}, busy: drawing, draw: (who?: string) => void draw(who), error: unpainted }
+  /** Where they were by the end of a page. */
+  const ended = (n: number) => (n < last ? w.turns[n + 1].place : w.place)
+  const arrival = (n: number) => {
+    const at = ended(n)
+    const src = (n === 0 || ended(n - 1) !== at) && at ? pictures?.[art.ofPlace(at)] : undefined
+    return src && <img className="view" src={src} alt={at} />
+  }
 
   return (
     <div className="play">
@@ -390,6 +440,7 @@ function Play({ first, config, leave, openSettings }: { first: World; config: Co
               ) : (
                 <Prose text={x.prose} />
               )}
+              {arrival(n)}
               {!!x.changes.length && <p className="changes">{x.changes.join(" · ")}</p>}
               {x.wrong && x.before && n === last && !writing && (
                 <p className="wrong">
@@ -463,6 +514,7 @@ function Play({ first, config, leave, openSettings }: { first: World; config: Co
             {here.map((p, i) => (
               <span key={p!.id}>
                 {i > 0 && ", "}
+                {pictures?.[p!.id] && <img src={pictures[p!.id]} alt="" />}
                 {p!.name}
               </span>
             ))}
@@ -506,20 +558,22 @@ function Play({ first, config, leave, openSettings }: { first: World; config: Co
         )}
       </footer>
 
-      {panel === "people" && <Cast w={w} config={config} change={change} fill={() => run({ kind: "after" })} close={() => setPanel("")} error={error} />}
+      {panel === "people" && <Cast w={w} config={config} change={change} fill={() => run({ kind: "after" })} close={() => setPanel("")} error={error} pictures={faces} />}
       {panel === "story" && (
         <Story
           w={w}
           change={change}
           close={() => setPanel("")}
-          save={() => store.download(now.current).catch((e) => fail(reason(e)))}
+          save={() => store.download(now.current, pictures).catch((e) => fail(reason(e)))}
           remove={async () => {
             stop.current?.abort()
             await line.current
             await store.remove(w.id)
+            await art.forget(w.id).catch(() => {})
             leave()
           }}
           openSettings={openSettings}
+          pictures={faces}
         />
       )}
     </div>

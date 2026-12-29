@@ -628,3 +628,57 @@ dialog::backdrop {
 .choices .note {
   margin: 0;
 }
+
+/* pictures */
+.view {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: 6px;
+  margin-top: 1.5rem;
+}
+.picture {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+.picture img {
+  width: min(16rem, 100%);
+  border-radius: 6px;
+}
+.picture.wide img {
+  width: 100%;
+}
+.stories button.faced {
+  padding-left: 4.25rem;
+  position: relative;
+}
+.faced img {
+  position: absolute;
+  left: 0.25rem;
+  top: 50%;
+  translate: 0 -50%;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.here img {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  object-fit: cover;
+  vertical-align: middle;
+  margin-right: 0.3rem;
+}
+.switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+.switch small {
+  display: block;
+  color: var(--soft);
+  line-height: 1.45;
+}

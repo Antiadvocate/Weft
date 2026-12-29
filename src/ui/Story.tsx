@@ -1,7 +1,9 @@
 import { useState } from "react"
 import type { World } from "../engine/types"
 import { newId } from "../engine/world"
-import { Field, Sheet, Sure } from "./parts"
+import { ofPlace } from "../pictures"
+import type { Drawing } from "./Cast"
+import { Field, Picture, Sheet, Sure } from "./parts"
 
 type Change = (edit: (w: World) => void) => Promise<void>
 const paces = [
@@ -10,7 +12,7 @@ const paces = [
   ["eventful", "Eventful", "The same, about twice as often."],
 ] as const
 
-export function Story({ w, change, close, save, remove, openSettings }: { w: World; change: Change; close: () => void; save: () => void; remove: () => void; openSettings: () => void }) {
+export function Story({ w, change, close, save, remove, openSettings, pictures }: { w: World; change: Change; close: () => void; save: () => void; remove: () => void; openSettings: () => void; pictures: Drawing }) {
   const [d, set] = useState({ name: w.name, premise: w.premise, common: w.common, tongue: w.tongue, style: w.style, you: { ...w.you } })
   const [truth, setTruth] = useState("")
   const [want, setWant] = useState("")
@@ -126,6 +128,13 @@ export function Story({ w, change, close, save, remove, openSettings }: { w: Wor
             </ul>
           </details>
         )}
+      </section>
+
+      <section>
+        <h3>{w.place}</h3>
+        <Picture wide src={pictures.all[ofPlace(w.place)]} alt={w.place} busy={pictures.busy.includes(ofPlace(w.place))} draw={() => pictures.draw()} ask="Draw this place" />
+        {pictures.error && <p className="error">{pictures.error}</p>}
+        <p className="note">Settings can have people and places drawn as you meet them.</p>
       </section>
 
       <section>

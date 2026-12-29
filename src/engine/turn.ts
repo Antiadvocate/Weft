@@ -1327,6 +1327,29 @@ export function engine(caller: Caller = realCall) {
     return text
   }
 
+  /** What somebody would see if they looked. Without a person, it's wherever the player is. */
+  async function scene(w: World, who: string | undefined, config: Config, hooks: Hooks) {
+    const p = who ? by(w, who) : undefined
+    const kid = !!p && p.age < 18
+    const { text } = await ask(w, config, hooks, {
+      model: config.record,
+      system: words.picture(!!p),
+      heat: 0.7,
+      max: 400,
+      user: letter((tell) => {
+        tell("THE WORLD", kid ? w.watch?.kids : [w.premise, w.common].join("\n"))
+        if (p) tell("THE PERSON", p.age + ", " + p.pronouns + ". " + [p.looks, ...p.marks].filter(Boolean).join(". "))
+        else {
+          tell("THE PLACE", place(w))
+          tell("WHAT THE PLAYER HAS MADE", w.truths.filter((x) => x.made).map((x) => x.text).join("\n"))
+          tell("WHAT'S BEEN WRITTEN ABOUT IT LATELY", w.turns.filter((t) => t.place === w.place).slice(-3).map((t) => t.prose).join("\n\n"))
+          tell("WHEN", when(w.clock))
+        }
+      }),
+    })
+    return words.painted(text, !!p)
+  }
+
   /** One piece of work, start to finish, the same in a browser tab and in the background on a phone. */
   async function perform(job: Job, w: World | undefined, config: Config, hooks: Hooks): Promise<World> {
     if (job.kind === "forge") {
@@ -1345,7 +1368,7 @@ export function engine(caller: Caller = realCall) {
     }
   }
 
-  return { play, after, rewrite, forge, question, perform }
+  return { play, after, rewrite, forge, question, scene, perform }
 }
 
 export type Job =
