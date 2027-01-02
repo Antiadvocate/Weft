@@ -151,13 +151,33 @@ export function echoes(line: string, before: string[]): boolean {
 /** Cut at the quotation marks, so every other piece is somebody talking. */
 const apart = (page: string) => page.split("“").flatMap((x, i) => (i ? [x.slice(0, x.indexOf("”") < 0 ? x.length : x.indexOf("”") + 1), x.indexOf("”") < 0 ? "" : x.slice(x.indexOf("”") + 1)] : [x]))
 
-/** A page without the sentences that are on one of the others already. What people say is never touched. */
-export function again(page: string, others: string[]): string {
+/** Whether these words were really copied out of that, give or take the punctuation. */
+export const copied = (from: string, words: string) => {
+  const want = plain(words).join(" ")
+  return !!want && (" " + plain(from).join(" ") + " ").includes(" " + want + " ")
+}
+
+const somebody = ["i", "me", "my", "you", "your", "yours", "she", "her", "hers", "he", "him", "his", "they", "them", "their", "we", "us", "our", "somebody", "someone"]
+/**
+ * A page without the sentences that are on one of the others already, or that have nobody in them and
+ * nothing that wasn't there before. What people say is never touched. `cast` is everybody's names, and is
+ * only given for a page in English, where who's in a sentence can be told from it.
+ */
+export function again(page: string, others: string[], cast?: string[]): string {
   const old = others.flatMap((t) => apart(t).filter((_, i) => i % 2 === 0)).flatMap(pieces)
+  const people = new Set([...somebody, ...(cast ?? []).flatMap(plain)])
+  const empty = (one: string) => !plain(one).some((x) => people.has(x))
+  const seen = new Set(cast ? old.flatMap(long) : [])
+  const stale = (one: string) => {
+    // Half a sentence is the other half of something somebody says.
+    const half = !".!?…".includes(one.slice(-1)) || one[0] !== one[0].toUpperCase()
+    const mine = cast && !half && empty(one) ? long(one) : []
+    return mine.length > 1 && mine.filter((x) => seen.has(x)).length >= mine.length * 0.6
+  }
   const left = apart(page)
     .map((x, i) => {
       if (i % 2) return "“" + x
-      const kept = pieces(x).reduce((t, one) => (echoes(one, old) ? t.replace(one, "") : t), x)
+      const kept = pieces(x).reduce((t, one) => (echoes(one, old) || stale(one) ? t.replace(one, "") : t), x)
       return kept
     })
     .join("")
@@ -355,6 +375,7 @@ const plain = (s: string) => {
   for (const c of s.toLowerCase()) out += letters(c) ? c : " "
   return out.split(" ").filter(Boolean)
 }
+export { plain as wordsOf }
 /** Whether nearly all of these words are in that text. For "did they type this?", not for meaning. */
 export function same(text: string, words: string): boolean {
   const have = new Set(plain(text))
