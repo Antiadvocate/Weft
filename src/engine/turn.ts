@@ -113,6 +113,8 @@ export function engine(caller: Caller = realCall) {
     const letters = letter((tell) => {
       world(w, tell)
       tell("WHAT THE PLAYER HAS DONE AND SAID, LATEST LAST", cutFront([...w.turns.map((t) => (t.theirs ? t.typed + "\n" + t.prose : t.typed)), now ?? ""].filter(Boolean).join("\n"), 9000))
+      // Written down as who they are, it can't be what's wrong with them, even if it's something they keep to themselves.
+      tell("WHO PEOPLE ARE, WHICH IS ALL FINE, AND SO IS ANYTHING THEY THINK, WANT OR KEEP TO THEMSELVES BECAUSE OF IT", present(w).filter((p) => p.self && p.age >= 18).map((p) => p.name + ". " + p.self).join("\n"))
       tell("WHO KNOWS WHAT", kept)
       tell("THE WRITING", writing)
     })
@@ -228,8 +230,9 @@ export function engine(caller: Caller = realCall) {
       .map((t) => {
         // In the middle of it, only the latest thought. Handed all of them, somebody who once wanted a
         // thing goes on wanting it for the rest of the scene.
-        const mine = (looking || t === last(w)) && t.acts.find((a) => a.who === p.id)?.thinks
-        return saw(t, p) + (mine ? "\n(What went through your head: " + mine + ")" : "")
+        const mine = looking || t === last(w) ? t.acts.find((a) => a.who === p.id) : undefined
+        // The words on the page may not have got it across, and when they're asked about it this is the answer.
+        return saw(t, p) + (mine?.thinks ? "\n(What went through your head: " + mine.thinks + ")" : "") + (mine?.says && mine.wants ? "\n(What you meant by what you said was " + mine.wants + ")" : "")
       })
       .join("\n\n")
   }
@@ -579,14 +582,51 @@ export function engine(caller: Caller = realCall) {
         tell("SO", words.moment(real(p), p.age, you(w), !!m.aside && !m.job, m.amazing, m.many, !m.aside && !m.job && !m.become.length ? p.hopes : [], near && !m.job && !m.jump && !m.become.length ? p.busy : "", m.become))
       }),
     })
-    const says = fresh(aloud(await talk(w, p, m, data, config, hooks)))
+    const says = await voice(w, p, m, data, config, hooks)
+    const act: Act = { who: p.id, does: unnamed(w, fresh(str(data.does, 1500))), says, thinks: str(data.thinks, 1500), wants: str(data.wants, 1000), busy: unnamed(w, str(data.busy, 200)), leaves: data.leaves === true }
+    meant.set(act, { p, m, d: data })
+    return act
+  }
+
+  /** What was behind something somebody said, in case it has to be said again. */
+  const meant = new WeakMap<Act, { p: Person; m: Moment; d: any }>()
+
+  async function voice(w: World, p: Person, m: Moment, d: any, config: Config, hooks: Hooks, muddled = ""): Promise<string> {
+    const says = fresh(aloud(await talk(w, p, m, d, config, hooks, muddled)))
     // Somebody holding on to a point makes it once. If that was all they had, they've said it.
     const anew = pieces(says).filter((x) => !echoes(x, m.said)).join(" ")
-    return { who: p.id, does: unnamed(w, fresh(str(data.does, 1500))), says: anew || (m.aside || m.said.some((x) => echoes(says, [x])) ? "" : says), thinks: str(data.thinks, 1500), busy: unnamed(w, str(data.busy, 200)), leaves: data.leaves === true }
+    return anew || (m.aside || m.said.some((x) => echoes(says, [x])) ? "" : says)
+  }
+
+  /**
+   * Whether the words say what was meant, to somebody who can't see inside anybody's head. Whoever writes them
+   * isn't shown the thought, so somebody who's shown both has to look. It runs while the page is being written.
+   */
+  async function sense(w: World, a: Act, config: Config, hooks: Hooks): Promise<Catch | undefined> {
+    const was = meant.get(a)
+    if (!was || a.says.split(" ").length < 3) return
+    const { p, m } = was
+    const { data } = await ask(w, config, hooks, {
+      model: config.record,
+      system: words.sense,
+      shape: words.senseShape,
+      heat: 0,
+      wait: 12000,
+      max: 500,
+      user: letter((tell) => {
+        tell("WHAT'S BEEN GOING ON", m.jump || m.arriving !== undefined ? "" : w.turns.filter((t) => t.witnesses.includes(p.id) && t.seen).slice(-3).map((t) => saw(t, p)).join("\n\n"))
+        tell("JUST NOW", [m.outward, ...m.around, ...m.before.map((b) => b.name + ": " + [b.does, b.says && "“" + b.says + "”"].filter(Boolean).join(" "))].join("\n"))
+        tell("WHO'S SPEAKING", real(p) + ", to " + (m.before.length ? "whoever's there" : you(w)))
+        tell("WHAT WENT THROUGH THEIR HEAD", a.thinks)
+        tell("WHAT THEY DO", a.does)
+        tell("WHAT THEY SAY", a.says)
+      }),
+    })
+    return data.makes_sense === false || data.is_what_they_meant === false ? { quote: a.says, why: str(data.taken_as, 400), asked: words.sense } : undefined
   }
 
   /** What comes out of their mouth, written by somebody who knows what they're after and not what's going through their head. */
-  async function talk(w: World, p: Person, m: Moment, d: any, config: Config, hooks: Hooks): Promise<string> {
+  async function talk(w: World, p: Person, m: Moment, d: any, config: Config, hooks: Hooks, muddled: string): Promise<string> {
     const wants = str(d.wants, 1000)
     if (!wants) return ""
     // The whole of what went on, and not only what was said. Without what they did themselves, and what
@@ -611,6 +651,7 @@ export function engine(caller: Caller = realCall) {
         tell("HOW IT IS WITH " + real(p).toUpperCase() + " NOW", m.become.join("\n"))
         tell("WHO IT'S TO", str(d.feeling, 120))
         tell("HOW MUCH " + real(p).toUpperCase() + " SAYS", str(d.length, 60))
+        tell("IT CAME OUT LIKE THIS FIRST, AND NOBODY WOULD HAVE KNOWN WHAT WAS MEANT, SO IT'S SAID SOME OTHER WAY", muddled)
       }),
     })
     return str(data.says, 4000)
@@ -907,23 +948,34 @@ export function engine(caller: Caller = realCall) {
         tell("WHAT WENT THROUGH PEOPLE'S HEADS", acts.filter((a) => a.thinks).map((a) => by(w, a.who)!.name + ", " + by(w, a.who)!.age + ": " + a.thinks).join("\n"))
       }), config, hooks, shown, kept, only)
     const theirs = (a: Act, c: Catch) => [a.thinks, a.does, ...pieces(a.says)].some((x) => x && (x.includes(bare(c.quote)) || (x.length > 12 && c.quote.includes(x))))
+    // Once, and while the page is being written, so it's only ever waited for when something's wrong.
+    const muddles = Promise.all(t.acts.map((a) => sense(w, a, config, hooks).catch(quiet(hooks))))
+    muddles.catch(() => {})
     let now = { acts: t.acts, page: await draft(t.acts, hooks), found: [] as Catch[] }
     hooks.phase?.("checking")
-    now.found = await look(now.page.text, now.acts)
+    const [wrong, muddled] = await Promise.all([look(now.page.text, now.acts), muddles])
+    now.found = [...wrong, ...muddled.filter((x): x is Catch => !!x)]
     caught.push(...now.found)
     let best = now
     for (let n = 1; n < TRIES && now.found.length; n++) {
       const { page, found } = now
-      const mine = (a: Act) => found.filter((c) => theirs(a, c))
+      const mine = (a: Act) => found.filter((c) => c.asked !== words.sense && theirs(a, c))
+      // They meant it, and it only came out wrong, so they think what they thought and say it again.
+      const reword = async (a: Act): Promise<Act> => {
+        const was = meant.get(a)
+        const c = was && found.find((c) => c.asked === words.sense && c.quote === a.says)
+        return c ? { ...a, says: await voice(w, was.p, was.m, was.d, config, hooks, "“" + c.quote + "” " + c.why) } : a
+      }
       const [first, ...rest] = now.acts
       let acts = now.acts
-      if (m0 && mine(first).length) {
+      const again = m0 && !mine(first).length ? await reword(first) : first
+      if (m0 && (mine(first).length || again !== first)) {
         // What the rest did was an answer to something that never got said.
-        const instead = await decide(w, order[0], m0, config, hooks, mine(first))
+        const instead = again !== first ? again : await decide(w, order[0], m0, config, hooks, mine(first))
         acts = [instead, ...(await answer(instead))]
-      } else if (rest.some((a) => mine(a).length)) {
+      } else if ((m0 ? rest : now.acts).some((a) => found.some((c) => theirs(a, c)))) {
         const ms = others(m0 && first)
-        acts = [...(m0 ? [first] : []), ...(await Promise.all((m0 ? rest : now.acts).map((a, i) => (mine(a).length ? decide(w, ms[i].p, ms[i].m, config, hooks, mine(a)) : a))))]
+        acts = [...(m0 ? [first] : []), ...(await Promise.all((m0 ? rest : now.acts).map((a, i) => (mine(a).length ? decide(w, ms[i].p, ms[i].m, config, hooks, mine(a)) : reword(a)))))]
       }
       const own = found.filter((c) => !now.acts.some((a) => theirs(a, c)))
       const next = await (own.length ? draft(acts, hooks, page.raw, own) : draft(acts, hooks))
@@ -931,7 +983,9 @@ export function engine(caller: Caller = realCall) {
       caught.push(...now.found)
       if (now.found.length < best.found.length) best = now
     }
-    const { page: woven, found: stillWrong } = best
+    const { page: woven } = best
+    // What only came out wrong is left as it is. Somebody saying nothing at all is no clearer.
+    const stillWrong = best.found.filter((c) => c.asked !== words.sense)
     const lines = woven.lines
     t.acts = best.acts.map((a) => ({ ...a, does: strike(a.does, stillWrong), says: strike(a.says, stillWrong), thinks: strike(a.thinks, stillWrong) }))
     t.prose = stillWrong.length ? evenly(strike(woven.text, stillWrong)).trim() || woven.text : woven.text
