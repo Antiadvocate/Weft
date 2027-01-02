@@ -859,3 +859,15 @@ test("a kid is never told what they feel because the player wrote it", async () 
   await turn(w, "I sit next to Bea while she does something")
   assert.ok(!s.of("mind")[0].user.includes("WRITTEN SO"))
 })
+
+test("whoever writes down what somebody says knows who did what, and what everybody's like", async () => {
+  const { s, w, turn, bea } = await start({ mind: { does: "Bea CARRIES ADA upstairs." }, settle: { seen: "Bea PICKED ADA UP." } })
+  bea.looks = "Tall. ".repeat(60) + "HAS A WOODEN LEG."
+  const now = await turn(w, "Morning")
+  const first = s.of("talk")[0].user
+  assert.ok(first.includes("CARRIES ADA") && first.includes("WOODEN LEG") && first.includes("Red coat"))
+  for (const job of ["read", "sayso", "settle"]) for (const c of s.of(job)) assert.ok(c.user.includes("WOODEN LEG"), job)
+  await turn(now, "I lean on her while she looks out of the window")
+  assert.ok(s.of("talk").at(-1)!.user.includes("PICKED ADA UP"))
+  assert.ok(s.of("sayso").at(-1)!.user.includes("WOODEN LEG"))
+})
