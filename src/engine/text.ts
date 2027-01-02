@@ -148,6 +148,13 @@ export function echoes(line: string, before: string[]): boolean {
   })
 }
 
+/** Telling what somebody says, near enough in the words they say it in. */
+export const repeats = (one: string, says: string) => {
+  const mine = long(one)
+  const said = new Set(long(says))
+  return mine.length >= 4 && mine.filter((x) => said.has(x)).length >= mine.length * 0.5
+}
+
 /** Cut at the quotation marks, so every other piece is somebody talking. */
 const apart = (page: string) => page.split("“").flatMap((x, i) => (i ? [x.slice(0, x.indexOf("”") < 0 ? x.length : x.indexOf("”") + 1), x.indexOf("”") < 0 ? "" : x.slice(x.indexOf("”") + 1)] : [x]))
 

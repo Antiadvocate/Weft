@@ -8,7 +8,7 @@
 // premise or each other's reasons. The narrator never sees a reason at all.
 
 import { call as realCall, type Ask, type Caller } from "./model"
-import { aloud, cut, again, copied, echoes, wordsOf, titled, fresh, invented as said, lift, list, mend, names, pieces, same, str, weave, type Line } from "./text"
+import { aloud, cut, again, copied, echoes, repeats, wordsOf, titled, fresh, invented as said, lift, list, mend, names, pieces, same, str, weave, type Line } from "./text"
 import type { Act, Catch, Coming, Config, Hidden, Hooks, Person, Turn, Wish, World } from "./types"
 import { blank, by, called, copy, isYou, last, mark, newId, person, present, saw, span, trim, when, without } from "./world"
 import * as words from "./words"
@@ -299,6 +299,73 @@ export function engine(caller: Caller = realCall) {
     return so
   }
 
+  const told = (typed: string) => lift(lift(typed, "((", "))").rest, "*", "*").rest.trim()
+
+  const spoken = (w: World, p: Person) => w.turns.slice(-4).flatMap((t) => t.acts.filter((a) => a.who === p.id).map((a) => a.says))
+
+  /** Whether the player's upset with anybody there, and over what. */
+  async function sore(w: World, typed: string, config: Config, hooks: Hooks) {
+    // Up the stairs with the door shut is still somebody they can be angry with.
+    const lately_ = new Set([...w.here, ...w.turns.slice(-3).flatMap((t) => t.witnesses)])
+    const here = w.people.filter((p) => p.status === "alive" && p.age >= 18 && p.self && lately_.has(p.id))
+    if (!here.length || !told(typed)) return
+    const { data } = await ask(w, config, hooks, {
+      model: config.record,
+      system: words.sore,
+      shape: words.soreShape,
+      heat: 0,
+      wait: 12000,
+      max: 900,
+      user: letter((tell) => {
+        tell("THE CHARACTER", you(w))
+        tell("PEOPLE THERE", here.map((p) => p.name).join("\n"))
+        tell("WHAT WAS WRONG ALREADY", here.filter((p) => p.rift).map((p) => p.name + ": " + p.rift).join("\n"))
+        // What set it off can be a long way back, and they've usually said so.
+        tell("WHAT " + you(w).toUpperCase() + " SAID AND DID BEFORE, THE OLDEST FIRST", !here.some((p) => p.rift) && w.turns.slice(-24, -6).map((t) => told(t.typed ?? "")).filter(Boolean).join("\n"))
+        tell("WHAT'S BEEN GOING ON", w.turns.slice(here.some((p) => p.rift) ? -3 : -6).map((t) => t.seen || t.prose).join("\n\n"))
+        tell("WHAT " + you(w).toUpperCase() + " HAS JUST DONE", told(typed))
+      }),
+    })
+    const p = called(w, data.with)
+    if (data.made_up === true && data.upset !== true) for (const q of here) q.rift = q.owned = undefined
+    else if (data.upset === true && p && here.includes(p) && str(data.over)) {
+      p.rift = str(data.over, 1500)
+      p.owned = spoken(w, p).some((x) => copied(x, str(data.owned, 1500)))
+    }
+  }
+
+  /** What time it is by the end of what the player typed, in minutes from now. */
+  async function later(w: World, typed: string, config: Config, hooks: Hooks): Promise<number> {
+    // What they say they'll do isn't what they've done, so what's said out loud never gets this far.
+    const done = lift(lift(told(typed), '"', '"').rest, "“", "”").rest.trim()
+    if (!done) return 0
+    const { data } = await ask(w, config, hooks, {
+      model: config.record,
+      system: words.later,
+      shape: words.laterShape,
+      heat: 0,
+      wait: 12000,
+      max: 500,
+      user: letter((tell) => {
+        tell("IT'S NOW", when(w.clock))
+        tell("WHAT THEY TYPED", done)
+      }),
+    })
+    if (data.skips !== true) return 0
+    const wide = Number.isFinite(data.minutes) ? Math.max(0, Math.min(60 * 24 * 400, Math.round(data.minutes))) : 0
+    return Number.isInteger(data.until_hour) && data.until_hour >= 0 && data.until_hour < 24 ? clocked(w, wide, data.until_hour * 60 + (Number.isInteger(data.until_minute) ? Math.max(0, Math.min(59, data.until_minute)) : 0)) : wide
+  }
+
+  /** "Next morning" is a time, not a length, and only one of us can do the sum. */
+  const clocked = (w: World, minutes: number, of: number) => {
+    const wide = Math.max(w.clock + minutes, w.clock + 1)
+    let at = Math.floor(wide / 1440) * 1440 + of
+    if (at + 720 < wide) at += 1440
+    else if (at - 720 > wide) at -= 1440
+    while (at <= w.clock) at += 1440
+    return at - w.clock
+  }
+
   async function understand(w: World, typed: string, config: Config, hooks: Hooks): Promise<Move> {
     // The marks are the player's own punctuation, so they're honoured before any model has a say.
     const author = lift(typed, "((", "))")
@@ -311,6 +378,7 @@ export function engine(caller: Caller = realCall) {
       return move
     }
     const theirs = sayso(w, typed, config, hooks).catch(quiet(hooks))
+    const when_ = later(w, typed, config, hooks).catch(quiet(hooks))
     const { data } = await ask(w, config, hooks, {
       model: config.record,
       system: words.read,
@@ -343,15 +411,10 @@ export function engine(caller: Caller = realCall) {
     if (!author.inside.length) move.declares = list(data.declares)
     move.people = (await theirs) ?? []
     move.minutes = Number.isFinite(data.minutes) ? Math.max(0, Math.min(60 * 24 * 400, Math.round(data.minutes))) : 0
-    // "Next morning" is a time, not a length, and only one of us can do the sum.
-    if (Number.isInteger(data.until_hour) && data.until_hour >= 0 && data.until_hour < 24) {
-      const wide = Math.max(w.clock + move.minutes, w.clock + 1)
-      let at = Math.floor(wide / 1440) * 1440 + data.until_hour * 60
-      if (at + 720 < wide) at += 1440
-      else if (at - 720 > wide) at -= 1440
-      while (at <= w.clock) at += 1440
-      move.minutes = at - w.clock
-    }
+    if (Number.isInteger(data.until_hour) && data.until_hour >= 0 && data.until_hour < 24) move.minutes = clocked(w, move.minutes, data.until_hour * 60)
+    // Asked by itself it's the better answer of the two.
+    const gone = await when_
+    if (gone !== undefined && (gone || move.minutes >= 60)) move.minutes = gone
     move.asked = str(data.to_the_game, 800)
     move.drop = str(data.drop, 200)
     move.impossible = data.impossible === true
@@ -584,7 +647,7 @@ export function engine(caller: Caller = realCall) {
         tell("AND JUST AFTER THAT", m.before.map((b) => b.name + ": " + [b.does, b.says && "“" + b.says + "”"].filter(Boolean).join(" ")).join("\n"))
         tell("YOU'VE MADE UP YOUR MIND ABOUT THIS AND IT'S NOW, IN WHATEVER WAY YOU'D GO ABOUT IT", m.job?.text)
         tell("YOU WERE ABOUT TO SAY, DO OR THINK THIS, AND YOU CAN'T HAVE, SO IT'S SOMETHING ELSE", wrongs(found))
-        tell("SO", words.moment(real(p), p.age, you(w), !!m.aside && !m.job, m.amazing, m.many, !m.aside && !m.job && !m.become.length ? p.hopes : [], near && !m.job && !m.jump && !m.become.length ? p.busy : "", m.become))
+        tell("SO", words.moment(real(p), p.age, you(w), !!m.aside && !m.job, m.amazing, m.many, !m.aside && !m.job && !m.become.length && !p.rift ? p.hopes : [], near && !m.job && !m.jump && !m.become.length && !p.rift ? p.busy : "", m.become, !m.job ? p.rift : "", p.owned))
       }),
     })
     const says = await voice(w, p, m, data, config, hooks)
@@ -651,14 +714,19 @@ export function engine(caller: Caller = realCall) {
         tell("WHO'S TALKING", `${real(p)}, ${p.age}, ${p.pronouns}. ` + [body(p), w.tongue, w.language && words.written(w.language)].filter(Boolean).join("\n"))
         tell("WHO ELSE IS THERE", others.join("\n"))
         tell(past ? "WHAT HAPPENED THE LAST TIME THEY WERE TOGETHER, WHICH IS OVER" : "WHAT'S BEEN GOING ON", earlier)
-        tell("WHAT'S JUST BEEN SAID AND DONE", [m.outward, ...m.before.map((b) => b.name + ": " + [b.does, b.says && "“" + b.says + "”"].filter(Boolean).join(" "))].filter(Boolean).join("\n"))
+        tell("WHAT TIME IT IS", !!m.jump && "It's " + when(w.clock) + ". " + span(m.jump) + " have gone by, and " + you(w) + " is at " + w.place + " now, seeing " + real(p) + " again.")
+        tell(m.jump ? "WHAT " + you(w).toUpperCase() + " DID WITH THAT TIME, ALL OF IT DONE ALREADY" : "WHAT'S JUST BEEN SAID AND DONE", [m.outward, ...m.before.map((b) => b.name + ": " + [b.does, b.says && "“" + b.says + "”"].filter(Boolean).join(" "))].filter(Boolean).join("\n"))
         tell("WHAT " + real(p).toUpperCase() + " DOES ABOUT IT, WHILE SAYING THIS", str(d.does, 1500))
         tell("WHAT " + real(p).toUpperCase() + " IS AFTER", wants)
         // Not with something on, or from somebody it wasn't said to.
-        tell("AND THEN BRINGS UP", !m.become.length && !m.aside && !m.job && !m.amazing && !m.many && str(d.also, 600))
+        tell("AND THEN BRINGS UP", !p.rift && !m.become.length && !m.aside && !m.job && !m.amazing && !m.many && str(d.also, 600))
         tell("HOW IT IS WITH " + real(p).toUpperCase() + " NOW", m.become.join("\n"))
         tell("WHO IT'S TO", str(d.feeling, 120))
-        tell("HOW MUCH " + real(p).toUpperCase() + " SAYS", str(d.length, 60))
+        tell("WHAT'S WRONG BETWEEN THEM, AS " + real(p).toUpperCase() + " KNOWS", p.rift)
+        // Somebody who's decided to come out with it can't be given half of it, or it's another remark.
+        const open = d.lets_on === "says what they're really thinking" || (!!p.rift && !p.owned)
+        tell("WHAT " + real(p).toUpperCase() + " IS REALLY THINKING, AND SAYS, STRAIGHT TO THEM AND WITH NOTHING HELD BACK TO BE CLEVER", open && str(d.thinks, 1500))
+        tell("HOW MUCH " + real(p).toUpperCase() + " SAYS", open && p.rift ? "as much as it takes" : str(d.length, 60))
         tell("IT CAME OUT LIKE THIS FIRST, AND NOBODY WOULD HAVE KNOWN WHAT WAS MEANT, SO IT'S SAID SOME OTHER WAY", muddled)
       }),
     })
@@ -700,12 +768,14 @@ export function engine(caller: Caller = realCall) {
       tell("ALIVE AND UNTOUCHED", safe.length > 0 && safe.join(" and ") + ". Whoever " + you(w) + " just killed (" + move.hit.join(", ") + "), it's nobody named here.")
       tell("WAS DEAD, AND IS ALIVE AGAIN", move.raises.map((p) => p.name + ". " + p.looks).join("\n"))
       tell(
-        "WHAT PEOPLE DO ABOUT IT",
+        t.jump ? "AND THEN, WHEN THAT TIME'S GONE BY AND NOT BEFORE, WHAT PEOPLE DO AND SAY" : "WHAT PEOPLE DO ABOUT IT",
         [...t.acts, ...here.filter((p) => p.self && !t.acts.some((a) => a.who === p.id)).map((p): Act => ({ who: p.id, does: p.busy && !t.jump ? "Gets on with this: " + p.busy : "", says: "", thinks: "" }))]
           .map((a) => {
             const p = by(w, a.who)!
             const says = lines.filter((l) => l.who === p.name).map((l) => "{" + l.who + " " + l.n + "}").join(" ")
-            const doing = [a.does, says && "Says " + says, a.leaves && p.name + " leaves."].filter(Boolean).join("\n")
+            // What they do sometimes tells what they say as well, and then the page says it twice.
+            const does = a.says ? without(a.does, (one) => repeats(one, a.says)) : a.does
+            const doing = [does, says && "Says " + says, a.leaves && p.name + " leaves."].filter(Boolean).join("\n")
             return p.name + (arriving.includes(p) ? " (arriving, or getting in touch)" : "") + "\n" + (doing || "Nothing you'd notice.")
           })
           .concat(t.post ? [t.post.from + " (somewhere else, and this reaches the reader and nobody else there)\nGets in touch. It says {" + t.post.from + " 1}"] : [])
@@ -713,7 +783,7 @@ export function engine(caller: Caller = realCall) {
       )
       tell("WHAT'S BEHIND EACH OF THOSE, SO YOU KNOW WHAT'S BEING SAID", lines.map((l) => "{" + l.who + " " + l.n + "} " + l.text).join("\n"))
       tell("ALSO, AROUND NOW", extras.join("\n"))
-      tell("TIME GOES BY FIRST", t.jump ? span(t.jump) + " pass. Get there quickly and pick up where something is happening." : "")
+      tell(t.jump ? "TIME GOES BY FIRST" : "HOW FAR THIS GOES", t.jump ? span(t.jump) + " pass, in one short paragraph, and then it's " + when(w.clock) + ". Nobody says anything till then." : !cast.length && !move.strangers.length ? "It's " + when(w.clock) + ". A few minutes go by on this page and no more, and it ends with " + you(w) + " still in the middle of it." : "")
       tell("THE READER HAS ASKED FOR THIS TO HAPPEN AND IT HAPPENS ON THIS PAGE", job?.text)
       tell("THE READER SAYS THIS ABOUT THE WRITING, SO WRITE ACCORDINGLY AND DON'T MENTION IT", [move.asked, note].filter(Boolean).join("\n"))
       // Last but one, because what's said last is what's heeded.
@@ -731,14 +801,16 @@ export function engine(caller: Caller = realCall) {
     const before = mark(w)
     const spent = w.spent
     hooks.phase?.("reading")
-    const [move] = await Promise.all([understand(w, typed.trim(), config, hooks), ...present(w).map((p) => hope(w, p, config, hooks).catch(quiet(hooks))), (w.watch && !w.watch.of.startsWith("[2,") ? undefined : rulebook(w, config, hooks))])
+    const [move] = await Promise.all([understand(w, typed.trim(), config, hooks), sore(w, typed.trim(), config, hooks).catch(quiet(hooks)), ...present(w).map((p) => hope(w, p, config, hooks).catch(quiet(hooks))), (w.watch && !w.watch.of.startsWith("[2,") ? undefined : rulebook(w, config, hooks))])
 
     // A long stretch of time is lived through before anybody writes what it was like to get to the end of it.
     if (move.minutes >= 180) {
       hooks.phase?.("time")
       await Promise.all(present(w).map((p) => journal(w, p, config, hooks)))
       w.clock += move.minutes
-      const away = w.people.filter((p) => p.status === "alive" && p.self).sort((a, b) => a.livedTurn - b.livedTurn)
+      // Only whoever's about to be seen. The rest of them get on with theirs while the page is being read.
+      const where = (move.into || w.place).toLowerCase()
+      const away = w.people.filter((p) => p.status === "alive" && p.self && (w.here.includes(p.id) || p.where.toLowerCase() === where)).sort((a, b) => a.livedTurn - b.livedTurn)
       await Promise.all(away.slice(0, MINDS).map((p) => alone(w, p, move.minutes, config, hooks).catch(quiet(hooks))))
     }
 
@@ -835,7 +907,7 @@ export function engine(caller: Caller = realCall) {
     }
 
     // Somebody the player turns to who's known to be in this place is close enough to have been turned to.
-    for (const p of move.to) if (p.status === "alive" && !w.here.includes(p.id) && p.where === w.place) w.here.push(p.id)
+    for (const p of move.to) if (p.status === "alive" && !w.here.includes(p.id) && !move.apart.includes(p) && (p.where === w.place || p.near === w.place)) w.here.push(p.id)
 
     // The one thing the player has asked for next, if there is one. One at a time, so each gets its moment.
     const job = w.wishes.find((x) => x.kind === "next" && x.done === undefined)
@@ -1012,6 +1084,8 @@ export function engine(caller: Caller = realCall) {
     t.acts = best.acts.map((a) => ({ ...a, does: strike(a.does, stillWrong), says: strike(a.says, stillWrong), thinks: strike(a.thinks, stillWrong) }))
     t.prose = stillWrong.length ? evenly(strike(woven.text, stillWrong)).trim() || woven.text : woven.text
     t.prose = unsaid(w, t.prose)
+    // One person talking on is one speech, and not a row of them.
+    if (new Set(lines.map((l) => l.who)).size === 1) t.prose = t.prose.split("” “").join(" ")
     const stuck = stillWrong.find((c) => t.prose.includes(c.quote))
     if (stuck) t.slip = "The watcher couldn't get this off the page: “" + stuck.quote + "” " + stuck.why
     if (caught.length) t.caught = caught.map(({ quote, why }) => ({ quote, why }))
@@ -1028,11 +1102,13 @@ export function engine(caller: Caller = realCall) {
       }
     }
     if (t.post && !lines.some((l) => l.who === t.post!.from && woven.used.has(l))) t.prose += "\n\nThere's a message from " + t.post.from + ": “" + t.post.text + "”"
+    // He or him is the player too, when it isn't what they'd be called themselves.
+    const onYou = (p: Person, x: string) => [you(w), ...(p.pronouns === w.you.pronouns ? [] : (w.you.pronouns ?? "").split("/"))].some((n) => names(x.toLowerCase(), n.trim().toLowerCase()))
     for (const a of t.acts) {
       const p = by(w, a.who)!
       // The player isn't something anybody's in the middle of, unless that's what the player wrote. Said that
       // way, they stay on what they were on.
-      const busy = a.busy && (move.people.some((x) => x.p === p) || !names(a.busy.toLowerCase(), you(w).toLowerCase())) ? a.busy : p.busy
+      const busy = a.busy && (move.people.some((x) => x.p === p) || !onYou(p, a.busy)) ? a.busy : p.busy && !onYou(p, p.busy) ? p.busy : undefined
       p.busy = a.leaves ? undefined : busy
     }
     t.model = woven.model
@@ -1200,9 +1276,13 @@ export function engine(caller: Caller = realCall) {
     }
 
     const went = new Map<string, string>()
+    const close = new Set<string>()
     for (const n of Array.isArray(data.left) ? data.left : []) {
       const p = called(w, n?.name)
-      if (p) went.set(p.id, str(n?.where, 120))
+      if (p) {
+        went.set(p.id, str(n?.where, 120))
+        if (n?.same_building === true) close.add(p.id)
+      }
     }
     const listed = [...list(data.here, 30).map((n) => called(w, n)), ...turned].filter((p): p is Person => !!p && p.status === "alive" && !went.has(p.id) && !shut.includes(p.id))
     // Nobody drops out of a room because a list forgot them. They're gone if the page saw them go, or if
@@ -1214,6 +1294,7 @@ export function engine(caller: Caller = realCall) {
     for (const p of was)
       if (!now.includes(p) && p.status === "alive") {
         p.where = went.has(p.id) ? went.get(p.id) || "Gone from " + old : old
+        p.near = close.has(p.id) ? old : undefined
         if (!drifted.includes(p)) t.changes.push(p.name + " isn't with you")
       }
     for (const p of now) {
@@ -1325,7 +1406,11 @@ export function engine(caller: Caller = realCall) {
     const did = str(data.did, 1500)
     if (did) p.diary.push({ at: w.clock, text: did })
     p.now = str(data.now, 2400) || p.now
-    if (!w.here.includes(p.id)) p.where = spot(w, str(data.where, 300)) || p.where
+    if (!w.here.includes(p.id)) {
+      const now = spot(w, str(data.where, 300))
+      if (now && now !== p.where) p.near = undefined
+      p.where = now || p.where
+    }
     for (const o of Array.isArray(data.others) ? data.others.slice(0, 4) : []) {
       const q = called(w, o?.name)
       const what = str(o?.what, 700)

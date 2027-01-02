@@ -25,6 +25,12 @@ export interface Person {
   busy?: string
   /** What the player last wrote about them, and the page it was on. It holds for a while without being said again. */
   put?: { text: string; turn: number }
+  /** What the player's upset with them about. Stays till the player's over it. */
+  rift?: string
+  /** In another room of this place, where they'd hear if they were called. */
+  near?: string
+  /** They've said what they did, and that they're sorry. */
+  owned?: boolean
   /** What they're after for themselves, out of what they like and who they are. Renewed after each scene. */
   hopes?: string[]
   hoped?: boolean
