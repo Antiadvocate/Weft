@@ -189,6 +189,9 @@ export function engine(caller: Caller = realCall) {
     }, read, tries, config, hooks)
   }
 
+  /** What there is to see of somebody, and what's happened to them that lasts. */
+  const body = (p: Person) => [p.looks, ...p.marks].filter(Boolean).join(" ")
+
   /** Everything one person has to go on. Nothing gets in here that they weren't there for. */
   function pageOf(w: World, p: Person, tell: Tell) {
     tell("WHO YOU ARE", real(p) + ", " + p.age + ", " + p.pronouns + ". " + p.looks + "\n" + fresh(p.self))
@@ -274,8 +277,8 @@ export function engine(caller: Caller = realCall) {
       wait: 12000,
       max: 800,
       user: letter((tell) => {
-        tell("THEIR OWN CHARACTER", [you(w), w.you.pronouns].filter(Boolean).join(", "))
-        tell("OTHER PEOPLE THERE", here.map((p) => p.name + ", " + p.pronouns).join("\n") || "Nobody.")
+        tell("THEIR OWN CHARACTER", [you(w), w.you.pronouns, w.you.looks].filter(Boolean).join(", "))
+        tell("OTHER PEOPLE THERE", here.map((p) => p.name + ", " + p.pronouns + ". " + body(p)).join("\n") || "Nobody.")
         tell("OTHER PEOPLE, WHO AREN'T", w.people.filter((p) => !here.includes(p)).map((p) => p.name).join(", "))
         tell("WHAT WAS JUST HAPPENING", last(w) && (last(w)!.seen || last(w)!.prose))
         tell("WHAT THEY TYPED, WITH ANYTHING THEIR CHARACTER SAID OUT LOUD TAKEN OUT", told)
@@ -317,7 +320,7 @@ export function engine(caller: Caller = realCall) {
         tell("THINGS THAT ARE SO", laws(w))
         tell("THE PLAYER'S CHARACTER", [you(w), w.you.pronouns, w.you.looks].filter(Boolean).join(". "))
         tell("PLACES", w.places.map((x) => x.name).join("\n"))
-        tell("PEOPLE THERE", here.map((p) => p.name + ", " + p.pronouns).join("\n") || "Nobody.")
+        tell("PEOPLE THERE", here.map((p) => p.name + ", " + p.pronouns + ". " + body(p)).join("\n") || "Nobody.")
         tell("OTHER PEOPLE THEY KNOW OF", w.people.filter((p) => !here.includes(p)).map((p) => p.name).join(", "))
         tell("DEAD", w.people.filter((p) => p.status === "dead").map((p) => p.name).join(", "))
         tell("WHERE THEY ARE", w.place + ", " + when(w.clock))
@@ -586,9 +589,11 @@ export function engine(caller: Caller = realCall) {
   async function talk(w: World, p: Person, m: Moment, d: any, config: Config, hooks: Hooks): Promise<string> {
     const wants = str(d.wants, 1000)
     if (!wants) return ""
-    const prev = m.jump || m.arriving !== undefined ? undefined : w.turns.findLast((t) => t.witnesses.includes(p.id) && t.seen)
-    const partly = prev && ((prev.hidden && !prev.hidden.knows.includes(p.id)) || prev.late?.who.includes(p.id))
-    const earlier = prev && (partly ? saw(prev, p) : [prev.outward, ...prev.acts.filter((a) => a.says).map((a) => (by(w, a.who)?.name ?? "Somebody") + ": " + a.says)].join("\n"))
+    // The whole of what went on, and not only what was said. Without what they did themselves, and what
+    // everybody's like, whoever writes this down guesses who did what to whom, and guesses by he and she.
+    const earlier = w.turns.filter((t) => t.witnesses.includes(p.id) && t.seen).slice(-3).map((t) => saw(t, p)).join("\n\n")
+    const past = !!m.jump || m.arriving !== undefined
+    const others = p.age < 18 ? [] : [you(w) + ", " + w.you.pronouns + ". " + w.you.looks, ...present(w).filter((q) => q !== p).map((q) => q.name + ", " + q.pronouns + ". " + body(q))]
     const { data } = await ask(w, config, hooks, {
       model: config.people,
       system: words.talk,
@@ -597,8 +602,11 @@ export function engine(caller: Caller = realCall) {
       wait: 15000,
       max: 800,
       user: letter((tell) => {
-        tell("WHO'S TALKING", `${real(p)}, ${p.age}, ${p.pronouns}. ` + [w.tongue, w.language && words.written(w.language)].filter(Boolean).join("\n"))
-        tell("WHAT'S JUST BEEN SAID AND DONE", [earlier, m.outward, ...m.before.map((b) => b.name + ": " + (b.says || b.does))].filter(Boolean).join("\n"))
+        tell("WHO'S TALKING", `${real(p)}, ${p.age}, ${p.pronouns}. ` + [body(p), w.tongue, w.language && words.written(w.language)].filter(Boolean).join("\n"))
+        tell("WHO ELSE IS THERE", others.join("\n"))
+        tell(past ? "WHAT HAPPENED THE LAST TIME THEY WERE TOGETHER, WHICH IS OVER" : "WHAT'S BEEN GOING ON", earlier)
+        tell("WHAT'S JUST BEEN SAID AND DONE", [m.outward, ...m.before.map((b) => b.name + ": " + [b.does, b.says && "“" + b.says + "”"].filter(Boolean).join(" "))].filter(Boolean).join("\n"))
+        tell("WHAT " + real(p).toUpperCase() + " DOES ABOUT IT, WHILE SAYING THIS", str(d.does, 1500))
         tell("WHAT " + real(p).toUpperCase() + " IS AFTER", wants)
         tell("HOW IT IS WITH " + real(p).toUpperCase() + " NOW", m.become.join("\n"))
         tell("WHO IT'S TO", str(d.feeling, 120))
@@ -971,6 +979,8 @@ export function engine(caller: Caller = realCall) {
     const shut = t.shut ?? []
     const dead = new Set(w.people.filter((p) => p.status === "dead" && !t.fell?.includes(p.id)).map((p) => p.id))
     const known1 = (p: Person) => both(p) + ". " + cut(p.looks, 240)
+    /** Whoever was in it is put down whole. Cut short, what was done by whom gets put down as the usual thing. */
+    const there = (p: Person) => both(p) + ", " + p.pronouns + ". " + body(p)
     const arrivals = t.witnesses.map((id) => by(w, id)).filter((p): p is Person => !!p && !was.includes(p))
     const job = w.wishes.find((x) => x.id === t.wish)
     // What they made gets a question to itself. Buried in the bookkeeping, half of it went missing.
@@ -1001,11 +1011,11 @@ export function engine(caller: Caller = realCall) {
       heat: 0,
       max: 2600,
       user: letter((tell) => {
-        tell("THE READER", you(w) + (w.you.looks ? ". " + w.you.looks : ""))
+        tell("THE READER", [you(w), w.you.pronouns].filter(Boolean).join(", ") + (w.you.looks ? ". " + w.you.looks : ""))
         tell("WHERE THEY WERE", w.place)
         tell("PLACES", w.places.map((p) => p.name).join("\n"))
-        tell("PEOPLE THERE WITH THEM", was.map(known1).join("\n") || "Nobody.")
-        tell("PEOPLE WHO WERE ON THEIR WAY OR GETTING IN TOUCH", arrivals.map(known1).join("\n"))
+        tell("PEOPLE THERE WITH THEM", was.map(there).join("\n") || "Nobody.")
+        tell("PEOPLE WHO WERE ON THEIR WAY OR GETTING IN TOUCH", arrivals.map(there).join("\n"))
         tell("KNOWN PEOPLE WHO WERE SOMEWHERE ELSE", w.people.filter((p) => p.status === "alive" && !was.includes(p) && !arrivals.includes(p)).map(known1).join("\n"))
         tell("DEAD", w.people.filter((p) => p.status === "dead").map((p) => p.name).join("\n"))
         tell("THESE THINGS ARE SO", laws(w))

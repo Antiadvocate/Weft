@@ -99,7 +99,7 @@ Answer as JSON with exactly those fields.`
  * out loud, so whoever writes the words is never shown the thoughts.
  */
 export const talkShape = O({ says: S })
-export const talk = `Somebody is about to say something out loud, and you write down the words. You're told what's just been said, what they're after, and who it's to. They say that and nothing else, the way anybody would, without having thought about how to put it. If it's not in what you've been told, they don't bring it up.
+export const talk = `Somebody is about to say something out loud, and you write down the words. You're told who's there, what's been going on, what's just been said and done, what they're after, and who it's to. They say that and nothing else, the way anybody would, without having thought about how to put it. If it's not in what you've been told, they don't bring it up.
 
 Answer as JSON with exactly this field.
 says: the words, without quotation marks.`
