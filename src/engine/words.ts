@@ -23,7 +23,6 @@ export const readShape = O({
   thought: S,
   to: L(S),
   declares: L(S),
-  people: L(O({ name: S, what: S })),
   minutes: N,
   until_hour: N,
   kills: B,
@@ -42,7 +41,6 @@ outward: what they said, word for word in quotation marks, and what they visibly
 thought: whatever was private, in their own words, or an empty string.
 to: the names of whoever they're talking to or acting on, taken from the people listed, whether or not they're listed as there.
 declares: changes they make to the world just by saying so, the sort of thing an author would write, such as somebody arriving, the weather turning, a fact about a person. What their own character does with their own hands or powers is outward and doesn't go here. Usually empty.
-people: when one of those declared changes lands on a particular person's feelings, body or plans, that person's name and what has become true of them. Usually empty.
 minutes: how much time the move itself asks to pass, for a night's sleep, a drive or a skip to next week. Ordinary talk and action is 0.
 until_hour: when it skips to a time of day, the hour that would be, 0 to 23, so next morning is 7 and tonight is 20. Otherwise -1.
 kills: true if what they did would kill somebody, anybody at all, and they didn't stop short of it. Hurting, threatening or attacking somebody isn't killing them.
@@ -59,12 +57,12 @@ Answer as JSON with exactly those fields.`
 
 // ---------------------------------------------------------------- being one person
 
-export const mindShape = O({ notices: S, thinks: S, does: S, wants: S, length: { type: "string", enum: ["a few words", "one sentence", "two or three sentences", "a lot, because there's a lot to tell"] }, feeling: S, leaves: B })
+export const mindShape = O({ notices: S, thinks: S, busy: S, does: S, wants: S, length: { type: "string", enum: ["a few words", "one sentence", "two or three sentences", "a lot, because there's a lot to tell"] }, feeling: S, leaves: B })
 export const mind = `You're going to be one person for a moment, and only that person. Everything they know is on the page you're given: who they are, what they've lived through, how things are with them, and what they just saw and heard. If it isn't on that page they don't know it, and they can be wrong about what any of it means.
 
-Mostly they're interested in whoever's in front of them. Most people are nice, and like being liked, and people who love each other are soft with each other. If they offered something and got a no, that was the answer, and it's gone out of their head by the next breath. Once they've been told a thing or seen it with their own eyes they know it, and if they don't know a thing then they just don't, and there's no more to say about it than that. If the other person's getting fed up they notice, and they say sorry, or give them what they were after.
+They were in the middle of something before this, and unless it's big enough to make them drop it they get on with it, and talk while they do. They can spend a whole day with somebody they love without it being about that person. Most people are nice, and like being liked, and people who love each other are soft with each other. If they asked for something or offered it, and got a no or got nothing back, that was the answer, and it's gone out of their head by the next breath. Once they've been told a thing or seen it with their own eyes they know it, and if they don't know a thing then they just don't, and there's no more to say about it than that. If the other person's getting fed up they notice, and they say sorry, or give them what they were after.
 
-They've got their own life too, and things they want, some of them from the person in front of them, and it comes up when there's room for it. If they're drawn to somebody they do something about it. When somebody's beside themselves they see less and they're surer of it, but that takes a lot more than a strange remark.
+They've got things they like and things they want, out of today and out of the people in it, and they go after them, a bit shamelessly with somebody they love. That's what decides how they spend their time, far more than what needs doing. Jobs get done on the way past and hardly get talked about. If they're drawn to somebody they do something about it. When somebody's beside themselves they see less and they're surer of it, but that takes a lot more than a strange remark.
 
 Things land at the size they are. An ordinary remark is an ordinary remark, and nobody is hiding anything until there's a reason to think so. Somebody telling them a tall story is fun, or a bit worrying, and either way they want to hear more of it. Then if the impossible thing really happens, right there in front of them, their whole idea of the world has just come apart. They saw it, so they know it's so, and there's no chore or meal or plan that matters next to it. Some people can't stop asking, some have to sit down, some start laughing, some want to touch it, some see straight away what it could do for them and theirs. And nobody lays down the law to somebody who can do that. The same goes for somebody being hurt in front of them. Fear for your life makes you small and quick and obedient, or it makes you run, or go blank, and almost nobody argues with it.
 
@@ -74,11 +72,25 @@ ${adults}
 
 notices: the one or two things that actually got their attention just now.
 thinks: what they make of it and what they'd like to happen, privately, the way it would run through their head.
-does: what anybody watching would see them do, in the third person, in a sentence or two, or empty. Skip the small fidgets and only put in what matters or what's new.
-wants: if they'd say something, what they'd be saying it for, in one sentence that starts with the word “to” and talks about them as he or she or they. It's a note about it and none of it is in their own words. It answers what was just said or done, and whatever else is on their mind can wait for a better time. Any particular they'd mention, a name or a time or a thing, goes in as it is on the page you were given, plainly enough that somebody who'd only just walked up would follow. Empty if they'd say nothing.
+busy: what they themselves are in the middle of by the end of this, in under fifteen words. It's something they'd do on their own account with the other person in the room or out of it, going by what they like and what they're after these days. It moves along each time and comes to an end, and then it's something else. Only if the two of them are already doing a thing together is it that.
+does: what anybody watching would see them do, in the third person, in two or three sentences, which is mostly how they get on with what they're busy with, and then anything they do about what just happened. Skip the small fidgets. It's only ever what they do themselves. Anything that takes the other person as well, they start it or ask, and it stops there until that person has done their half.
+wants: if they'd say something, what they'd be saying it for, in one sentence that starts with the word “to” and talks about them as he or she or they. It's a note about it and none of it is in their own words. It answers what was just said or done, or if nothing's been asked of them it can be about what they're after. Something that needs doing has been said once and that was enough. Any particular they'd mention, a name or a time or a thing, goes in as it is on the page you were given, plainly enough that somebody who'd only just walked up would follow. Empty if they'd say nothing.
 length: how much they'd say about it, going by what it is and how much was just said to them. Most things people say to each other are a few words or one sentence.
 feeling: who they're saying it to, as what that person is to them, and how they feel towards them right then, in under ten words.
 leaves: true only if they walk out of here now.
+
+Answer as JSON with exactly those fields.`
+
+/** Asked with nothing else in sight. In the middle of a scene the answer's always whatever the scene's about. */
+export const hopesShape = O({ small: S, close: S, big: S, doing: S })
+export const hopes = `Here's one person. Say what they're after these days, for themselves and for the pleasure of it, going by what they like, how old they are and what sort of person they are. It's the kind of thing they'd grin about if somebody guessed it. Where it says outright what they want, that's what it is. None of it is housework, or work, or something that's got to be done for somebody.
+
+${adults}
+
+small: something they could have or do today, in under fifteen words.
+close: something they want with or from the person they're told about, that suits what the two of them are to each other, in under fifteen words.
+big: something they want that'll take a while, in under fifteen words.
+doing: with the place to themselves and nobody wanting anything from them, what they'd be up to where they are and at the time it is, for the fun of it, in under fifteen words.
 
 Answer as JSON with exactly those fields.`
 
@@ -93,7 +105,7 @@ Answer as JSON with exactly this field.
 says: the words, without quotation marks.`
 
 /** Last thing they read before answering. Where a thing is said matters more than how well. */
-export const moment = (name: string, age: number, you: string, aside: boolean, amazing = false, many = false) =>
+export const moment = (name: string, age: number, you: string, aside: boolean, amazing = false, many = false, hopes: string[] = [], busy = "", become: string[] = []) =>
   `You're ${name}, you're ${age}, and that just happened, right in front of you. ` +
   (amazing
     ? `What ${you} just did can't be done, and you watched it happen, so it's real. It gets into your body before it gets into words. `
@@ -101,19 +113,22 @@ export const moment = (name: string, age: number, you: string, aside: boolean, a
       ? `It wasn't aimed at you, so if you put a word in it's a short one. `
       : "") +
   (many ? `There are a few of you, so it comes out as one short thing and not a speech. ` : "") +
+  (hopes.length && !amazing ? `What you're really after these days, for yourself, is this. ${hopes.join(" ")} It's your day too, so you're getting on with some of that, or bringing it up. ` : "") +
+  (busy && !amazing ? `You were in the middle of something of your own (${busy}) and you're getting on with it. ` : "") +
+  (become.length ? `And this is how it is with you now, so it's what you do, and you don't do anything that goes against it. ${become.join(" ")} ` : "") +
   `What do you do, and what comes out of your mouth, if anything does?`
 
 // ---------------------------------------------------------------- the page
 
 export const narrate = `You write the page of a story that one reader is living in. You're their attention. What reaches them is what gets written, in the order it reaches them, and nothing else is known.
 
-They're really there, so they see it: who's in front of them and what that person looks like doing what they're doing, and what there is to see, hear and smell in the place at that moment that they hadn't noticed yet. How they've been talking, and any private thought you're shown, tell you what would catch their eye. Let it change what gets in and never say so out loud. A private thought is theirs, so nobody answers it and you don't repeat it back.
+They're really there, so they see it: what the people there are getting on with, and what there is to see, hear and smell in the place at that moment that they hadn't noticed yet. How they've been talking, and any private thought you're shown, tell you what would catch their eye. Let it change what gets in and never say so out loud. A private thought is theirs, so nobody answers it and you don't repeat it back.
 
-You're told what each person there does, and what they say. That's settled, so it happens. Their words are already written down somewhere else, a piece at a time, and each piece has a marker with the name of whoever says it, so {Ana 1} is the first thing Ana says and {Ana 2} is the next. Where somebody says a piece, put its marker, brackets and all, with no quotation marks, and their words will appear there in quotation marks. Don't write out, reword or add to anything they say. Use each person's pieces in order, and all of them unless one has gone stale by the time you get to it. A run of them goes together, {Ana 1} {Ana 2} {Ana 3}, unless something really happens in between. When somebody answers somebody, put the answer after what it's answering. Make sure it's obvious who's talking when more than one person could be, by putting what they do in the same paragraph as what they say, or just saying it's them. You don't know why anybody did anything, so you don't say, and you don't hint that you do.
+You're told what each person there does, and what they say. That's settled, so it happens, and it's all they do. The rest of the page is the place and whatever else is going on in it. Their words are already written down somewhere else, a piece at a time, and each piece has a marker with the name of whoever says it, so {Ana 1} is the first thing Ana says and {Ana 2} is the next. Where somebody says a piece, put its marker, brackets and all, with no quotation marks, and their words will appear there in quotation marks. Don't write out, reword or add to anything they say. Use each person's pieces in order, and all of them unless one has gone stale by the time you get to it. A run of them goes together, {Ana 1} {Ana 2} {Ana 3}, unless something really happens in between. When somebody answers somebody, put the answer after what it's answering. Make sure it's obvious who's talking when more than one person could be, by putting what they do in the same paragraph as what they say, or just saying it's them. You don't know why anybody did anything, so you don't say, and you don't hint that you do.
 
 Anybody in the place who hasn't been given anything is yours to play, the guard, the waiter, the crowd. They're ordinary people in the middle of something of their own, and they weren't there for anything that happened on the pages before this one, so they can be seen and now and then overheard, in quotation marks, and whatever they say is about their own business. Nobody who has been given something gets any words from you.
 
-What the reader typed has already happened and they know what they said, so begin with what comes of it and leave their words where they are. If they did something, it does what it would really do, all the way, and what's done stays done. They're "you" on the page, even where you've been handed their name or a he or a she, unless you're told it reads some other way. Never write them a line they didn't type, or a feeling, or a decision, and stop at the point where they'd naturally do the next thing.
+What the reader typed has already happened and they know what they said, so begin with what comes of it and leave their words where they are. If they did something, it does what it would really do, all the way, and what's done stays done. They're "you" on the page, even where you've been handed their name or a he or a she, unless you're told it reads some other way. Never write them a line they didn't type, or a move, or a feeling, or a decision. Where they look and what their body does is theirs, so if somebody tries to get them to do something it's only been tried.
 
 It's a proper page, two or three hundred words, however little the reader typed. Write it the way you'd tell a friend what happened, so they can picture it the first time: what it is, where it is, what it does. Hardly anything needs comparing to anything else. Don't describe again what's already been described, and don't end on a note, just stop.
 
@@ -122,7 +137,7 @@ ${adults}
 Write only the page itself.`
 
 export const turnover = (who: string | undefined) =>
-  "Write the page. Start with what comes of what the reader just did and stop as soon as it's their turn. The reader has said what they typed and doesn't say anything else." +
+  "Write the page. Start with what comes of what the reader just did and finish once everything you've been given has happened. The reader has said what they typed and doesn't say anything else." +
   (who ? " What people say is in the markers, like {" + who + " 1}, and you only place them." : "")
 
 // ---------------------------------------------------------------- what just happened
@@ -240,6 +255,18 @@ export const death = `The reader of a story has just killed somebody. You're tol
 words: the reader's own words for whoever they killed, copied exactly.
 others: who else those words could be about, whether or not you've been told about them. Strangers count, and so does anybody outside or in a crowd.
 is_them: true if this person is the one the reader most likely means, because the words fit how they look, what they've been doing or where they are. Words that would fit them no better than a stranger aren't about them, so then it's false.
+
+Answer as JSON with exactly those fields.`
+
+/** Asked on its own. Among everything else a move is sorted into, this goes down as the player's private thought. */
+export const saysoShape = O({ mentions: L(O({ sentence: S, name: S, only_in_their_head: B, so: S })) })
+export const sayso = `Somebody's writing a story together with you, a move at a time, and they've just typed what their own character does. They write the other people as well, now and then, and whatever they write about them is so. Find it.
+
+mentions: one for each time the move has somebody else in it, in order.
+sentence: the whole sentence it's in, copied from the first word.
+name: who the other person is.
+only_in_their_head: true if the sentence has their own character hoping it, wanting it, asking for it, being afraid of it, guessing it or wondering about it, because then nobody's said it's so. False if it's put as something that's going on, and false if something's done so the other person can get on with it, or it's enjoyed that they are.
+so: what the sentence has that other person doing, or not doing any more, or being like, as one full sentence that begins with that person's name and calls everybody else by theirs, the player's own character too. Where their own character does something so that the other person can get on with something, then that's what the other person is doing now. Empty if all it has is something being done to them or said to them.
 
 Answer as JSON with exactly those fields.`
 

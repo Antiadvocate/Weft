@@ -148,6 +148,23 @@ export function echoes(line: string, before: string[]): boolean {
   })
 }
 
+/** Cut at the quotation marks, so every other piece is somebody talking. */
+const apart = (page: string) => page.split("“").flatMap((x, i) => (i ? [x.slice(0, x.indexOf("”") < 0 ? x.length : x.indexOf("”") + 1), x.indexOf("”") < 0 ? "" : x.slice(x.indexOf("”") + 1)] : [x]))
+
+/** A page without the sentences that are on one of the others already. What people say is never touched. */
+export function again(page: string, others: string[]): string {
+  const old = others.flatMap((t) => apart(t).filter((_, i) => i % 2 === 0)).flatMap(pieces)
+  const left = apart(page)
+    .map((x, i) => {
+      if (i % 2) return "“" + x
+      const kept = pieces(x).reduce((t, one) => (echoes(one, old) ? t.replace(one, "") : t), x)
+      return kept
+    })
+    .join("")
+  const tidy = (x: string) => x.split(" ").filter((y, i) => y || !i).join(" ").trim()
+  return left.split("\n\n").map(tidy).filter(Boolean).join("\n\n")
+}
+
 /** A sentence somebody says, under the name the page calls it by: {Nora 1}, {Nora 2}. */
 export interface Line {
   who: string
@@ -276,7 +293,14 @@ export function weave(page: string, lines: Line[], partial = false): { text: str
       i++
       continue
     }
-    const said = meant(page.slice(i + 1, b), lines).filter((l) => !used.has(l))
+    const mark = page.slice(i + 1, b)
+    const known = meant(mark, lines)
+    const said = known.filter((l) => !used.has(l))
+    // A marker with the wrong number on it, or none of the name, is still somebody about to speak.
+    if (!known.length) {
+      const next = lines.find((l) => !used.has(l) && (names(mark.toLowerCase(), l.who.toLowerCase()) || (mark.toLowerCase() === mark.toUpperCase() && lines.every((x) => x.who === l.who))))
+      if (next) said.push(next)
+    }
     i = b + 1
     for (const l of said) {
       used.add(l)
