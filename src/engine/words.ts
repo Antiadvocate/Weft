@@ -104,6 +104,16 @@ export const talk = `Somebody is about to say something out loud, and you write 
 Answer as JSON with exactly this field.
 says: the words, without quotation marks.`
 
+/** Asked about a line before anybody hears it. */
+export const senseShape = O({ taken_as: S, makes_sense: B, is_what_they_meant: B })
+export const sense = `Somebody in a story is about to say something, and you hear it the way the person it's said to would. They know what's been going on and they can see what the other one's doing, and that's all they've got. You're also told what was going through the speaker's head, which they can't see.
+
+taken_as: what the person hearing it would take it to mean, in one sentence, or what they wouldn't be able to make head or tail of.
+makes_sense: true if they'd follow it. Jokes, teasing, slang, a change of subject and talking dirty are all fine if they'd get it. False if they'd be left asking what that was supposed to mean, and false if they've just said they don't understand and this doesn't tell them.
+is_what_they_meant: false only if it comes across as something else altogether from what was going through the speaker's head, such as a threat when they were being fond. People don't say everything they think, so leaving things out is fine, and so is teasing that'd be heard as teasing.
+
+Answer as JSON with exactly those fields.`
+
 /** Last thing they read before answering. Where a thing is said matters more than how well. */
 export const moment = (name: string, age: number, you: string, aside: boolean, amazing = false, many = false, hopes: string[] = [], busy = "", become: string[] = []) =>
   `You're ${name}, you're ${age}, and that just happened, right in front of you. ` +

@@ -871,3 +871,25 @@ test("whoever writes down what somebody says knows who did what, and what everyb
   assert.ok(s.of("talk").at(-1)!.user.includes("PICKED ADA UP"))
   assert.ok(s.of("sayso").at(-1)!.user.includes("WOODEN LEG"))
 })
+
+test("what nobody could make sense of is said again, by somebody who still means the same", async () => {
+  const { s, w, turn } = await start({ sense: { taken_as: "NO IDEA", makes_sense: false, is_what_they_meant: false } })
+  const now = await turn(w, "Morning")
+  assert.equal(s.of("mind").length, 1, "they don't think again")
+  assert.equal(s.of("talk").length, 2)
+  assert.ok(s.of("talk")[1].user.includes("NO IDEA"))
+  assert.equal(s.of("sense").length, 1, "it's asked once")
+  assert.ok(now.turns.at(-1)!.prose.includes("up early"), "and nobody's struck dumb over it")
+  s.twist.sense = {}
+  await turn(now, "What?")
+  assert.ok(s.of("mind").at(-1)!.user.includes("What you meant by what you said"), "asked what they meant, they know")
+  assert.ok(!s.of("narrate").at(-1)!.user.includes("What you meant"))
+})
+
+test("a line that doesn't get its check goes out as it is, and a wish on somebody's card isn't a slip", async () => {
+  const { s, w, turn, bea } = await start({ sense: () => { throw new ModelError("no") } })
+  bea.self = "HAS A PLAN SHE KEEPS QUIET ABOUT."
+  const now = await turn(w, "Morning")
+  assert.ok(now.turns.at(-1)!.prose.includes("up early"))
+  assert.ok(s.of("check").length && s.of("check").every((c) => c.user.includes("HAS A PLAN")))
+})

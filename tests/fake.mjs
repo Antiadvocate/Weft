@@ -5,6 +5,7 @@ export const jobs = {
   sayso: "Somebody's writing a story together",
   hopes: "Here's one person. Say what",
   talk: "Somebody is about to say something out loud",
+  sense: "Somebody in a story is about to say something",
   narrate: "You write the page of a story",
   settle: "You're given one page",
   remember: "You're one person, looking back",
@@ -31,6 +32,7 @@ export const jobOf = (system) => Object.keys(jobs).find((k) => system.startsWith
 const base = {
   read: { outward: "Ada says “Morning.”", thought: "", to: ["Bea"], declares: [], minutes: 0, until_hour: -1, kills: false, raises: [], drop: "", impossible: false, stirs: [], strangers: [], secret: { what: "", knows: [], aimed_at: [], others: "", past: false }, divides: false, to_the_game: "" },
   mind: { notices: "", thinks: "BEA PRIVATE", does: "Bea puts the kettle on.", says: "Morning. You're up early for once.", leaves: false },
+  sense: { taken_as: "", makes_sense: true, is_what_they_meant: true },
   sayso: { mentions: [] },
   hopes: { small: "a dance", close: "", big: "", doing: "" },
   settle: {

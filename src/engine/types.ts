@@ -60,6 +60,8 @@ export interface Act {
   says: string
   /** Private. Never sent to the narrator or to anybody else. */
   thinks: string
+  /** What they were saying it for. Theirs as well, so they can say what they meant if somebody asks. */
+  wants?: string
   /** What they're getting on with by the end of it, whoever's there. */
   busy?: string
   leaves?: boolean
