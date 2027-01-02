@@ -26,10 +26,11 @@ export const jobs = {
 export const jobOf = (system) => Object.keys(jobs).find((k) => system.startsWith(jobs[k])) ?? "?"
 
 const base = {
-  read: { outward: "Ada says “Morning.”", thought: "", to: ["Bea"], declares: [], people: [], minutes: 0, until_hour: -1, kills: false, raises: [], drop: "", asks: [], impossible: false, stirs: [], secret: { what: "", knows: [], aimed_at: [], others: "", past: false }, divides: false, to_the_game: "" },
+  read: { outward: "Ada says “Morning.”", thought: "", to: ["Bea"], declares: [], people: [], minutes: 0, until_hour: -1, kills: false, raises: [], drop: "", impossible: false, stirs: [], strangers: [], secret: { what: "", knows: [], aimed_at: [], others: "", past: false }, divides: false, to_the_game: "" },
   mind: { notices: "", thinks: "BEA PRIVATE", does: "Bea puts the kettle on.", says: "Morning. You're up early for once.", leaves: false },
   settle: {
     seen: "Ada said good morning and Bea said she was up early.",
+    seen_from_there: "",
     found_out: [],
     minutes: 2,
     place: "The Kitchen",
@@ -44,10 +45,9 @@ const base = {
     put_in_mouth: "",
     up_and_talking: [],
     word: "",
-    unanswered: [],
   },
   remember: { entry: "Ada was up early.", now: "Fine." },
-  live: { did: "I went to work.", where: "The Yard", now: "Tired.", others: [], to_reader: "", in_person: false, after_minutes: 30 },
+  live: { did: "I went to work.", where: "The Yard", now: "Tired.", others: [], to_reader: "", their_words: "", in_person: false, after_minutes: 30 },
   rules: { questions: [{ rule: 0, question: "Is there a dragon in it?", nothing_to_ask: false, private: false }, { rule: 0, question: "PRIVATE QUESTION?", nothing_to_ask: false, private: true }], for_kids: "FOR KIDS" },
   check: { quote: "", why: "", yes: false },
   heard: { language: "English", player: "Ada", pronouns: "she/her", twisted: [], extra: [] },
@@ -56,7 +56,7 @@ const base = {
   weather: { happens: "The bins get collected.", after_minutes: 10 },
   killed: { killed: [{ words: "Bea", how: "by name" }] },
   death: { words: "", others: "", is_them: true },
-  divide: { way: "", place: "The Kitchen", with_them: ["Bea"], cut_off: [], closed: false },
+  divide: { way: "", place: "The Kitchen", with_them: ["Bea"], cut_off: [], closed: false, once_there: "" },
   keep: { step_by_step: "", lasting: [], over: [] },
   cross: { way: "", happens: "reaches them", noticed: "" },
   sketch: { name: "x", age: 40, pronouns: "he/him", looks: "Tall.", self: "Drives a van.", voice: "Plain.", now: "Late." },

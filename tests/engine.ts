@@ -242,15 +242,50 @@ test("a face in the crowd stays one, and somebody who's just walked up isn't a s
   assert.ok(now.here.includes(cal.id))
 })
 
-test("a question stays asked until somebody answers it", async () => {
-  const { s, w, turn } = await start({ read: { asks: ["where the city is"] }, settle: { unanswered: ["where the city is"] } })
-  let now = await turn(w, "Where's the city?")
-  s.twist.read = {}
-  s.twist.settle = {}
-  now = await turn(now, "Well?")
-  assert.ok(s.of("mind")[1].user.includes("where the city is"))
-  await turn(now, "Thanks")
-  assert.ok(!s.of("mind")[2].user.includes("where the city is"))
+test("a message to the player gets to the player, word for word, and to nobody else", async () => {
+  const { s, w, turn, cal } = await start()
+  const text = "Would Bea like to come and help me paint? And don't tell anybody about the PARROT."
+  w.coming = [{ who: cal.id, what: "Cal sends Ada a note.", words: text, inPerson: false, due: 0, dueTurn: 0 }]
+  s.twist.settle = { seen: "A note came. It said “" + text + "”" }
+  let now = await turn(w, "I sit down")
+  assert.ok(now.turns.at(-1)!.prose.includes(text))
+  assert.ok(!s.of("mind")[0].user.includes("PARROT"))
+  now = await turn(now, "What parrot?")
+  assert.ok(!s.of("mind")[1].user.includes("PARROT"), "and she doesn't pick it up afterwards")
+  assert.ok(s.of("read")[1].user.includes("PARROT"), "but it's there to be shown to her")
+})
+
+test("somebody who says they're coming has said so to the player before they get there", async () => {
+  const { s, w, turn, cal } = await start()
+  w.coming = [{ who: cal.id, what: "Cal walks over.", words: "On my way, ten minutes.", inPerson: true, due: 0, dueTurn: 0 }]
+  let now = await turn(w, "I sit down")
+  assert.ok(now.turns.at(-1)!.prose.includes("On my way, ten minutes."))
+  assert.ok(!now.turns.at(-1)!.witnesses.includes(cal.id))
+  for (let i = 0; i < 3; i++) now = await turn(now, "I wait")
+  assert.ok(now.turns.at(-1)!.acts.some((a) => a.who === cal.id))
+  assert.ok(s.of("mind").some((c) => c.user.includes("Cal walks over.")))
+})
+
+test("one thing turns up at a time", async () => {
+  const { w, turn, cal } = await start()
+  const c = { who: cal.id, what: "Cal sends a note.", inPerson: false, due: 0, dueTurn: 0 }
+  w.coming = [{ ...c, words: "The first of them is this." }, { ...c, words: "The second of them is this." }]
+  let now = await turn(w, "I sit down")
+  now = await turn(now, "I sit")
+  assert.equal(now.coming.length, 1)
+})
+
+test("a stranger who's spoken to is somebody before they answer", async () => {
+  const { s, w, turn } = await start({ read: { to: [], strangers: ["the man by the door", "another man"] }, sketch: { name: "Ned Pike" }, mind: { does: "Ned Pike scratches his neck." } })
+  const now = await turn(w, "Hey, you by the door")
+  assert.ok(s.calls.findIndex((c) => c.job === "sketch") < s.calls.findIndex((c) => c.job === "mind"))
+  const his = s.of("mind").find((c) => c.user.includes("Ned Pike, 40"))!
+  assert.ok(his.user.includes("You'd never met before this"))
+  assert.ok(!his.user.includes("Lives here"))
+  assert.ok(!s.of("narrate")[0].user.includes("Ned"), "and nobody's told the player his name")
+  assert.equal(now.people.filter((p) => p.called === "Ned Pike").length, 1)
+  assert.equal(now.people.at(-1)!.name, "man by the door", "the article's put back where it's wanted")
+  assert.ok(!s.of("sketch")[0].user.includes("Bea is at the stove."), "and he isn't made out of a page he wasn't on")
 })
 
 test("what the player makes stays made, and gets in everybody's way", async () => {
@@ -331,7 +366,6 @@ test("a point gets made once", async () => {
 test("a story saved before any of that still plays", async () => {
   const { w, turn } = await start()
   const old = w as any
-  delete old.asking
   delete old.dropped
   assert.equal((await turn(old, "Morning")).turns.length, 2)
 })
@@ -723,4 +757,48 @@ test("somebody being talked to is in on it, unless it's them that's to forget", 
 test("a world without rules doesn't get a rulebook made up for it", async () => {
   const { w } = await start({ rules: { questions: Array.from({ length: 14 }, (_, i) => ({ rule: i + 1, question: "Question " + i + "?", nothing_to_ask: false, private: false })) } })
   assert.equal(w.watch!.asks.length, 7)
+})
+
+test("walking out on two people leaves both of them there", async () => {
+  const { w, turn, cal } = await start({ read: { to: ["Bea", "Cal"], divides: true }, divide: { place: "The Yard", with_them: [], cut_off: ["Bea", "Cal"] } })
+  w.here.push(cal.id)
+  cal.where = "The Kitchen"
+  const now = await turn(w, "Bye, you two. I go out to the yard")
+  assert.equal(now.turns.at(-1)!.acts.length, 0)
+  assert.equal(now.place, "The Yard")
+})
+
+test("somebody left at home is at home, and is themselves when the player comes back", async () => {
+  const { s, w, turn, bea } = await start({ read: { to: [], divides: true }, divide: { place: "The Yard", with_them: [], cut_off: ["Bea"] }, settle: { here: [], place: "" } })
+  let now = await turn(w, "I go out to the yard")
+  assert.equal(by(now, bea.id)!.where, "The Kitchen")
+  // A story saved back when she'd have been put down as outside the yard.
+  by(now, bea.id)!.where = "Outside The Yard, cut off from Ada"
+  s.twist.divide = { place: "The Kitchen", with_them: [], cut_off: ["Cal"], once_there: "Ada says “I'm BACK.”" }
+  s.twist.read = { to: [], divides: true, outward: "Ada swears at the GULLS. Ada goes in and says “I'm BACK.”" }
+  s.twist.settle = { seen: "Ada swore at the GULLS. She came in.", seen_from_there: "She came in." }
+  now = await turn(now, "I swear at the gulls and go back in")
+  assert.deepEqual(now.turns.at(-1)!.acts.map((a) => a.who), [bea.id], "and nobody has to do her talking for her")
+  const hers = s.of("mind").at(-1)!.user
+  assert.ok(hers.includes("BACK") && !hers.includes("GULLS"), "she only heard what was said once she could hear it")
+  s.twist.read = {}
+  await turn(now, "I sit")
+  assert.ok(!s.of("mind").at(-1)!.user.includes("GULLS"), "then or later")
+})
+
+test("behind the counter of a place is in it", async () => {
+  const { s, w, turn, cal } = await start({ live: { where: "Down the far end of the yard" } })
+  by(w, cal.id)!.where = "Somewhere"
+  by(w, cal.id)!.lived = -1e4
+  assert.equal(by(await turn(w, "I sit"), cal.id)!.where, "The Yard")
+})
+
+test("a voice on the phone isn't in the house, and a message isn't said out loud", async () => {
+  const { s, w, turn, cal } = await start({ settle: { newcomers: [{ name: "the plumber", who: "A voice.", already: "", talked: true }], here: ["Bea"] } })
+  const now = await turn(w, "I ring the plumber")
+  assert.equal(now.people.at(-1)!.name, "the plumber")
+  assert.notEqual(now.people.at(-1)!.where, now.place)
+  const line = { who: "Cal", n: 1, text: "Running late, sorry about that.", sent: true }
+  assert.ok(weave("Bea looks up.\n\n{Cal 1}", [{ who: "Bea", n: 1, text: "Hm." }, line]).text.includes("a message from Cal: “Running late"))
+  assert.ok(cal && s)
 })
