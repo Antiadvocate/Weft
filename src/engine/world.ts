@@ -20,7 +20,7 @@ export const last = (w: World): Turn | undefined => w.turns[w.turns.length - 1]
  * What a stretch of the story was, to one person. Everything anybody's told about the past goes through
  * here, so there's only one answer to who knows what. Nobody in particular is somebody who doesn't know.
  */
-export const saw = (t: Turn, p?: Person): string => (t.hidden && !(p && t.hidden.knows.includes(p.id)) ? t.hidden.instead : t.seen)
+export const saw = (t: Turn, p?: Person): string => (t.hidden && !(p && t.hidden.knows.includes(p.id)) ? t.hidden.instead : p && t.late?.who.includes(p.id) ? t.late.seen : t.seen)
 
 /** Find somebody by the name a model used: whole name, then a first name only one person has. */
 export function called(w: World, name: string): Person | undefined {
@@ -84,7 +84,6 @@ export function blank(): World {
     chapters: [],
     coming: [],
     dropped: [],
-    asking: [],
     turns: [],
     spent: 0,
     weathered: 0,

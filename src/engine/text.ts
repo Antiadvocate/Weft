@@ -153,6 +153,8 @@ export interface Line {
   who: string
   n: number
   text: string
+  /** It's a message, and whoever sent it isn't there to say it. */
+  sent?: boolean
 }
 const tag = (l: Line) => "{" + l.who + " " + l.n + "}"
 /** Which lines a marker means. A name on its own means everything they've got. */
@@ -245,7 +247,7 @@ function nearest(out: string, lines: Line[]): string {
 }
 
 /** Somebody known by a description needs an article in front of it at the start of a sentence. */
-export const titled = (name: string) => (name[0] && name[0] === name[0].toLowerCase() && name[0] !== name[0].toUpperCase() ? "The " + name : name)
+export const titled = (name: string) => (name.startsWith("the ") ? "T" + name.slice(1) : name[0] && name[0] === name[0].toLowerCase() && name[0] !== name[0].toUpperCase() ? "The " + name : name)
 
 export function weave(page: string, lines: Line[], partial = false): { text: string; used: Set<Line> } {
   const used = new Set<Line>()
@@ -298,7 +300,7 @@ export function weave(page: string, lines: Line[], partial = false): { text: str
           const to = page.indexOf("\n", b)
           const whole = to >= 0 || !partial
           const about = bare(page.slice(from, to < 0 ? page.length : to))
-          if (whole && !names(about, l.who) && !names(about, l.who.split(" ")[0]) && nearest(out, lines) !== l.who) out += titled(l.who) + " says, "
+          if (whole && !names(about, l.who) && !names(about, l.who.split(" ")[0]) && nearest(out, lines) !== l.who) out += l.sent ? "There's a message from " + l.who + ": " : titled(l.who) + " says, "
         }
         out += "“" + l.text
         who = l.who

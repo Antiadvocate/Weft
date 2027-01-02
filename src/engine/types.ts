@@ -19,6 +19,8 @@ export interface Person {
   self: string
   /** How they talk, described, never quoted. A sample line is a thing to copy. */
   voice: string
+  /** They'd never met the player before the story did, and aren't handed a name nobody gave them. */
+  stranger?: boolean
   /** How things are with them at the moment, in their own words, rewritten by them. */
   now: string
   /** What they have lived through since the story began. Only ever added to. */
@@ -60,6 +62,10 @@ export interface Coming {
   dueTurn: number
   who: string
   what: string
+  /** A message, word for word. */
+  words?: string
+  /** They've said they're coming, so there's nothing left but for them to get here. */
+  told?: boolean
   inPerson: boolean
   /** Whether it can get past what the player's put up, worked out beforehand, and what that went by. */
   met?: { of: string; stopped?: { dies: boolean; noticed: string } }
@@ -95,6 +101,8 @@ export interface Turn {
   /** What happened, as anyone standing there would tell it. This is what people remember. */
   seen: string
   hidden?: Hidden
+  /** Who the player walked in on, and as much of this page as went on in front of them. */
+  late?: { who: string[]; seen: string }
   /** Earlier pages this one made people forget, as they were before, so it can be taken back. */
   wiped?: { n: number; hidden?: Hidden; word?: string }[]
   witnesses: string[]
@@ -113,6 +121,10 @@ export interface Turn {
   spared?: string[]
   /** What anybody who wasn't in on it would have seen or heard about it, as they'd tell it. */
   word?: string
+  /** Something that reached the player on this page and nobody else, word for word. */
+  post?: { from: string; text: string }
+  /** Something turned up on this page that nobody here had asked for. */
+  came?: boolean
   /** The player did something nobody can do, where people could see it. */
   impossible?: boolean
   /** Who the player's own move killed. */
@@ -185,8 +197,6 @@ export interface World {
   /** The story so far, a paragraph per scene, as the player lived it. */
   chapters: { upto: number; text: string }[]
   coming: Coming[]
-  /** What the player has asked and nobody's told them yet. */
-  asking: { text: string; turn: number }[]
   /** What the player asked people to leave alone, and when that wears off. */
   dropped: { text: string; until: number }[]
   turns: Turn[]
