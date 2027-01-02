@@ -5,7 +5,7 @@ import { test } from "node:test"
 import ts from "typescript"
 import { call as real, ModelError, type Ask } from "../src/engine/model"
 import { bringOver } from "../src/engine/older"
-import { again, fresh, mend, parse, pieces, weave } from "../src/engine/text"
+import { again, copied, fresh, mend, parse, pieces, weave } from "../src/engine/text"
 import { engine, wish } from "../src/engine/turn"
 import type { World } from "../src/engine/types"
 import { back, by, erase } from "../src/engine/world"
@@ -892,4 +892,49 @@ test("a line that doesn't get its check goes out as it is, and a wish on somebod
   const now = await turn(w, "Morning")
   assert.ok(now.turns.at(-1)!.prose.includes("up early"))
   assert.ok(s.of("check").length && s.of("check").every((c) => c.user.includes("HAS A PLAN")))
+})
+
+test("a bad mood isn't a secret, and one that was saved as one stops being", async () => {
+  const secret = { kind: "something done, made, known or forgotten", what: "Ada is FURIOUS.", knows: [], aimed_at: [], others: "Ada leaves.", past: false }
+  const { s, w, turn } = await start({ read: { thought: "Furious.", secret } })
+  const now = await turn(w, "I slam the cupboard, furious")
+  assert.equal(now.turns.at(-1)!.hidden, undefined)
+  now.turns.at(-1)!.hidden = { what: "Ada is FURIOUS.", knows: [], instead: "" }
+  s.twist.read = {}
+  const then = await turn(now, "Morning")
+  assert.ok(then.turns.every((t) => !t.hidden) && !s.of("check").at(-1)!.user.includes("FURIOUS."))
+  s.twist.read = { thought: "the letter", secret: { ...secret, what: "Ada put the letter under the stove." } }
+  assert.ok((await turn(then, "I hide the letter")).turns.at(-1)!.hidden, "and a real one still is")
+})
+
+test("coming through a door in the same house doesn't put anybody out of it", async () => {
+  const { w, turn, bea } = await start({ read: { divides: true }, divide: { place: "The Kitchen", with_them: [], cut_off: ["Bea"], closed: false } })
+  const now = await turn(w, "I open the cupboard door")
+  assert.ok(now.here.includes(bea.id) && now.turns.at(-1)!.acts.length)
+})
+
+test("whoever's at home when the player gets there is played, and not written", async () => {
+  const { s, w, turn, bea } = await start()
+  w.here = []
+  bea.where = w.place
+  const lodger = { ...structuredClone(bea), id: "p99", name: "Eli", where: w.place }
+  w.people.push(lodger)
+  const now = await turn(w, "I come home")
+  assert.ok(!now.turns.at(-1)!.acts.some((a) => a.who === "p99") && !now.turns.at(-1)!.changes.includes("Eli is here"), "the neighbour isn't in the kitchen")
+  assert.ok(now.turns.at(-1)!.acts.some((a) => a.who === bea.id))
+  assert.ok(s.of("divide").length, "and where the player's got to gets asked when there's nobody with them")
+})
+
+test("what somebody decided to say gets said, whoever it was to", async () => {
+  const { s, w, turn } = await start({ read: { to: [] }, narrate: "She doesn't say a word." })
+  const now = await turn(w, "I get my keys")
+  assert.equal(s.of("narrate").length, 2, "the page is written again, once")
+  assert.ok(now.turns.at(-1)!.prose.includes("up early"))
+})
+
+test("the same fridge isn't told twice, and something new is", () => {
+  const old = ["The fridge hums in the kitchen and the porch light burns yellow over the wet boards.", "A car goes by outside."]
+  const page = "Bea puts her cup down and sits. The porch light burns over the boards. The kitchen ceiling splits and green water pours in. She laughs."
+  assert.equal(again(page, old, ["Ada", "Bea"]), "Bea puts her cup down and sits. The kitchen ceiling splits and green water pours in. She laughs.")
+  assert.ok(copied("She says, “Oh — no.”", "oh, no") && !copied("She nods.", "instead of down at you"))
 })

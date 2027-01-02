@@ -8,7 +8,7 @@
 // premise or each other's reasons. The narrator never sees a reason at all.
 
 import { call as realCall, type Ask, type Caller } from "./model"
-import { aloud, cut, again, echoes, titled, fresh, invented as said, lift, list, mend, names, pieces, same, str, weave, type Line } from "./text"
+import { aloud, cut, again, copied, echoes, wordsOf, titled, fresh, invented as said, lift, list, mend, names, pieces, same, str, weave, type Line } from "./text"
 import type { Act, Catch, Coming, Config, Hidden, Hooks, Person, Turn, Wish, World } from "./types"
 import { blank, by, called, copy, isYou, last, mark, newId, person, present, saw, span, trim, when, without } from "./world"
 import * as words from "./words"
@@ -133,7 +133,7 @@ export function engine(caller: Caller = realCall) {
       ),
     )
     // It has to be able to point to it.
-    return found.filter((x): x is Catch => !!x?.quote).filter((x, i, all) => all.findIndex((y) => y.quote === x.quote) === i)
+    return found.filter((x): x is Catch => !!x?.quote && copied(writing, x.quote)).filter((x, i, all) => all.findIndex((y) => y.quote === x.quote) === i)
   }
 
   const wrongs = (found: Catch[]) => found.map((c) => "“" + c.quote + "” " + c.why).join("\n")
@@ -165,7 +165,7 @@ export function engine(caller: Caller = realCall) {
   /** The sentences that couldn't be got right come out. */
   /** The same porch light in nearly the same words as a page or two ago. A page is always left with most of itself. */
   const unsaid = (w: World, page: string) => {
-    const left = again(page, w.turns.slice(-PAGES).map((t) => t.prose))
+    const left = again(page, w.turns.slice(-PAGES).map((t) => t.prose), !w.language || w.language === "English" ? [you(w), ...w.people.map((p) => p.name)] : undefined)
     return left.length > page.length * 0.5 ? left : page
   }
   const strike = (s: string, found: Catch[]) => found.reduce((t, c) => without(t, (one) => same(one, c.quote) || one.includes(c.quote) || (one.trim().length > 12 && c.quote.includes(one.trim()))), s)
@@ -358,11 +358,13 @@ export function engine(caller: Caller = realCall) {
     move.stirs = those(data.stirs)
     // One at a time. Two made up side by side each have their own idea of who the other one is.
     move.strangers = list(data.strangers, 1).map((n) => ["a ", "an ", "the "].reduce((x, y) => (x.toLowerCase().startsWith(y) ? x.slice(y.length) : x), n)).filter((n) => n && !called(w, n) && !isYou(w, n))
-    const what = str(data.secret?.what, 400)
+    // How they feel is for anybody to notice. Kept as a secret, nobody was ever allowed to see they were angry.
+    const what = data.secret?.kind === "a feeling or an opinion" || moody(w, str(data.secret?.what, 400), move.thought) ? "" : str(data.secret?.what, 400)
     // Whoever they're doing it with is in on it, whatever the list says, unless it's them it's aimed at.
     const kept = what ? those(data.secret.aimed_at) : []
     if (what) move.secret = { what, knows: [...new Set([...those(data.secret.knows), ...move.to, ...(data.secret.past === true && kept.length ? here : [])].filter((p) => !kept.includes(p)).map((p) => p.id))], instead: str(data.secret.others, 3000) || you(w) + " doesn't do anything you'd notice.", past: data.secret.past === true }
-    if (data.divides === true && rest) await divide(w, move, config, hooks)
+    // On their own, where they've got to is the whole of it, and it decides who they find there.
+    if ((data.divides === true || !here.length) && rest) await divide(w, move, config, hooks)
     return move
   }
 
@@ -455,6 +457,9 @@ export function engine(caller: Caller = realCall) {
     move.into = str(both[0].place, 120)
     move.closed = both.some((x) => x.closed === true)
     move.there = str(both[0].once_there, 3000)
+    // A door that anybody can walk through doesn't part anybody.
+    const still = !move.into || move.into.toLowerCase() === w.place.toLowerCase()
+    if (still && !move.closed) return
     // Only when it's said both ways, both times. Leaving somebody off a list doesn't put them out in the cold.
     move.apart = here.filter((p) => both.every((x) => says(x.cut_off, p) && !says(x.with_them, p)))
     // Everybody gone, with several there and some of them being talked to, is a slip, unless it's the reader who left.
@@ -618,6 +623,7 @@ export function engine(caller: Caller = realCall) {
         tell("JUST NOW", [m.outward, ...m.around, ...m.before.map((b) => b.name + ": " + [b.does, b.says && "“" + b.says + "”"].filter(Boolean).join(" "))].join("\n"))
         tell("WHO'S SPEAKING", real(p) + ", to " + (m.before.length ? "whoever's there" : you(w)))
         tell("WHAT WENT THROUGH THEIR HEAD", a.thinks)
+        tell("WHAT THEY MEANT TO SAY", [a.wants, str(was.d.also, 600)].filter(Boolean).join(", and then "))
         tell("WHAT THEY DO", a.does)
         tell("WHAT THEY SAY", a.says)
       }),
@@ -648,6 +654,8 @@ export function engine(caller: Caller = realCall) {
         tell("WHAT'S JUST BEEN SAID AND DONE", [m.outward, ...m.before.map((b) => b.name + ": " + [b.does, b.says && "“" + b.says + "”"].filter(Boolean).join(" "))].filter(Boolean).join("\n"))
         tell("WHAT " + real(p).toUpperCase() + " DOES ABOUT IT, WHILE SAYING THIS", str(d.does, 1500))
         tell("WHAT " + real(p).toUpperCase() + " IS AFTER", wants)
+        // Not with something on, or from somebody it wasn't said to.
+        tell("AND THEN BRINGS UP", !m.become.length && !m.aside && !m.job && !m.amazing && !m.many && str(d.also, 600))
         tell("HOW IT IS WITH " + real(p).toUpperCase() + " NOW", m.become.join("\n"))
         tell("WHO IT'S TO", str(d.feeling, 120))
         tell("HOW MUCH " + real(p).toUpperCase() + " SAYS", str(d.length, 60))
@@ -797,6 +805,12 @@ export function engine(caller: Caller = realCall) {
       p.diary.push({ at: w.clock, text: "The last I saw or heard of " + you(w) + " before we were cut off: " + did(p) })
       t.changes.push(p.name + " isn't with you")
     }
+    // A house can be called after its street, and the neighbours live on that too. Where the player's been
+    // before, it's only whoever's been in there with them.
+    const belongs = (p: Person) => {
+      const before = w.turns.filter((x) => x.place.toLowerCase() === w.place.toLowerCase())
+      return !before.length || before.some((x) => x.witnesses.includes(p.id))
+    }
     if (move.into) {
       const known = w.places.find((x) => x.name.toLowerCase() === move.into.toLowerCase())
       if (!known) w.places.push({ name: move.into, look: "" })
@@ -807,12 +821,17 @@ export function engine(caller: Caller = realCall) {
       w.shut = move.closed || (w.place === old && w.shut)
       for (const p of present(w)) p.where = w.place
       // Whoever's in the place they've come to is there when they come in, and does their own talking.
-      if (w.place !== old) for (const p of w.people) if (p.status === "alive" && p.where === w.place && !w.here.includes(p.id) && !move.apart.includes(p)) {
+      if (w.place !== old) for (const p of w.people) if (p.status === "alive" && p.where === w.place && belongs(p) && !w.here.includes(p.id) && !move.apart.includes(p)) {
         w.here.push(p.id)
         t.changes.push(p.name + " is here")
         t.late = { who: [...(t.late?.who ?? []), p.id], seen: you(w) + " comes in." + (move.there ? " " + move.there : "") }
       }
       t.place = w.place
+    }
+    // Under the same roof is there. Left off the list, somebody gets written by whoever writes the page.
+    if (!w.shut && (t.jump || move.into || !present(w).length)) for (const p of w.people) if (p.status === "alive" && p.self && !w.here.includes(p.id) && !move.apart.includes(p) && p.where.toLowerCase() === w.place.toLowerCase() && belongs(p)) {
+      w.here.push(p.id)
+      t.changes.push(p.name + " is here")
     }
 
     // Somebody the player turns to who's known to be in this place is close enough to have been turned to.
@@ -951,7 +970,10 @@ export function engine(caller: Caller = realCall) {
     // Once, and while the page is being written, so it's only ever waited for when something's wrong.
     const muddles = Promise.all(t.acts.map((a) => sense(w, a, config, hooks).catch(quiet(hooks))))
     muddles.catch(() => {})
-    let now = { acts: t.acts, page: await draft(t.acts, hooks), found: [] as Catch[] }
+    // Somebody decided to say something and the page has them say nothing. It's written again, once.
+    const mute = (pg: { lines: Line[]; used: Set<Line> }, a?: Act) => !!a?.says && !pg.lines.some((l) => l.who === by(w, a.who)!.name && pg.used.has(l))
+    const first = await draft(t.acts, hooks)
+    let now = { acts: t.acts, page: mute(first, t.acts[0]) ? await draft(t.acts, hooks) : first, found: [] as Catch[] }
     hooks.phase?.("checking")
     const [wrong, muddled] = await Promise.all([look(now.page.text, now.acts), muddles])
     now.found = [...wrong, ...muddled.filter((x): x is Catch => !!x)]
@@ -993,13 +1015,13 @@ export function engine(caller: Caller = realCall) {
     const stuck = stillWrong.find((c) => t.prose.includes(c.quote))
     if (stuck) t.slip = "The watcher couldn't get this off the page: “" + stuck.quote + "” " + stuck.why
     if (caught.length) t.caught = caught.map(({ quote, why }) => ({ quote, why }))
-    // If the page forgot somebody who'd just been spoken to, they still answered. Anybody else it left
-    // out was out of earshot.
+    // If the page forgot somebody who'd just been spoken to, or who's the one it's about, they still said it.
+    // Anybody else it left out was out of earshot.
     for (const a of t.acts) {
       const name = by(w, a.who)!.name
       const mine = lines.filter((l) => l.who === name)
-      if (mine.length && !mine.some((l) => woven.used.has(l)) && move.to.some((p) => p.id === a.who)) t.prose += "\n\n" + titled(name) + " says, “" + a.says + "”"
-      else if (move.to.some((p) => p.id === a.who)) {
+      if (mine.length && !mine.some((l) => woven.used.has(l)) && (a === t.acts[0] || move.to.some((p) => p.id === a.who))) t.prose += "\n\n" + titled(name) + " says, “" + a.says + "”"
+      else if (a === t.acts[0] || move.to.some((p) => p.id === a.who)) {
         // Or it stopped before they had, and what they finished on is usually the bit that wants an answer.
         const rest = mine.slice(mine.findLastIndex((l) => woven.used.has(l)) + 1)
         if (rest.length && rest.length < mine.length) t.prose += "\n\n" + titled(name) + " says, “" + rest.map((l) => l.text).join(" ") + "”"
@@ -1684,9 +1706,17 @@ export type Job =
   | { kind: "rewrite"; prose: string }
   | { kind: "forge"; brief: string; id: string }
 
+/** Only what somebody felt about it, put as if it were something they'd done. */
+const moody = (w: World, what: string, thought: string) => {
+  const mine = wordsOf(what).filter((x) => x.length > 3 && !wordsOf(w.you.name).includes(x))
+  return mine.length > 0 && mine.length < 4 && mine.every((x) => wordsOf(thought).includes(x))
+}
+
 /** Stories saved before something was added don't have it yet. */
 function whole(w: World): World {
   w.dropped ??= []
+  // A mood used to be put down as a secret, and then nobody could ever notice it.
+  for (const t of w.turns) if (t.hidden && moody(w, t.hidden.what, t.thought)) delete t.hidden
   // Anybody the player had walked out on used to be put down as outside wherever the player went next.
   for (const p of w.people) {
     const was = p.where.startsWith("Outside ") && p.where.includes(", cut off from ") && w.turns.findLast((t) => t.witnesses.includes(p.id))?.place
