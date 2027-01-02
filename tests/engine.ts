@@ -398,7 +398,7 @@ test("next morning is in the morning, however long the model thought that was", 
     [9 * 60, 0, 20, 20 * 60],
     [10 * 60, 3 * 1440, 7, 3 * 1440 + 7 * 60],
   ]) {
-    const { s, w } = await start({ read: { minutes, until_hour: hour } })
+    const { s, w } = await start({ read: { minutes: 90 }, later: { skips: true, minutes, until_hour: hour } })
     w.clock = clock
     assert.equal((await s.play(w, "Next morning", config, hooks())).turns.at(-1)!.clock, want)
   }
@@ -937,4 +937,78 @@ test("the same fridge isn't told twice, and something new is", () => {
   const page = "Bea puts her cup down and sits. The porch light burns over the boards. The kitchen ceiling splits and green water pours in. She laughs."
   assert.equal(again(page, old, ["Ada", "Bea"]), "Bea puts her cup down and sits. The kitchen ceiling splits and green water pours in. She laughs.")
   assert.ok(copied("She says, “Oh — no.”", "oh, no") && !copied("She nods.", "instead of down at you"))
+})
+
+test("a day at work passes when it's done, and not when it's only talked about", async () => {
+  const { s, w, turn } = await start({ read: { minutes: 480 }, later: { skips: true, minutes: 0, until_hour: 16, until_minute: 0 } })
+  w.clock = 8 * 60
+  assert.equal((await turn(w, "\"I'm going to work and I'll be back at 4\"")).turns.at(-1)!.jump, undefined)
+  assert.equal(s.of("later").length, 0)
+  const t = (await turn(w, "I go to work and come home at 4. \"I'm back\"")).turns.at(-1)!
+  assert.equal(t.clock, 16 * 60)
+  assert.ok(!s.of("later")[0].user.includes("I'm back"))
+})
+
+test("what the player's upset about stays with whoever did it till the player's over it", async () => {
+  const over = "Ada is hurt that Bea laughed at the letter."
+  const { s, w, turn } = await start({ sore: { shows: "x", upset: true, with: "Bea", over, made_up: false } })
+  let now = await turn(w, "\"That was a horrible thing to say\"")
+  assert.equal(now.people[0].rift, over)
+  assert.ok(s.of("mind").at(-1)!.user.includes(over) && s.of("talk").at(-1)!.user.includes(over))
+  assert.ok(s.of("mind").at(-1)!.user.includes("You haven't yet said"))
+  s.twist.sore = { upset: true, with: "Bea", over, owned: "You're up early for once." }
+  now = await turn(now, "\"Well?\"")
+  assert.ok(!s.of("mind").at(-1)!.user.includes("You haven't yet said"), "and once it's been owned up to she isn't made to do it again")
+  s.twist.sore = { upset: true, with: "Bea", over, owned: "Something she never said." }
+  now = await turn(now, "\"Well?\"")
+  assert.ok(s.of("mind").at(-1)!.user.includes("You haven't yet said"))
+  now.here = []
+  now = await turn(now, "\"And another thing\"")
+  assert.ok(s.of("sore").at(-1)!.user.includes("Bea"), "through a shut door counts")
+  s.twist.sore = {}
+  now = await turn(now, "I make tea")
+  assert.equal(now.people[0].rift, over, "and doesn't go because the subject changed")
+  s.twist.sore = { made_up: true }
+  now = await turn(now, "\"Come here. It's all right\"")
+  assert.equal(now.people[0].rift, undefined)
+})
+
+test("somebody saying what they really think is given the whole of it to say", async () => {
+  const { s, w, turn } = await start({ mind: { lets_on: "says what they're really thinking", thinks: "THE WHOLE OF IT" } })
+  await turn(w, "Morning")
+  assert.ok(s.of("talk").at(-1)!.user.includes("THE WHOLE OF IT"))
+  s.twist.mind = { thinks: "KEPT QUIET" }
+  await turn(w, "Morning")
+  assert.ok(!s.of("talk").at(-1)!.user.includes("KEPT QUIET"))
+})
+
+test("skipping a day only waits for whoever's going to be seen at the end of it", async () => {
+  const { s, w, bea } = await start({ later: { skips: true, minutes: 480, until_hour: -1 } })
+  w.people.push({ ...structuredClone(bea), id: "p98", name: "Faraway", self: "FARAWAY SELF", where: "the harbour" })
+  const now = await s.play(w, "I go to work and come home", config, hooks())
+  assert.equal(s.of("live").length, 1)
+  assert.ok(!s.of("live")[0].user.includes("FARAWAY SELF"))
+  await s.after(now, config, hooks())
+  assert.equal(s.of("live").length, 2, "and somebody further off has theirs while it's being read")
+  assert.ok(s.of("narrate")[0].user.includes("WHEN THAT TIME'S GONE BY"))
+  assert.ok(s.of("talk")[0].user.includes("ALL OF IT DONE ALREADY"), "and nobody talks as if they were still on the way out")
+})
+
+test("somebody who's only gone upstairs hears it when they're shouted at, and decides what to do about it", async () => {
+  const { s, w, turn, bea } = await start({ settle: { here: [], left: [{ name: "Bea", where: "upstairs", same_building: true }] } })
+  let now = await turn(w, "\"Go away\"")
+  assert.ok(!now.here.includes(bea.id))
+  s.twist.settle = {}
+  now = await turn(now, "\"Bea! I mean it!\"")
+  assert.ok(now.turns.at(-1)!.acts.some((a) => a.who === bea.id && a.thinks))
+  s.twist.settle = { here: [], left: [{ name: "Bea", where: "the harbour", same_building: false }] }
+  now = await turn(now, "\"Fine, go\"")
+  s.twist.settle = {}
+  now = await turn(now, "\"Bea!\"")
+  assert.ok(!now.turns.at(-1)!.acts.length, "and somebody who's really gone doesn't")
+})
+
+test("one person talking on is one speech", async () => {
+  const { w, turn } = await start({ talk: { says: "That was mean of me. I knew it was." }, narrate: "Bea puts the cup down. {Bea 1} {Bea 2}" })
+  assert.ok((await turn(w, "\"Well?\"")).turns.at(-1)!.prose.includes("“That was mean of me. I knew it was.”"))
 })

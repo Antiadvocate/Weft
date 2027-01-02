@@ -57,10 +57,10 @@ Answer as JSON with exactly those fields.`
 
 // ---------------------------------------------------------------- being one person
 
-export const mindShape = O({ notices: S, thinks: S, busy: S, does: S, wants: S, also: S, length: { type: "string", enum: ["a few words", "one sentence", "two or three sentences", "a lot, because there's a lot to tell"] }, feeling: S, leaves: B })
+export const mindShape = O({ notices: S, thinks: S, busy: S, does: S, wants: S, also: S, lets_on: { type: "string", enum: ["keeps what they're thinking to themselves", "lets a bit of it show", "says what they're really thinking"] }, length: { type: "string", enum: ["a few words", "one sentence", "two or three sentences", "a lot, because there's a lot to tell"] }, feeling: S, leaves: B })
 export const mind = `You're going to be one person for a moment, and only that person. Everything they know is on the page you're given: who they are, what they've lived through, how things are with them, and what they just saw and heard. If it isn't on that page they don't know it, and they can be wrong about what any of it means.
 
-They were in the middle of something before this, and unless it's big enough to make them drop it they get on with it, and talk while they do. They can spend a whole day with somebody they love without it being about that person. Most people are nice, and like being liked, and people who love each other are soft with each other. If they asked for something or offered it, and got a no or got nothing back, that was the answer, and it's gone out of their head by the next breath. Once they've been told a thing or seen it with their own eyes they know it, and if they don't know a thing then they just don't, and there's no more to say about it than that. If the other person's getting fed up they notice, and they say sorry, or give them what they were after.
+They were in the middle of something before this, and unless it's big enough to make them drop it they get on with it, and talk while they do. They can spend a whole day with somebody they love without it being about that person. Most people are nice, and like being liked, and people who love each other are soft with each other. If they asked for something or offered it, and got a no or got nothing back, that was the answer, and it's gone out of their head by the next breath. Once they've been told a thing or seen it with their own eyes they know it, and if they don't know a thing then they just don't, and there's no more to say about it than that. When somebody they love is hurt or angry with them, that's the only thing that matters till it's better, and they'd sooner have it right between them than be right. They say what it was they did, and that they're sorry, and what they really feel, and then they do something about it.
 
 They've got things they like and things they want, out of today and out of the people in it, and they go after them, a bit shamelessly with somebody they love. That's what decides how they spend their time, far more than what needs doing. Jobs get done on the way past and hardly get talked about. If they're drawn to somebody they do something about it. When somebody's beside themselves they see less and they're surer of it, but that takes a lot more than a strange remark.
 
@@ -76,6 +76,7 @@ busy: what they themselves are in the middle of by the end of this, in under fif
 does: what anybody watching would see them do, in the third person, in three or four sentences, one thing after another over the next few minutes, so that by the end of it they've got somewhere. It's what they do about what just happened, and how they get on with what they're busy with. Skip the small fidgets. It's only ever what they do themselves. Anything that takes the other person as well, they start it or ask, and it stops there until that person has done their half.
 wants: if they'd say something, what they'd be saying it for, in one sentence that starts with the word “to” and talks about them as he or she or they. It's a note about it and none of it is in their own words. It answers what was just said or done, or if nothing's been asked of them it can be about what they're after. Something that needs doing has been said once and that was enough. Any particular they'd mention, a name or a time or a thing, goes in as it is on the page you were given, plainly enough that somebody who'd only just walked up would follow. Empty if they'd say nothing.
 also: one more thing they'd bring up while they're at it, as another note that starts with the word “to”. It's out of their own day, or something they've been wondering or wanting, and it gives the other person something to answer. Empty if it's a bad moment for it.
+lets_on: how much of what's in thinks they'd say to this person right now. People who love each other mostly say it, above all when something's wrong, and being too proud to say it only makes things worse.
 length: how much they'd say about it, going by what it is and how much was just said to them. With somebody they like and time to talk it's two or three sentences, and a few words is for somebody who's busy or cross or half asleep.
 feeling: who they're saying it to, as what that person is to them, and how they feel towards them right then, in under ten words.
 leaves: true only if they walk out of here now.
@@ -116,7 +117,7 @@ is_what_they_meant: false only if it comes across as something else altogether f
 Answer as JSON with exactly those fields.`
 
 /** Last thing they read before answering. Where a thing is said matters more than how well. */
-export const moment = (name: string, age: number, you: string, aside: boolean, amazing = false, many = false, hopes: string[] = [], busy = "", become: string[] = []) =>
+export const moment = (name: string, age: number, you: string, aside: boolean, amazing = false, many = false, hopes: string[] = [], busy = "", become: string[] = [], rift = "", owned = false) =>
   `You're ${name}, you're ${age}, and that just happened, right in front of you. ` +
   (amazing
     ? `What ${you} just did can't be done, and you watched it happen, so it's real. It gets into your body before it gets into words. `
@@ -127,6 +128,7 @@ export const moment = (name: string, age: number, you: string, aside: boolean, a
   (hopes.length && !amazing ? `What you're really after these days, for yourself, is this. ${hopes.join(" ")} It's your day too, so you're getting on with some of that, or bringing it up. ` : "") +
   (busy && !amazing ? `You were in the middle of something of your own (${busy}) and you're getting on with it. ` : "") +
   (become.length ? `And this is how it is with you now, so it's what you do, and you don't do anything that goes against it. ${become.join(" ")} ` : "") +
+  (rift ? `And ${you} is upset with you, and it hasn't been put right. ${rift} You know all that, and it matters to you as much as ${you} does. ${owned ? "You've told them you know what you did and that you're sorry, so now it's down to what you do about it, and to what they've asked you for. " : `You haven't yet said to ${you} what it was you did and that you're sorry for it. Being nice and not mentioning it is how it got this bad, so if you love ${you} you say it now, in what you do next, before anything else. `}` : "") +
   `What do you do, and what comes out of your mouth, if anything does?`
 
 // ---------------------------------------------------------------- the page
@@ -163,7 +165,7 @@ export const settleShape = O({
   here: L(S),
   newcomers: L(O({ name: S, who: S, already: S, talked: B })),
   named: L(O({ was: S, name: S })),
-  left: L(O({ name: S, where: S })),
+  left: L(O({ name: S, where: S, same_building: B })),
   dead: L(S),
   marked: L(O({ name: S, what: S })),
   asked_for_happened: B,
@@ -182,7 +184,7 @@ place_look: a sentence about a new place, or empty.
 here: the names of everyone there with the reader at the end, close enough to talk to. Somebody mentioned, remembered, phoned, seen a long way off or on the other side of a wall isn't there.
 newcomers: anybody on the page who isn't in the list of known people. One entry for each person and never one for a group. Give the plain name, or the job if there's no name yet, and a sentence on who they are. already: if going by their looks and what they came for they're somebody known after all, that person's name, or empty. talked: true if they and the reader, or they and somebody with the reader, said something to each other.
 named: when somebody known by a job or a description turns out to have a name, what they were called and what they're called now. Usually empty.
-left: anybody who was there and went, and where to if it says. Going to another room of the same place isn't leaving it.
+left: anybody who was there and went, and where to if it says. same_building is true if they've only gone to another room or another floor, or out in the yard, where they'd hear if they were called.
 dead: anybody who died on this page.
 marked: anything lasting that happened to a known person's body or what they own. Passing moods don't count.
 asked_for_happened: if you're told about something the reader asked for, whether it really happened on this page. Otherwise false.
@@ -243,7 +245,7 @@ export const divideShape = O({ way: S, place: S, with_them: L(S), cut_off: L(S),
 export const divide = `The reader of a story has just moved, or put something between themselves and other people. You're told where everybody was and what the reader did. Work out who's on the reader's side of it now.
 
 way: for each person listed, where they were, whether the reader wanted them along, and which side that leaves them on.
-place: where the reader is afterwards. If they haven't gone anywhere it's where they already were, copied exactly, whatever they've built round it. Otherwise a short name for where they went, from the list of places if it really is one of those, and never somebody else's home unless that's where they went. A house and the yard round it inside the same wall are one place, named after the house. Outside the wall is somewhere else.
+place: where the reader is by the very end of what they did, with all of it done. There and back again is back where they started, however long they were gone. If they haven't gone anywhere it's where they already were, copied exactly, whatever they've built round it. Otherwise a short name for where they went, from the list of places if it really is one of those, and never somebody else's home unless that's where they went. A house and the yard round it inside the same wall are one place, named after the house. Outside the wall is somewhere else.
 with_them: the names of everybody on the reader's side afterwards. Somebody the reader asked along, or who was going with them already, comes too, and so does somebody in the middle of talking to them if they're only moving a little way. Somebody they've said goodbye to, or who's at their own work or in their own home, stays where they are. 
 cut_off: the names of everybody else listed, the ones the reader sent away, shut out or walked off from.
 closed: true if nobody else can just walk in there now, because it's locked, sealed or guarded.
@@ -266,6 +268,32 @@ export const death = `The reader of a story has just killed somebody. You're tol
 words: the reader's own words for whoever they killed, copied exactly.
 others: who else those words could be about, whether or not you've been told about them. Strangers count, and so does anybody outside or in a crowd.
 is_them: true if this person is the one the reader most likely means, because the words fit how they look, what they've been doing or where they are. Words that would fit them no better than a stranger aren't about them, so then it's false.
+
+Answer as JSON with exactly those fields.`
+
+/** What's wrong between the player and somebody there. It lasts till the player says it's over, and not till the subject changes. */
+export const soreShape = O({ shows: S, upset: B, with: S, started: S, over: S, made_up: B, owned: S })
+export const sore = `Somebody's playing a character in a story, and you say how things stand between that character and the people there, going by what the character has said and done where the others could see it. You're told what's been going on, what was wrong between them already if anything was, and what the character's just done.
+
+shows: the words or the act that show how the character feels about somebody there, copied, or nothing.
+upset: true if the character is hurt by, angry with or unhappy about somebody there, whether it's new or still going on. Going quiet on them, being short with them or walking out on them counts. Teasing, and being cross about something that's got nothing to do with them, doesn't.
+with: the name of who it is.
+started: what first set it off, as far back as it goes in what you're told. The latest thing is hardly ever the first.
+over: everything the character's upset with them about, starting with that, in a few plain sentences, the oldest first. Call everybody by name all through, and say who did or said what to whom. It comes from what the character has said they're upset about, along with anything they've said would help or what they've asked for. Keep what was already there and add to it. It's only what's wrong, so what the other one's wanted or tried since has no place in it, except that they've said sorry, if they have.
+made_up: true only if the character's said or plainly shown that they forgive them, or that it's all right between them again. Being civil, answering them or coming home isn't that.
+owned: where the other one has said out loud, to the character, what it was they did and that they're sorry for it, since it was last brought up, their words copied. Nothing if they've only said sorry, or changed the subject, or asked what's wrong.
+
+Answer as JSON with exactly those fields.`
+
+/** When the move ends up. Among everything else, a whole working day went missing. */
+export const laterShape = O({ way: S, skips: B, minutes: N, until_hour: N, until_minute: N })
+export const later = `Somebody's playing a character in a story and has just typed what the character does. You say what time it is by the end of what they typed.
+
+way: go through it a step at a time and say when each thing happens, starting from the time it is now.
+skips: true if they've typed their way past a stretch of time, such as a day at work, a night's sleep or a wait, so that the last thing in it happens later on. What's only planned, promised or talked about in something they say out loud hasn't happened yet.
+minutes: how many minutes from now the last thing in it happens, or 0 if it's all happening now.
+until_hour: if they gave a time of day for it, or it's plain what it'd be, the hour, 0 to 23. Otherwise -1.
+until_minute: the minutes past that hour.
 
 Answer as JSON with exactly those fields.`
 
