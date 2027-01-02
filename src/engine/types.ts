@@ -21,6 +21,13 @@ export interface Person {
   voice: string
   /** They'd never met the player before the story did, and aren't handed a name nobody gave them. */
   stranger?: boolean
+  /** What they're in the middle of, whoever's watching. Carried from one page to the next while they're in the same place. */
+  busy?: string
+  /** What the player last wrote about them, and the page it was on. It holds for a while without being said again. */
+  put?: { text: string; turn: number }
+  /** What they're after for themselves, out of what they like and who they are. Renewed after each scene. */
+  hopes?: string[]
+  hoped?: boolean
   /** How things are with them at the moment, in their own words, rewritten by them. */
   now: string
   /** What they have lived through since the story began. Only ever added to. */
@@ -53,6 +60,8 @@ export interface Act {
   says: string
   /** Private. Never sent to the narrator or to anybody else. */
   thinks: string
+  /** What they're getting on with by the end of it, whoever's there. */
+  busy?: string
   leaves?: boolean
 }
 

@@ -56,7 +56,7 @@ const w = JSON.parse(good.disk)
 assert.equal(w.turns.length, 2)
 assert.ok(w.turns[1].settled)
 assert.ok(w.turns[1].prose.includes("“Morning. You're up early for once.”"), w.turns[1].prose)
-assert.deepEqual(good.jobs.filter((x) => x !== "check"), ["read", "mind", "narrate", "keep", "keep", "settle"])
+assert.deepEqual(good.jobs.filter((x) => x !== "check"), ["read", "hopes", "mind", "talk", "narrate", "keep", "keep", "settle"])
 // The page and what people thought are checked together, before the page is out.
 assert.ok(good.jobs.indexOf("check") > good.jobs.indexOf("narrate"))
 assert.ok(good.jobs.lastIndexOf("check") < good.jobs.indexOf("settle"))

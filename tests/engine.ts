@@ -5,7 +5,7 @@ import { test } from "node:test"
 import ts from "typescript"
 import { call as real, ModelError, type Ask } from "../src/engine/model"
 import { bringOver } from "../src/engine/older"
-import { fresh, mend, parse, pieces, weave } from "../src/engine/text"
+import { again, fresh, mend, parse, pieces, weave } from "../src/engine/text"
 import { engine, wish } from "../src/engine/turn"
 import type { World } from "../src/engine/types"
 import { back, by, erase } from "../src/engine/world"
@@ -801,4 +801,61 @@ test("a voice on the phone isn't in the house, and a message isn't said out loud
   const line = { who: "Cal", n: 1, text: "Running late, sorry about that.", sent: true }
   assert.ok(weave("Bea looks up.\n\n{Cal 1}", [{ who: "Bea", n: 1, text: "Hm." }, line]).text.includes("a message from Cal: “Running late"))
   assert.ok(cal && s)
+})
+
+test("whoever writes down what somebody says never sees what they were thinking", async () => {
+  const { s, w, turn } = await start()
+  const now = await turn(w, "Morning")
+  const said = s.of("talk")
+  assert.equal(said.length, 1)
+  assert.ok(said[0].user.includes("Ada says “Morning.”") && !said[0].user.includes("BEA PRIVATE"))
+  assert.equal(now.turns.at(-1)!.acts[0].says, "Morning. You're up early for once.")
+  s.twist.mind = { says: "" }
+  await turn(now, "I sit")
+  assert.equal(s.of("talk").length, 1, "and nobody's asked for words when there's nothing to say")
+})
+
+test("somebody in the middle of something is still in the middle of it on the next page", async () => {
+  const { s, w, turn, bea } = await start()
+  const now = await turn(w, "Morning")
+  const so = () => s.of("mind").at(-1)!.user.split("\n\nSO\n")[1]
+  assert.ok(so().includes("a dance") && !so().includes("scraping"))
+  assert.equal(by(now, bea.id)!.busy, "scraping a pan")
+  s.twist.mind = { busy: "getting Ada to look at her" }
+  const later = await turn(now, "Morning again")
+  assert.ok(so().includes("scraping a pan"))
+  assert.equal(s.of("hopes").length, 1, "and it's kept")
+  assert.ok(!s.of("narrate").at(-1)!.user.includes("a dance"), "which is hers, and the page isn't told")
+  assert.equal(by(later, bea.id)!.busy, "scraping a pan", "the player's not something to be busy with")
+})
+
+test("a page doesn't say again what the page before it said, and nobody's words are touched", async () => {
+  const old = "The porch light holds its yellow on the wet boards outside. She sits."
+  const page = "She gets up and stretches for a while. Out through the screen the porch light holds yellow on the wet boards.\n\n“Oh. The porch light holds its yellow on the wet boards outside. Look.” She laughs."
+  assert.equal(again(page, [old]), "She gets up and stretches for a while.\n\n“Oh. The porch light holds its yellow on the wet boards outside. Look.” She laughs.")
+})
+
+test("what the player writes about somebody is so, and it's the last thing that person hears", async () => {
+  const { s, w, turn } = await start({ sayso: { mentions: [{ name: "Bea", only_in_their_head: false, so: "Bea is WATCHING THE SHOW." }, { name: "Bea", only_in_their_head: true, so: "Bea is IN LOVE." }] } })
+  const now = await turn(w, "I lean on Bea while she watches the show")
+  assert.ok(s.of("mind")[0].user.split("\n\nSO\n")[1].includes("WATCHING THE SHOW"))
+  assert.ok(s.of("narrate")[0].user.includes("Bea: Bea is WATCHING THE SHOW."))
+  assert.ok(!s.calls.some((c) => c.user.includes("IN LOVE")), "hoping for it doesn't make it so")
+  s.twist.sayso = {}
+  await turn(now, "I sit there and \"she's ON FIRE\" and don't say anything")
+  assert.ok(!s.of("sayso").at(-1)!.user.includes("ON FIRE"), "what's said out loud is only something somebody said")
+  assert.ok(s.of("mind").at(-1)!.user.includes("WATCHING THE SHOW"), "and it needn't be said twice")
+})
+
+test("a marker with the wrong number on it still lets somebody speak", () => {
+  const lines = [{ who: "Bea", n: 1, text: "Goodnight, sleep well." }]
+  for (const mark of ["{Bea 2}", "{1}"]) assert.equal(weave("The room's warm.\n\n" + mark + " she says, quietly.", lines).text, "The room's warm.\n\n“Goodnight, sleep well,” she says, quietly.")
+  assert.equal(weave("{Ada 1} nods.", lines).used.size, 0)
+})
+
+test("a kid is never told what they feel because the player wrote it", async () => {
+  const { s, w, turn } = await start({ sayso: { mentions: [{ name: "Bea", only_in_their_head: false, so: "Bea is WRITTEN SO." }] } })
+  w.people.find((p) => p.name === "Bea")!.age = 9
+  await turn(w, "I sit next to Bea while she does something")
+  assert.ok(!s.of("mind")[0].user.includes("WRITTEN SO"))
 })

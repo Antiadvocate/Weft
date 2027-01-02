@@ -2,6 +2,9 @@
 export const jobs = {
   read: "Somebody is playing a story",
   mind: "You're going to be one person",
+  sayso: "Somebody's writing a story together",
+  hopes: "Here's one person. Say what",
+  talk: "Somebody is about to say something out loud",
   narrate: "You write the page of a story",
   settle: "You're given one page",
   remember: "You're one person, looking back",
@@ -26,8 +29,10 @@ export const jobs = {
 export const jobOf = (system) => Object.keys(jobs).find((k) => system.startsWith(jobs[k])) ?? "?"
 
 const base = {
-  read: { outward: "Ada says “Morning.”", thought: "", to: ["Bea"], declares: [], people: [], minutes: 0, until_hour: -1, kills: false, raises: [], drop: "", impossible: false, stirs: [], strangers: [], secret: { what: "", knows: [], aimed_at: [], others: "", past: false }, divides: false, to_the_game: "" },
+  read: { outward: "Ada says “Morning.”", thought: "", to: ["Bea"], declares: [], minutes: 0, until_hour: -1, kills: false, raises: [], drop: "", impossible: false, stirs: [], strangers: [], secret: { what: "", knows: [], aimed_at: [], others: "", past: false }, divides: false, to_the_game: "" },
   mind: { notices: "", thinks: "BEA PRIVATE", does: "Bea puts the kettle on.", says: "Morning. You're up early for once.", leaves: false },
+  sayso: { mentions: [] },
+  hopes: { small: "a dance", close: "", big: "", doing: "" },
   settle: {
     seen: "Ada said good morning and Bea said she was up early.",
     seen_from_there: "",
@@ -85,6 +90,12 @@ const text = { picture: "A small kitchen.", narrate: "Bea puts the kettle on. {B
 export function answer(system, user, twist = {}) {
   const job = jobOf(system)
   const t = typeof twist[job] === "function" ? twist[job](user) : twist[job]
+  // These say exactly what they're after, so a test can give somebody their words by way of `mind`.
+  if (job === "mind") {
+    const { says, ...rest } = { ...base.mind, ...t }
+    return JSON.stringify({ wants: says, length: "one sentence", feeling: "a friend", busy: "scraping a pan", ...rest })
+  }
+  if (job === "talk") return JSON.stringify({ says: user.split(" IS AFTER\n")[1].split("\n\nHOW MUCH ")[0].split("\n\nWHO IT'S TO")[0], ...t })
   if (job in text) return t ?? text[job]
   return JSON.stringify({ ...base[job], ...t })
 }
