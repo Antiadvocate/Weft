@@ -517,10 +517,35 @@ export function engine(caller: Caller = realCall) {
         tell("SO", words.moment(real(p), p.age, you(w), !!m.aside && !m.job, m.amazing, m.many))
       }),
     })
-    const says = fresh(aloud(str(data.says, 4000)))
+    const says = fresh(aloud(await talk(w, p, m, data, config, hooks)))
     // Somebody holding on to a point makes it once. If that was all they had, they've said it.
     const anew = pieces(says).filter((x) => !echoes(x, m.said)).join(" ")
     return { who: p.id, does: unnamed(w, fresh(str(data.does, 1500))), says: anew || (m.aside || m.said.some((x) => echoes(says, [x])) ? "" : says), thinks: str(data.thinks, 1500), leaves: data.leaves === true }
+  }
+
+  /** What comes out of their mouth, written by somebody who knows what they're after and not what's going through their head. */
+  async function talk(w: World, p: Person, m: Moment, d: any, config: Config, hooks: Hooks): Promise<string> {
+    const wants = str(d.wants, 1000)
+    if (!wants) return ""
+    const prev = m.jump || m.arriving !== undefined ? undefined : w.turns.findLast((t) => t.witnesses.includes(p.id) && t.seen)
+    const partly = prev && ((prev.hidden && !prev.hidden.knows.includes(p.id)) || prev.late?.who.includes(p.id))
+    const earlier = prev && (partly ? saw(prev, p) : [prev.outward, ...prev.acts.filter((a) => a.says).map((a) => (by(w, a.who)?.name ?? "Somebody") + ": " + a.says)].join("\n"))
+    const { data } = await ask(w, config, hooks, {
+      model: config.people,
+      system: words.talk,
+      shape: words.talkShape,
+      heat: 1,
+      wait: 15000,
+      max: 800,
+      user: letter((tell) => {
+        tell("WHO'S TALKING", `${real(p)}, ${p.age}, ${p.pronouns}. ` + [w.tongue, w.language && words.written(w.language)].filter(Boolean).join("\n"))
+        tell("WHAT'S JUST BEEN SAID AND DONE", [earlier, m.outward, ...m.before.map((b) => b.name + ": " + (b.says || b.does))].filter(Boolean).join("\n"))
+        tell("WHAT " + real(p).toUpperCase() + " IS AFTER", wants)
+        tell("WHO IT'S TO", str(d.feeling, 120))
+        tell("HOW MUCH " + real(p).toUpperCase() + " SAYS", str(d.length, 60))
+      }),
+    })
+    return str(data.says, 4000)
   }
 
   /** A name nobody's told the player yet doesn't get onto the page by way of what somebody does. */

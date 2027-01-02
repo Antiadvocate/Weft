@@ -802,3 +802,15 @@ test("a voice on the phone isn't in the house, and a message isn't said out loud
   assert.ok(weave("Bea looks up.\n\n{Cal 1}", [{ who: "Bea", n: 1, text: "Hm." }, line]).text.includes("a message from Cal: “Running late"))
   assert.ok(cal && s)
 })
+
+test("whoever writes down what somebody says never sees what they were thinking", async () => {
+  const { s, w, turn } = await start()
+  const now = await turn(w, "Morning")
+  const said = s.of("talk")
+  assert.equal(said.length, 1)
+  assert.ok(said[0].user.includes("Ada says “Morning.”") && !said[0].user.includes("BEA PRIVATE"))
+  assert.equal(now.turns.at(-1)!.acts[0].says, "Morning. You're up early for once.")
+  s.twist.mind = { says: "" }
+  await turn(now, "I sit")
+  assert.equal(s.of("talk").length, 1, "and nobody's asked for words when there's nothing to say")
+})

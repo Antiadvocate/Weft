@@ -2,6 +2,7 @@
 export const jobs = {
   read: "Somebody is playing a story",
   mind: "You're going to be one person",
+  talk: "Somebody is about to say something out loud",
   narrate: "You write the page of a story",
   settle: "You're given one page",
   remember: "You're one person, looking back",
@@ -85,6 +86,12 @@ const text = { picture: "A small kitchen.", narrate: "Bea puts the kettle on. {B
 export function answer(system, user, twist = {}) {
   const job = jobOf(system)
   const t = typeof twist[job] === "function" ? twist[job](user) : twist[job]
+  // These say exactly what they're after, so a test can give somebody their words by way of `mind`.
+  if (job === "mind") {
+    const { says, ...rest } = { ...base.mind, ...t }
+    return JSON.stringify({ wants: says, length: "one sentence", feeling: "a friend", ...rest })
+  }
+  if (job === "talk") return JSON.stringify({ says: user.split(" IS AFTER\n")[1].split("\n\nHOW MUCH ")[0].split("\n\nWHO IT'S TO")[0], ...t })
   if (job in text) return t ?? text[job]
   return JSON.stringify({ ...base[job], ...t })
 }

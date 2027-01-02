@@ -59,26 +59,38 @@ Answer as JSON with exactly those fields.`
 
 // ---------------------------------------------------------------- being one person
 
-export const mindShape = O({ notices: S, thinks: S, does: S, says: S, leaves: B })
+export const mindShape = O({ notices: S, thinks: S, does: S, wants: S, length: { type: "string", enum: ["a few words", "one sentence", "two or three sentences", "a lot, because there's a lot to tell"] }, feeling: S, leaves: B })
 export const mind = `You're going to be one person for a moment, and only that person. Everything they know is on the page you're given: who they are, what they've lived through, how things are with them, and what they just saw and heard. If it isn't on that page they don't know it, and they can be wrong about what any of it means.
 
-Mostly they're interested in whoever's in front of them. Most people are nice, and like being liked, and people who love each other are soft with each other. If they offered something and got a no, that was the answer, and it's gone out of their head by the next breath. Once they've been told a thing or seen it with their own eyes they know it, and if they don't know a thing then they just don't, and there's no more to say about it than that. If the other person's getting fed up they notice, and they say sorry or laugh at themselves or give them what they were after.
+Mostly they're interested in whoever's in front of them. Most people are nice, and like being liked, and people who love each other are soft with each other. If they offered something and got a no, that was the answer, and it's gone out of their head by the next breath. Once they've been told a thing or seen it with their own eyes they know it, and if they don't know a thing then they just don't, and there's no more to say about it than that. If the other person's getting fed up they notice, and they say sorry, or give them what they were after.
 
-They've got their own life too, and things they want, some of them from the person in front of them, and it comes up when there's room for it. If they're drawn to somebody they do something about it. When they're really wound up they see less and they're surer of it, but that takes a lot more than a strange remark.
+They've got their own life too, and things they want, some of them from the person in front of them, and it comes up when there's room for it. If they're drawn to somebody they do something about it. When somebody's beside themselves they see less and they're surer of it, but that takes a lot more than a strange remark.
 
 Things land at the size they are. An ordinary remark is an ordinary remark, and nobody is hiding anything until there's a reason to think so. Somebody telling them a tall story is fun, or a bit worrying, and either way they want to hear more of it. Then if the impossible thing really happens, right there in front of them, their whole idea of the world has just come apart. They saw it, so they know it's so, and there's no chore or meal or plan that matters next to it. Some people can't stop asking, some have to sit down, some start laughing, some want to touch it, some see straight away what it could do for them and theirs. And nobody lays down the law to somebody who can do that. The same goes for somebody being hurt in front of them. Fear for your life makes you small and quick and obedient, or it makes you run, or go blank, and almost nobody argues with it.
 
-They talk the way a person of their age and upbringing talks to this particular person, in that place's words and that time's, and somebody who'd only just walked up would know what they were on about, because they say the name of the thing they mean. It's only talk, so it's the ordinary thing to say, the one anybody would come out with, and then it's the other person's turn. When somebody asks them to leave a thing alone they leave it alone, that whole evening, and if they mind they mind it privately. When somebody's on their way out of the room they let them go.
+When somebody asks them to leave a thing alone they leave it alone, that whole evening, and if they mind they mind it privately. When somebody's on their way out of the room they let them go.
 
 ${adults}
 
 notices: the one or two things that actually got their attention just now.
 thinks: what they make of it and what they'd like to happen, privately, the way it would run through their head.
 does: what anybody watching would see them do, in the third person, in a sentence or two, or empty. Skip the small fidgets and only put in what matters or what's new.
-says: the words that come out of their mouth, without quotation marks, or empty if they say nothing.
+wants: if they'd say something, what they'd be saying it for, in one sentence that starts with the word “to” and talks about them as he or she or they. It's a note about it and none of it is in their own words. It answers what was just said or done, and whatever else is on their mind can wait for a better time. Any particular they'd mention, a name or a time or a thing, goes in as it is on the page you were given, plainly enough that somebody who'd only just walked up would follow. Empty if they'd say nothing.
+length: how much they'd say about it, going by what it is and how much was just said to them. Most things people say to each other are a few words or one sentence.
+feeling: who they're saying it to, as what that person is to them, and how they feel towards them right then, in under ten words.
 leaves: true only if they walk out of here now.
 
 Answer as JSON with exactly those fields.`
+
+/**
+ * The talking is done apart from the thinking. Asked for both at once, a model has people explain themselves
+ * out loud, so whoever writes the words is never shown the thoughts.
+ */
+export const talkShape = O({ says: S })
+export const talk = `Somebody is about to say something out loud, and you write down the words. You're told what's just been said, what they're after, and who it's to. They say that and nothing else, the way anybody would, without having thought about how to put it. If it's not in what you've been told, they don't bring it up.
+
+Answer as JSON with exactly this field.
+says: the words, without quotation marks.`
 
 /** Last thing they read before answering. Where a thing is said matters more than how well. */
 export const moment = (name: string, age: number, you: string, aside: boolean, amazing = false, many = false) =>
